@@ -12,21 +12,21 @@ try {
     exit 0
   }
 } catch {
-  [Console]::Error.WriteLine("No se pudo ejecutar '${Agy}': $($_.Exception.Message)")
+  [Console]::Error.WriteLine("Could not run '${Agy}': $($_.Exception.Message)")
   exit 1
 }
 
-[Console]::Error.WriteLine("Abriendo el inicio de sesión con Google de Antigravity...")
+[Console]::Error.WriteLine("Opening Google sign-in for Antigravity...")
 
 try {
   & $Agy login | Out-Null
 } catch {
-  [Console]::Error.WriteLine("No se pudo lanzar 'agy login': $($_.Exception.Message)")
+  [Console]::Error.WriteLine("Could not launch 'agy login': $($_.Exception.Message)")
   exit 1
 }
 
 if ($LASTEXITCODE -ne 0) {
-  [Console]::Error.WriteLine("No se completó el inicio de sesión con Google en Antigravity.")
+  [Console]::Error.WriteLine("Google sign-in with Antigravity was not completed.")
   exit $LASTEXITCODE
 }
 

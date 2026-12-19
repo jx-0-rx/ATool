@@ -66,7 +66,7 @@ if ((-not (Test-Path $ConfigPath)) -and (Test-Path (Join-Path $ConfigDir "openco
 }
 $Target = Join-Path $ConfigDir "antigravity-local"
 
-Write-Host "== ATool - Desinstalar Antigravity de OpenCode ==" -ForegroundColor Cyan
+Write-Host "== ATool - Uninstall Antigravity from OpenCode ==" -ForegroundColor Cyan
 
 if (Test-Path $ConfigPath) {
   $stamp = Get-Date -Format "yyyyMMdd-HHmmss"
@@ -76,7 +76,7 @@ if (Test-Path $ConfigPath) {
     $raw = [System.IO.File]::ReadAllText($ConfigPath, [System.Text.Encoding]::UTF8)
     $config = (Remove-JsoncExtras $raw) | ConvertFrom-Json
   } catch {
-    throw "No se pudo leer $ConfigPath como JSON/JSONC: $($_.Exception.Message)"
+    throw "Could not read $ConfigPath as JSON/JSONC: $($_.Exception.Message)"
   }
 
   if (($config.PSObject.Properties.Name -contains "plugins") -and ($null -ne $config.plugins)) {
@@ -107,12 +107,12 @@ if (Test-Path $ConfigPath) {
 
   $json = $config | ConvertTo-Json -Depth 40
   Write-Utf8NoBom $ConfigPath $json
-  Write-Host "[OK] Configuracion actualizada (respaldo .atool-uninstall.bak)."
+  Write-Host "[OK] Configuration updated (backup .atool-uninstall.bak)."
 }
 
 if (Test-Path $Target) {
   Remove-Item $Target -Recurse -Force
-  Write-Host "[OK] Carpeta instalada eliminada: $Target"
+  Write-Host "[OK] Installed folder removed: $Target"
 }
 foreach ($pattern in @("antigravity-provider-sessions.json", "antigravity-permission-bridge-*.json")) {
   Get-ChildItem -Path $ConfigDir -Filter $pattern -ErrorAction SilentlyContinue | ForEach-Object {
@@ -124,9 +124,9 @@ $opencode = Get-Command opencode -ErrorAction SilentlyContinue
 if ($opencode -and (-not $NoReload)) {
   try {
     & opencode reload 2>$null | Out-Null
-    Write-Host "[OK] OpenCode recargado."
+    Write-Host "[OK] OpenCode reloaded."
   } catch {}
 }
 
-Write-Host "ATool (version agy acp + plugin companero) quitado de OpenCode." -ForegroundColor Green
-Write-Host "No se toco tu sesion de agy ni la app Antigravity."
+Write-Host "ATool (agy acp version + companion plugin) removed from OpenCode." -ForegroundColor Green
+Write-Host "Your agy session and the Antigravity app were not touched."

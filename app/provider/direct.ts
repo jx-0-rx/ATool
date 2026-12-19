@@ -34,7 +34,7 @@ export const DIRECT_ENDPOINT =
 export const DIRECT_PROJECT = "aicode-consumers"
 export const DIRECT_METADATA_KEY = "antigravity"
 export const SKIP_THOUGHT_SIGNATURE = "skip_thought_signature_validator"
-/** Respaldo genérico si el catálogo del agente aún no aportó límites del modelo. */
+/** Generic fallback if the agent catalog has not yet provided model limits. */
 export const DIRECT_CONTEXT_WINDOW = 1_048_576
 export const DIRECT_DEFAULT_OUTPUT_TOKENS = 65_536
 
@@ -63,7 +63,7 @@ export interface DirectUsage {
 type StreamEventValue = ReturnType<typeof StreamEvent.finish> | ReturnType<typeof StreamEvent.textDelta> | any
 
 // ---------------------------------------------------------------------------
-// Variantes y modelo real de Cloud Code
+// Variants and real Cloud Code model
 // ---------------------------------------------------------------------------
 
 export function normalizeDirectVariant(value: unknown): DirectVariant {
@@ -76,8 +76,8 @@ export function resolveDirectVariant(
   requested?: string,
   defaultVariant?: string,
 ): DirectVariant {
-  // Cualquier nivel anunciado por el agente es válido, aunque no esté en la
-  // lista histórica (low/medium/high/xhigh/max).
+  // Any level announced by the agent is valid, even if it is not in the
+  // historical list (low/medium/high/xhigh/max).
   const requestedVariant = typeof requested === "string" ? requested.trim().toLowerCase() : ""
   if (requestedVariant) return requestedVariant
   const defaultNormalized = typeof defaultVariant === "string" ? defaultVariant.trim().toLowerCase() : ""
@@ -90,7 +90,7 @@ export function resolveDirectVariant(
 }
 
 export function resolveDirectModelId(modelID: string, variant: DirectVariant): string {
-  // Convención de respaldo si no hay ID exacto del agente: Gemini usa xhigh en vez de max.
+  // Fallback convention when the agent has no exact ID: Gemini uses xhigh instead of max.
   const geminiVariant = variant === "max" ? "xhigh" : variant
   const suffix = /-([a-z][a-z0-9_]*)$/i.exec(modelID)
   if (suffix && (DIRECT_VARIANTS as readonly string[]).includes(suffix[1].toLowerCase())) {
@@ -100,8 +100,8 @@ export function resolveDirectModelId(modelID: string, variant: DirectVariant): s
 }
 
 /**
- * Convención de respaldo para Claude si el catálogo del agente no trae un ID
- * exacto por variante. No conoce ni enumera modelos concretos.
+ * Fallback convention for Claude when the agent catalog does not provide an
+ * exact per-variant ID. It does not know or enumerate concrete models.
  */
 export function resolveClaudeDirectModelId(modelID: string, variant: DirectVariant): string {
   const trimmed = String(modelID ?? "").trim().replace(/@(?:default|latest)$/i, "")
@@ -116,9 +116,9 @@ export function resolveClaudeDirectModelId(modelID: string, variant: DirectVaria
 }
 
 /**
- * Convención de respaldo para GPT si el catálogo del agente no trae un ID
- * exacto por variante: conserva IDs que ya terminan en un nivel y, si no,
- * añade el nivel solicitado. No conoce ni enumera modelos concretos.
+ * Fallback convention for GPT when the agent catalog does not provide an
+ * exact per-variant ID: it keeps IDs that already end in a level and, if not,
+ * appends the requested level. It does not know or enumerate concrete models.
  */
 export function resolveGptDirectModelId(modelID: string, variant: DirectVariant): string {
   const trimmed = String(modelID ?? "").trim()
@@ -135,12 +135,12 @@ export function thinkingLevelForVariant(variant: DirectVariant): string | number
   if (normalized === "minimal" || normalized === "low") return "LOW"
   if (normalized === "medium") return "MEDIUM"
   if (normalized === "high") return "HIGH"
-  // Antigravity CLI 1.6.x envía el enum numérico 100 para xhigh/max.
+  // Antigravity CLI 1.6.x sends the numeric enum 100 for xhigh/max.
   if (normalized === "xhigh" || normalized === "max") return 100
   return normalized ? normalized.toUpperCase() : "MEDIUM"
 }
 
-/** Convierte el `thinkingLevel` que publica fetchAvailableModels al valor de wire. */
+/** Converts the `thinkingLevel` published by fetchAvailableModels to the wire value. */
 export function thinkingLevelFromAgentMetadata(value: unknown): string | number | undefined {
   if (typeof value === "number" && Number.isFinite(value)) {
     if (value === 1) return "LOW"
@@ -157,7 +157,7 @@ export function thinkingLevelFromAgentMetadata(value: unknown): string | number 
 }
 
 // ---------------------------------------------------------------------------
-// Utilidades de entrada / metadatos
+// Input / metadata utilities
 // ---------------------------------------------------------------------------
 
 function readHeader(request: any, name: string): string | undefined {
@@ -237,7 +237,7 @@ function inlineMediaPart(mimeType: string, data: string, context = "media"): Rec
   const bytes = Buffer.byteLength(data, "base64")
   if (bytes > DIRECT_MAX_INLINE_MEDIA_BYTES) {
     throw mediaLimitError(
-      `El ${context} inline supera el límite de ${DIRECT_MAX_INLINE_MEDIA_BYTES} bytes (${bytes} bytes).`,
+      `The inline ${context} exceeds the limit of ${DIRECT_MAX_INLINE_MEDIA_BYTES} bytes (${bytes} bytes).`,
     )
   }
   return { inlineData: { mimeType: mimeType || "application/octet-stream", data } }
@@ -249,33 +249,33 @@ function mediaToGeminiPart(part: any): Record<string, any> | undefined {
   const mediaType = String(source.mediaType ?? media.mediaType ?? part.mediaType ?? "application/octet-stream")
   if (source.type === "bytes") {
     const data = dataToBase64(source.data)
-    if (!data) throw mediaLimitError("El adjunto binario no contiene datos para enviar a Antigravity.")
+    if (!data) throw mediaLimitError("The binary attachment contains no data to send to Antigravity.")
     return inlineMediaPart(mediaType, data)
   }
   if (source.type === "base64") {
     const value = typeof source.data === "string" ? source.data : ""
-    if (!value) throw mediaLimitError("El adjunto base64 está vacío.")
+    if (!value) throw mediaLimitError("The base64 attachment is empty.")
     const inline = dataUrlToInline(value)
     if (inline) return inlineMediaPart(String(source.mediaType ?? inline.mimeType), inline.data)
     const data = dataToBase64(value)
-    if (!data) throw mediaLimitError("No se pudo decodificar el adjunto base64.")
+    if (!data) throw mediaLimitError("Could not decode the base64 attachment.")
     return inlineMediaPart(mediaType, data)
   }
   if (source.type === "url" && typeof source.url === "string") {
     const inline = dataUrlToInline(source.url)
     if (inline) return inlineMediaPart(String(source.mediaType ?? inline.mimeType), inline.data)
     throw mediaLimitError(
-      "El modo directo requiere multimedia inline (bytes/base64/data URL). Materializa el archivo antes de enviarlo.",
+      "Direct mode requires inline media (bytes/base64/data URL). Materialize the file before sending it.",
     )
   }
   if (source.type === "ref") {
-    throw mediaLimitError("El modo directo no puede resolver referencias de media del proveedor; envía el archivo inline.")
+    throw mediaLimitError("Direct mode cannot resolve provider media references; send the file inline.")
   }
   return undefined
 }
 
 // ---------------------------------------------------------------------------
-// Esquemas de herramientas: JSON Schema -> Schema de Gemini/Cloud Code
+// Tool schemas: JSON Schema -> Gemini/Cloud Code Schema
 // ---------------------------------------------------------------------------
 
 const UNSUPPORTED_SCHEMA_FIELDS = new Set([
@@ -301,8 +301,8 @@ const UNSUPPORTED_SCHEMA_FIELDS = new Set([
   "propertyNames",
   "minContains",
   "maxContains",
-  // La proto Schema de Cloud Code no tiene estos campos (el primero provocó
-  // INVALID_ARGUMENT: Unknown name "exclusiveMinimum" en herramientas reales).
+  // Cloud Code's proto Schema does not have these fields (the first caused
+  // INVALID_ARGUMENT: Unknown name "exclusiveMinimum" on real tools).
   "exclusiveMinimum",
   "exclusiveMaximum",
   "multipleOf",
@@ -396,7 +396,7 @@ function dereferenceSchema(
   }
   const out: Record<string, any> = {}
   for (const [key, value] of Object.entries(node)) {
-    // Los diccionarios de definiciones se eliminan después; no hace falta resolverlos aquí.
+    // Definition dictionaries are removed later; no need to resolve them here.
     if (key === "$defs" || key === "definitions") {
       out[key] = value
       continue
@@ -488,7 +488,7 @@ export function cleanGeminiSchema(input: unknown): Record<string, any> {
 
 const UNSUPPORTED_JSON_SCHEMA_FIELDS = new Set([
   ...UNSUPPORTED_SCHEMA_FIELDS,
-  // La pasarela unificada rechaza o normaliza estos campos en parámetros de tools.
+  // The unified gateway rejects or normalizes these fields in tool parameters.
   "default",
   "title",
   "additionalProperties",
@@ -496,9 +496,9 @@ const UNSUPPORTED_JSON_SCHEMA_FIELDS = new Set([
 ])
 
 /**
- * Limpia un JSON Schema para `parametersJsonSchema` (tools de Claude/GPT en la
- * pasarela unificada de Antigravity). A diferencia de `cleanGeminiSchema`, los
- * tipos van en minúsculas y el esquema conserva la forma JSON Schema estándar.
+ * Cleans a JSON Schema for `parametersJsonSchema` (Claude/GPT tools on the
+ * Antigravity unified gateway). Unlike `cleanGeminiSchema`, types are
+ * lowercase and the schema keeps the standard JSON Schema shape.
  */
 export function cleanDirectJsonSchema(input: unknown): Record<string, any> {
   if (!isRecord(input)) return { type: "object", properties: {} }
@@ -588,7 +588,7 @@ export function cleanDirectJsonSchema(input: unknown): Record<string, any> {
 }
 
 // ---------------------------------------------------------------------------
-// Herramientas: nombres planos y declaraciones
+// Tools: flat names and declarations
 // ---------------------------------------------------------------------------
 
 export function sanitizeToolName(raw: string): string {
@@ -610,9 +610,9 @@ export interface ToolNameMap {
 }
 
 export interface ToolRegistry {
-  /** Herramientas activas al final de la conversación (las que se declaran). */
+  /** Tools active at the end of the conversation (the ones that get declared). */
   readonly definitions: readonly FlatToolDefinition[]
-  /** Todas las herramientas vistas (incluidas las retiradas) para resolver historial. */
+  /** All tools seen (including retired ones) for resolving history. */
   readonly allDefinitions: readonly FlatToolDefinition[]
   readonly names: ToolNameMap
   readonly updates: readonly { readonly added: readonly string[]; readonly removed: readonly string[] }[]
@@ -760,8 +760,8 @@ function toolDeclarations(definitions: readonly FlatToolDefinition[]): any[] {
 }
 
 /**
- * Claude/GPT en la pasarela unificada usan JSON Schema crudo en
- * `parametersJsonSchema` (no el Schema proto de Gemini en `parameters`).
+ * Claude/GPT on the unified gateway use raw JSON Schema in
+ * `parametersJsonSchema` (not Gemini's proto Schema in `parameters`).
  */
 function jsonSchemaToolDeclarations(definitions: readonly FlatToolDefinition[]): any[] {
   return definitions.map((def) => ({
@@ -794,7 +794,7 @@ function lowerToolConfig(toolChoice: any, names: ToolNameMap, definitions: reado
 }
 
 // ---------------------------------------------------------------------------
-// Mensajes OpenCode -> contents de Gemini
+// OpenCode messages -> Gemini contents
 // ---------------------------------------------------------------------------
 
 function getNative(part: any): unknown {
@@ -848,15 +848,15 @@ function toolResultPart(part: any, names: ToolNameMap): any {
         const mime = typeof item.mime === "string" ? item.mime : "application/octet-stream"
         const inlineDataUrl = dataUrlToInline(uri)
         if (inlineDataUrl) {
-          media.push(inlineMediaPart(item.mime || inlineDataUrl.mimeType, inlineDataUrl.data, "archivo de herramienta"))
+          media.push(inlineMediaPart(item.mime || inlineDataUrl.mimeType, inlineDataUrl.data, "tool file"))
         } else if (item.mime && uri && !/^(https?|file|gs):/i.test(uri)) {
           try {
-            media.push(inlineMediaPart(mime, uri, "archivo de herramienta"))
+            media.push(inlineMediaPart(mime, uri, "tool file"))
           } catch {
-            texts.push(`[archivo ${item.name ?? uri} (${mime})]`)
+            texts.push(`[file ${item.name ?? uri} (${mime})]`)
           }
         } else if (uri) {
-          texts.push(`[archivo ${item.name ?? uri}${item.mime ? ` (${item.mime})` : ""}]`)
+          texts.push(`[file ${item.name ?? uri}${item.mime ? ` (${item.mime})` : ""}]`)
         }
       }
     }
@@ -1011,7 +1011,7 @@ export function buildGeminiContents(
 }
 
 // ---------------------------------------------------------------------------
-// Construcción del body Cloud Code
+// Building the Cloud Code body
 // ---------------------------------------------------------------------------
 
 export function directSessionId(sessionID: string): string {
@@ -1025,7 +1025,7 @@ export interface DirectRequestArgs {
   readonly variant?: string
   readonly request: any
   readonly sessionID: string
-  /** Ficha del catálogo del agente (límites, modalidades, IDs exactos por variante). */
+  /** Agent catalog entry (limits, modalities, exact per-variant IDs). */
   readonly modelInfo?: CatalogModelInfo
 }
 
@@ -1035,9 +1035,9 @@ export interface BuiltDirectRequest {
   readonly variant: DirectVariant
   readonly definitions: readonly FlatToolDefinition[]
   readonly toolNames: ToolNameMap
-  /** Familia de protocolo usada por el codec. */
+  /** Protocol family used by the codec. */
   readonly family: "gemini" | "claude" | "gpt"
-  /** Cabeceras extra específicas de la familia (p. ej. anthropic-beta). */
+  /** Extra family-specific headers (e.g. anthropic-beta). */
   readonly headers?: Readonly<Record<string, string>>
   readonly contextWindow: number
   readonly defaultOutputTokens: number
@@ -1055,9 +1055,9 @@ export function mapEffortToVariant(effort: unknown): DirectVariant | undefined {
 }
 
 /**
- * OpenCode puede emitir actualizaciones de esfuerzo (`EffortPart`) dentro de
- * mensajes system. Gemini/Cloud Code aplica el thinkingConfig a nivel de
- * petición, así que usamos la última actualización como nivel efectivo.
+ * OpenCode may emit effort updates (`EffortPart`) inside system messages.
+ * Gemini/Cloud Code applies thinkingConfig at the request level, so we use
+ * the last update as the effective level.
  */
 export function resolveEffortVariant(messages: readonly any[], fallback: DirectVariant): DirectVariant {
   let resolved = fallback
@@ -1092,8 +1092,8 @@ function buildDirectPayload(args: DirectRequestArgs, config: DirectPayloadConfig
   const contents = buildGeminiContents(request.messages, request.tools, registry)
   const native = isRecord(request.native) ? request.native : {}
   const nativeThinking = isRecord(native.thinkingConfig) ? native.thinkingConfig : undefined
-  // `modelInfo` se pasa explícitamente (aunque sea undefined) para no depender
-  // de leer el archivo de catálogo en pruebas unitarias o llamadas sin plugin.
+  // `modelInfo` is passed explicitly (even if undefined) to avoid depending
+  // on reading the catalog file in unit tests or calls without the plugin.
   const runtimeMeta = resolveModelMeta(config.model, {
     modelInfo: args.modelInfo,
     variant: config.variant,
@@ -1126,15 +1126,15 @@ function buildDirectPayload(args: DirectRequestArgs, config: DirectPayloadConfig
     } else if (nativeBudget !== undefined) {
       thinkingConfig.thinkingBudget = nativeBudget
     } else if (agentThinking !== undefined) {
-      // Nivel reportado por el agente (1/2/3/100 o string) para esta variante.
+      // Level reported by the agent (1/2/3/100 or string) for this variant.
       thinkingConfig.thinkingLevel = agentThinking
     } else {
       thinkingConfig.thinkingLevel = thinkingLevelForVariant(config.variant)
     }
     generationConfig.thinkingConfig = thinkingConfig
   } else if (config.thinking === "gpt" && nativeThinking && agentSupportsThinking) {
-    // Los modelos GPT/OSS suelen fijar el esfuerzo en su ID; solo se envía
-    // thinkingConfig si el usuario lo fuerza explícitamente en request.native.
+    // GPT/OSS models usually fix the effort in their ID; thinkingConfig is
+    // only sent if the user explicitly forces it in request.native.
     const thinkingConfig: Record<string, any> = {}
     if (typeof nativeThinking.includeThoughts === "boolean") thinkingConfig.includeThoughts = nativeThinking.includeThoughts
     if (typeof nativeThinking.thinkingLevel === "string" && nativeThinking.thinkingLevel) {
@@ -1204,8 +1204,8 @@ function buildDirectPayload(args: DirectRequestArgs, config: DirectPayloadConfig
 }
 
 /**
- * Si el catálogo del agente trae el ID exacto de la variante elegida, se usa
- * tal cual. Así funcionan modelos nuevos o con IDs fijos sin reglas por nombre.
+ * If the agent catalog provides the exact ID for the chosen variant, it is
+ * used as-is. This lets new models or fixed IDs work without name-based rules.
  */
 function resolveMappedApiModelId(args: DirectRequestArgs, variant: DirectVariant): string | undefined {
   const info = args.modelInfo
@@ -1220,7 +1220,7 @@ function resolveMappedApiModelId(args: DirectRequestArgs, variant: DirectVariant
   return undefined
 }
 
-/** Codec Gemini: envelope GenerateContent con Schema proto de Gemini en `parameters`. */
+/** Gemini codec: GenerateContent envelope with Gemini proto Schema in `parameters`. */
 export function buildDirectRequestBody(args: DirectRequestArgs): BuiltDirectRequest {
   const request = args.request ?? {}
   const baseVariant = resolveDirectVariant(args.modelID, args.variant, args.modelInfo?.defaultVariant)
@@ -1236,9 +1236,9 @@ export function buildDirectRequestBody(args: DirectRequestArgs): BuiltDirectRequ
 }
 
 /**
- * Codec Claude: el gateway unificado acepta el mismo sobre GenerateContent con
- * el ID que anuncie el agente, JSON Schema en `parametersJsonSchema`, thinking
- * nativo (thinkingLevel) y `anthropic-beta` para interleaved thinking.
+ * Claude codec: the unified gateway accepts the same GenerateContent envelope
+ * with the ID announced by the agent, JSON Schema in `parametersJsonSchema`,
+ * native thinking (thinkingLevel), and `anthropic-beta` for interleaved thinking.
  */
 export function buildClaudeDirectRequestBody(args: DirectRequestArgs): BuiltDirectRequest {
   const request = args.request ?? {}
@@ -1256,9 +1256,9 @@ export function buildClaudeDirectRequestBody(args: DirectRequestArgs): BuiltDire
 }
 
 /**
- * Codec GPT/OpenAI: mismo sobre GenerateContent, JSON Schema en
- * `parametersJsonSchema`, sin thinkingConfig por defecto (el nivel y el ID
- * exacto los anuncia el agente para cada variante).
+ * GPT/OpenAI codec: same GenerateContent envelope, JSON Schema in
+ * `parametersJsonSchema`, no thinkingConfig by default (the level and exact
+ * ID are announced by the agent for each variant).
  */
 export function buildGptDirectRequestBody(args: DirectRequestArgs): BuiltDirectRequest {
   const request = args.request ?? {}
@@ -1275,7 +1275,7 @@ export function buildGptDirectRequestBody(args: DirectRequestArgs): BuiltDirectR
 }
 
 // ---------------------------------------------------------------------------
-// Selector de codec por familia de modelo
+// Codec selector by model family
 // ---------------------------------------------------------------------------
 
 export type DirectModelFamilyInfo = Pick<
@@ -1290,11 +1290,11 @@ export interface DirectCodec {
 }
 
 /**
- * El modo directo habla el protocolo unificado de Cloud Code (GenerateContent
- * envuelto en `request`). La familia se decide con lo que anuncia el agente
- * (apiProvider/modelProvider) y, como respaldo, por el patrón del ID; no hay
- * listas de modelos concretos. Cada codec adapta modelo, esquema de herramientas,
- * thinking y cabeceras; las familias no reconocidas se rechazan con error claro.
+ * Direct mode speaks the unified Cloud Code protocol (GenerateContent wrapped
+ * in `request`). The family is decided by what the agent announces
+ * (apiProvider/modelProvider) and, as a fallback, by the ID pattern; there are
+ * no lists of concrete models. Each codec adapts model, tool schema, thinking,
+ * and headers; unrecognized families are rejected with a clear error.
  */
 export function isGeminiDirectModel(modelID: string, info?: DirectModelFamilyInfo): boolean {
   return classifyModelFamily(modelID, info) === "gemini"
@@ -1336,14 +1336,14 @@ export function selectDirectCodec(
 export function unsupportedDirectModelError(modelID: string): AIError {
   return new AIError({
     reason: new UnsupportedOperationError({
-      message: `El modo directo no soporta el modelo "${modelID}" (familias disponibles: Gemini, Claude y GPT/OpenAI de Antigravity). Cambia a modo ACP (/agy-mode) o usa un modelo soportado.`,
+      message: `Direct mode does not support model "${modelID}" (available families: Gemini, Claude, and GPT/OpenAI from Antigravity). Switch to ACP mode (/agy-mode) or use a supported model.`,
       operation: "streamGenerateContent",
     }),
   })
 }
 
 // ---------------------------------------------------------------------------
-// Traducción de respuestas SSE de Cloud Code -> StreamEvents de OpenCode
+// Translating Cloud Code SSE responses -> OpenCode StreamEvents
 // ---------------------------------------------------------------------------
 
 const CONTENT_FILTER_REASONS = new Set([
@@ -1403,8 +1403,8 @@ export function mapDirectUsage(metadata: any): DirectUsage | undefined {
       ? undefined
       : (promptTokenCount ?? 0) + (toolUsePromptTokenCount ?? 0)
   const cached = firstFiniteNumber(metadata.cachedContentTokenCount, metadata.cached_content_token_count) ?? 0
-  // La pasarela unificada suele reportar solo lecturas de caché; si en el futuro
-  // (o en respuestas Anthropic) aparece escritura de caché, se separa sin duplicar.
+  // The unified gateway usually reports only cache reads; if cache writes
+  // appear in the future (or in Anthropic responses), they are split without duplication.
   const cacheWrite =
     firstFiniteNumber(
       metadata.cacheWriteInputTokens,
@@ -1435,9 +1435,9 @@ export function mapDirectUsage(metadata: any): DirectUsage | undefined {
 }
 
 /**
- * Fusiona el usageMetadata de varias peticiones encadenadas por
- * `continuationToken`: el prompt/caché se conserva de la primera petición y
- * la salida/razonamiento se suma, igual que el protocolo Gemini nativo.
+ * Merges the usageMetadata of several requests chained by
+ * `continuationToken`: prompt/cache is kept from the first request and
+ * output/reasoning is summed, just like the native Gemini protocol.
  */
 export function mergeDirectUsageMetadata(metadatas: readonly any[]): any {
   const valid = metadatas.filter(isRecord)
@@ -1482,9 +1482,9 @@ export function mergeDirectUsageMetadata(metadatas: readonly any[]): any {
 }
 
 function formatDirectError(error: any): string {
-  if (!error) return "Error desconocido de Antigravity"
+  if (!error) return "Unknown Antigravity error"
   if (typeof error === "string") return error
-  const message = String(error.message ?? error.status ?? safeJson(error) ?? "Error de Antigravity")
+  const message = String(error.message ?? error.status ?? safeJson(error) ?? "Antigravity error")
   const extras: string[] = []
   if (error.status && !message.includes(String(error.status))) extras.push(String(error.status))
   if (error.code !== undefined && error.code !== null && !message.includes(String(error.code))) {
@@ -1548,9 +1548,9 @@ export class DirectSseSession {
   }
 
   /**
-   * Procesa los payloads SSE de una petición HTTP sin cerrar bloques ni emitir
-   * `finish`: si la respuesta pide continuación, se encadena otra petición y
-   * se sigue alimentando la misma sesión.
+   * Processes the SSE payloads of one HTTP request without closing blocks or
+   * emitting `finish`: if the response asks for continuation, another request
+   * is chained and the same session keeps being fed.
    */
   async *push(payloads: AsyncIterable<any>): AsyncGenerator<StreamEventValue> {
     for await (const rawPayload of payloads) {
@@ -1578,8 +1578,8 @@ export class DirectSseSession {
         if (!isRecord(rawInput)) continue
         const input = rawInput
         const partType = typeof input.type === "string" ? input.type.toLowerCase() : ""
-        // Algunos backends (Claude/OpenAI tras la pasarela) pueden devolver
-        // bloques Anthropic/Responses dentro de candidates[].content.parts.
+        // Some backends (Claude/OpenAI behind the gateway) may return
+        // Anthropic/Responses blocks inside candidates[].content.parts.
         let thought = input.thought === true
         let text = typeof input.text === "string" ? input.text : undefined
         let signature =
@@ -1625,8 +1625,8 @@ export class DirectSseSession {
         if (signature && thought) this.reasoningSignature = signature
         else if (signature && text !== undefined) this.textSignature = signature
 
-        // Bloque de pensamiento vacío pero firmado (p. ej. Claude 5.5 con
-        // display omitido): conserva la firma en un bloque de razonamiento.
+        // Empty but signed thought block (e.g. Claude 5.5 with display
+        // omitted): keeps the signature in a reasoning block.
         if (thought && signature && (text === undefined || text.length === 0) && !inlineData && !functionCall) {
           for (const event of this.closeText()) yield event
           if (!this.reasoningId) {
@@ -1664,8 +1664,8 @@ export class DirectSseSession {
           }
           const native = signatureMetadata(signature ?? this.textSignature)
           yield SE.textDelta({ id: this.textId, text, ...(native ? { native } : {}) })
-          // La firma adjunta a un delta de texto queda guardada en su native;
-          // una parte posterior solo con firma se aplicará en text-end.
+          // The signature attached to a text delta is stored in its native;
+          // a later signature-only part will be applied at text-end.
           this.textSignature = undefined
           continue
         }
@@ -1708,7 +1708,7 @@ export class DirectSseSession {
     }
   }
 
-  /** Token de continuación solo si el tramo terminó pidiendo CONTINUATION. */
+  /** Continuation token only if the segment ended by requesting CONTINUATION. */
   get continuationToken(): string | undefined {
     if (this.finishReason !== undefined && this.finishReason !== "CONTINUATION") return undefined
     return this.candidateContinuationToken
@@ -1724,7 +1724,7 @@ export class DirectSseSession {
     if (this.finishReason === "CONTINUATION") {
       throw new AIError({
         reason: new InvalidProviderOutputError({
-          message: "Gemini pidió continuar la respuesta pero no envió continuationToken.",
+          message: "Gemini requested to continue the response but did not send a continuationToken.",
           classification: "incomplete-stream",
         }),
       })
@@ -1732,7 +1732,7 @@ export class DirectSseSession {
     if (this.finishReason && mapDirectFinishReason(this.finishReason, this.hasToolCalls) === "error") {
       throw new AIError({
         reason: new InvalidProviderOutputError({
-          message: `Gemini detuvo la respuesta con ${this.finishReason}`,
+          message: `Gemini stopped the response with ${this.finishReason}`,
           classification: "incomplete-stream",
         }),
       })
@@ -1773,7 +1773,7 @@ export async function* translateDirectSse(
   if (session.continuationToken) {
     throw new AIError({
       reason: new InvalidProviderOutputError({
-        message: "La respuesta de Gemini requiere continuación y no hay un manejador de continuación.",
+        message: "The Gemini response requires continuation and there is no continuation handler.",
         classification: "incomplete-stream",
       }),
     })
@@ -1869,7 +1869,7 @@ export function createDirectStreamAIError(apiError: unknown): AIError {
 }
 
 export function createDirectTransportAIError(error: unknown, endpoint: string): AIError {
-  const message = `Fallo de red al contactar Antigravity: ${error instanceof Error ? error.message : String(error)}`
+  const message = `Network failure contacting Antigravity: ${error instanceof Error ? error.message : String(error)}`
   const code =
     isRecord(error) && typeof error.code === "string"
       ? error.code
@@ -1892,7 +1892,7 @@ function* friendlyErrorEvents(message: string): Generator<StreamEventValue> {
   yield SE.textStart({ id })
   yield SE.textDelta({
     id,
-    text: `Antigravity no pudo completar el turno (cuota, límite o autenticación):\n${message}`,
+    text: `Antigravity could not complete the turn (quota, rate limit, or authentication):\n${message}`,
   })
   yield SE.textEnd({ id })
   yield SE.finish({ reason: "stop", raw: "antigravity_quota_or_auth" })
@@ -1913,7 +1913,7 @@ function extractHttpError(bodyText: string, status: number): string {
 }
 
 // ---------------------------------------------------------------------------
-// Parseo SSE
+// SSE parsing
 // ---------------------------------------------------------------------------
 
 export async function* parseSseJson(body: ReadableStream<Uint8Array>): AsyncGenerator<any> {
@@ -1932,7 +1932,7 @@ export async function* parseSseJson(body: ReadableStream<Uint8Array>): AsyncGene
     } catch (error) {
       throw new AIError({
         reason: new InvalidProviderOutputError({
-          message: `Antigravity devolvió SSE inválido: ${error instanceof Error ? error.message : String(error)}`,
+          message: `Antigravity returned invalid SSE: ${error instanceof Error ? error.message : String(error)}`,
           body: raw.slice(0, 1000),
           classification: "incomplete-stream",
         }),
@@ -1974,7 +1974,7 @@ export async function* parseSseJson(body: ReadableStream<Uint8Array>): AsyncGene
 }
 
 // ---------------------------------------------------------------------------
-// Manager directo: una llamada HTTP sin sesión ACP ni herramientas nativas
+// Direct manager: a single HTTP call without an ACP session or native tools
 // ---------------------------------------------------------------------------
 
 export interface DirectManagerOptions {
@@ -1982,7 +1982,7 @@ export interface DirectManagerOptions {
   readonly fetch?: typeof globalThis.fetch
   readonly tokenProvider?: DirectTokenProvider
   readonly getAccessToken?: (forceRefresh?: boolean) => Promise<string>
-  /** Token fijo para pruebas locales/integración; en producción se usa el llavero de agy. */
+  /** Fixed token for local/integration testing; production uses the agy keychain. */
   readonly accessToken?: string
   readonly recordTurn?: (turn: ProviderTurnStats) => unknown
   readonly now?: () => number
@@ -2063,7 +2063,7 @@ export class DirectManager {
       }
       return { response }
     }
-    return { friendly: "No se obtuvo respuesta del endpoint directo de Antigravity." }
+    return { friendly: "No response was received from the Antigravity direct endpoint." }
   }
 
   async *stream(args: {
@@ -2072,7 +2072,7 @@ export class DirectManager {
     readonly defaultVariant?: string
     readonly request: any
     readonly options?: any
-    /** Ficha del catálogo del agente para este modelo (límites/IDs por variante). */
+    /** Agent catalog entry for this model (limits/per-variant IDs). */
     readonly modelInfo?: CatalogModelInfo
   }): AsyncGenerator<StreamEventValue> {
     const { modelID, request, options } = args
@@ -2140,7 +2140,7 @@ export class DirectManager {
         }
         const response = hopResult.response
         if (!response) {
-          yield* friendlyErrorEvents("No se obtuvo respuesta del endpoint directo de Antigravity.")
+          yield* friendlyErrorEvents("No response was received from the Antigravity direct endpoint.")
           return
         }
 
@@ -2160,7 +2160,7 @@ export class DirectManager {
           if (!response.body) {
             throw new AIError({
               reason: new InvalidProviderOutputError({
-                message: "Antigravity direct no devolvió un cuerpo SSE.",
+                message: "Antigravity direct did not return an SSE body.",
                 classification: "incomplete-stream",
               }),
             })
@@ -2174,7 +2174,7 @@ export class DirectManager {
           } catch {
             throw new AIError({
               reason: new InvalidProviderOutputError({
-                message: `Antigravity direct devolvió una respuesta inesperada: ${text.slice(0, 500)}`,
+                message: `Antigravity direct returned an unexpected response: ${text.slice(0, 500)}`,
                 body: text.slice(0, 2000),
                 classification: "incomplete-stream",
               }),
@@ -2205,7 +2205,7 @@ export class DirectManager {
         if (continuations > MAX_DIRECT_CONTINUATIONS) {
           throw new AIError({
             reason: new InvalidProviderOutputError({
-              message: `Gemini encadenó más de ${MAX_DIRECT_CONTINUATIONS} continuaciones para una sola respuesta.`,
+              message: `Gemini chained more than ${MAX_DIRECT_CONTINUATIONS} continuations for a single response.`,
               classification: "incomplete-stream",
             }),
           })
@@ -2233,7 +2233,7 @@ export class DirectManager {
       if (error instanceof AIError) throw error
       throw new AIError({
         reason: new InvalidProviderOutputError({
-          message: message || "Error inesperado leyendo la respuesta de Antigravity",
+          message: message || "Unexpected error reading the Antigravity response",
           classification: "incomplete-stream",
         }),
       })

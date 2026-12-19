@@ -129,7 +129,7 @@ export function parseAntigravityCredential(raw: string): StoredAntigravityCreden
       : typeof parsed?.email === "string"
         ? parsed.email
         : undefined
-  if (!accessToken && !refreshToken) throw new Error("La credencial de Antigravity no contiene tokens OAuth.")
+  if (!accessToken && !refreshToken) throw new Error("The Antigravity credential does not contain OAuth tokens.")
   return { accessToken, refreshToken, expiresAt, ...(email ? { email } : {}) }
 }
 
@@ -161,7 +161,7 @@ async function readLinuxCredential(): Promise<string> {
       lastError = error
     }
   }
-  throw lastError ?? new Error("secret-tool no devolvió la credencial")
+  throw lastError ?? new Error("secret-tool did not return a credential")
 }
 
 export async function readAntigravityCredential(): Promise<StoredAntigravityCredential> {
@@ -181,12 +181,12 @@ export async function readAntigravityCredential(): Promise<StoredAntigravityCred
       stdout = String(result.stdout ?? "").trim()
     } catch (error) {
       throw new Error(
-        `No se pudo leer la credencial de Antigravity (${error instanceof Error ? error.message : String(error)}).`,
+        `Could not read the Antigravity credential (${error instanceof Error ? error.message : String(error)}).`,
       )
     }
     if (!stdout) {
       throw new Error(
-        "No se encontró la credencial \`gemini:antigravity-unified\`. Inicia sesión con \`agy login\` y reinténtalo.",
+        "The \`gemini:antigravity-unified\` credential was not found. Sign in with \`agy login\` and try again.",
       )
     }
     raw = Buffer.from(stdout, "base64").toString("utf8")
@@ -195,7 +195,7 @@ export async function readAntigravityCredential(): Promise<StoredAntigravityCred
       raw = await readMacCredential()
     } catch (error) {
       throw new Error(
-        `No se pudo leer la credencial de Antigravity desde Keychain (${error instanceof Error ? error.message : String(error)}). Inicia sesión con \`agy login\` o define ANTIGRAVITY_CREDENTIAL_JSON.`,
+        `Could not read the Antigravity credential from Keychain (${error instanceof Error ? error.message : String(error)}). Sign in with \`agy login\` or set ANTIGRAVITY_CREDENTIAL_JSON.`,
       )
     }
   } else {
@@ -203,16 +203,16 @@ export async function readAntigravityCredential(): Promise<StoredAntigravityCred
       raw = await readLinuxCredential()
     } catch (error) {
       throw new Error(
-        `No se pudo leer la credencial de Antigravity desde secret-tool (${error instanceof Error ? error.message : String(error)}). Inicia sesión con \`agy login\` o define ANTIGRAVITY_CREDENTIAL_JSON.`,
+        `Could not read the Antigravity credential from secret-tool (${error instanceof Error ? error.message : String(error)}). Sign in with \`agy login\` or set ANTIGRAVITY_CREDENTIAL_JSON.`,
       )
     }
   }
   if (!raw.trim()) {
     throw new Error(
-      "No se encontró la credencial de Antigravity. Inicia sesión con \`agy login\` o define ANTIGRAVITY_CREDENTIAL_JSON.",
+      "The Antigravity credential was not found. Sign in with \`agy login\` or set ANTIGRAVITY_CREDENTIAL_JSON.",
     )
   }
-  // Algunos llaveros guardan el JSON en base64; detectarlo sin romper JSON plano.
+  // Some keychains store the JSON in base64; detect that without breaking plain JSON.
   const trimmed = raw.trim()
   if (!trimmed.startsWith("{") && /^[A-Za-z0-9+/=\r\n]+$/.test(trimmed)) {
     try {
@@ -258,7 +258,7 @@ export class DirectTokenProvider {
     refreshToken?: string
   }> {
     const refreshToken = credential.refreshToken ?? this.cached?.refreshToken
-    if (!refreshToken) throw new Error("La credencial de Antigravity no tiene refresh_token.")
+    if (!refreshToken) throw new Error("The Antigravity credential does not have a refresh_token.")
     if (!this.refreshing) {
       this.refreshing = (async () => {
         const response = await this.fetchFn(OAUTH_TOKEN_URL, {
@@ -280,7 +280,7 @@ export class DirectTokenProvider {
         }
         if (!response.ok || typeof parsed?.access_token !== "string") {
           const detail = parsed?.error_description ?? parsed?.error ?? text.slice(0, 300)
-          throw new Error(`No se pudo renovar el token OAuth de Antigravity (${response.status}): ${detail}`)
+          throw new Error(`Could not refresh the Antigravity OAuth token (${response.status}): ${detail}`)
         }
         const expiresIn = typeof parsed.expires_in === "number" ? parsed.expires_in : 3600
         return {
@@ -331,7 +331,7 @@ export class DirectTokenProvider {
         }
         return credential.accessToken
       }
-      // La credencial pudo haber sido renovada por `agy`; un segundo intento lee el llavero de nuevo.
+      // The credential may have been refreshed by `agy`; a second attempt reads the keychain again.
       try {
         credential = await this.loadCredential()
         if (credential.accessToken && credential.expiresAt > this.now() + 5_000) {
@@ -346,7 +346,7 @@ export class DirectTokenProvider {
         return refreshed.accessToken
       } catch {
         throw new Error(
-          `No se pudo renovar el token OAuth de Antigravity: ${error instanceof Error ? error.message : String(error)}. Inicia sesión de nuevo con \`agy login\`.`,
+          `Could not refresh the Antigravity OAuth token: ${error instanceof Error ? error.message : String(error)}. Sign in again with \`agy login\`.`,
         )
       }
     }

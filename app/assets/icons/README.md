@@ -1,27 +1,27 @@
-# Formas SVG derivadas de los iconos originales
+# SVG shapes derived from the original icons
 
-Set de **siluetas SVG limpias** (viewBox `24×24`, `currentColor`) construidas con la geometría de los logos oficiales de Antigravity, Gemini, Claude y OpenAI. No son los logos completos con filtros, máscaras o fondos: son formas monocromas listas para UI/TUI.
+A set of **clean SVG silhouettes** (viewBox `24×24`, `currentColor`) built from the geometry of the official Antigravity, Gemini, Claude, and OpenAI logos. These are not the full logos with filters, masks, or backgrounds: they are monochrome shapes ready for UI/TUI.
 
-| Símbolo | Archivo | Forma derivada de |
+| Symbol | File | Shape derived from |
 | --- | --- | --- |
-| `antigravity` | `antigravity.svg` | Arco oficial de Antigravity (`antigravity.google/favicon.svg`) |
-| `gemini` | `gemini.svg` | Chispa oficial de Google Gemini 2025 |
-| `claude` | `claude.svg` | Estrella oficial de Claude (`antigravity.google/assets/image/icons/models/claude.svg`) |
-| `openai` | `openai.svg` | Blossom oficial de OpenAI (`openai.com/favicon.svg`) |
+| `antigravity` | `antigravity.svg` | Official Antigravity arch (`antigravity.google/favicon.svg`) |
+| `gemini` | `gemini.svg` | Official Google Gemini 2025 spark |
+| `claude` | `claude.svg` | Official Claude star (`antigravity.google/assets/image/icons/models/claude.svg`) |
+| `openai` | `openai.svg` | Official OpenAI blossom (`openai.com/favicon.svg`) |
 
-`originales/` conserva los archivos completos oficiales usados como referencia (solo para consulta/regeneración). `custom/` conserva el set anterior de iconos propios.
+`originales/` keeps the complete official files used as reference (for consultation/regeneration only). `custom/` keeps the previous custom icon set.
 
-## Archivos por modelo
+## Files per model
 
-Antigravity usa el icono de proveedor para todos los modelos de una familia; cada archivo de modelo aplica esa misma forma original simplificada:
+Antigravity uses the provider icon for all models in a family; each model file applies that same simplified original shape:
 
-- **Gemini** → `gemini-helium.svg`, `gemini-hydrogen.svg`, `gemini-neon.svg`, `gemini-carbon.svg`, `gemini-argon.svg`, `gemini-flash.svg`, `gemini-flash-lite.svg`, `gemini-pro.svg`, `gemini-image.svg`, `orchestrator.svg` (planner por defecto Gemini).
+- **Gemini** → `gemini-helium.svg`, `gemini-hydrogen.svg`, `gemini-neon.svg`, `gemini-carbon.svg`, `gemini-argon.svg`, `gemini-flash.svg`, `gemini-flash-lite.svg`, `gemini-pro.svg`, `gemini-image.svg`, `orchestrator.svg` (default Gemini planner).
 - **Claude** → `claude-opus.svg`, `claude-sonnet.svg`.
-- **GPT / GPT-OSS** → `gpt.svg`, `gpt-oss.svg` (forma de OpenAI).
+- **GPT / GPT-OSS** → `gpt.svg`, `gpt-oss.svg` (OpenAI shape).
 
-## Uso
+## Usage
 
-Sprite (símbolos canónicos `antigravity`, `gemini`, `claude`, `openai`):
+Sprite (canonical symbols `antigravity`, `gemini`, `claude`, `openai`):
 
 ```html
 <svg width="24" height="24" aria-hidden="true">
@@ -29,12 +29,12 @@ Sprite (símbolos canónicos `antigravity`, `gemini`, `claude`, `openai`):
 </svg>
 ```
 
-Archivo individual:
+Individual file:
 
 ```html
 <img src="assets/icons/gemini-helium.svg" width="24" height="24" alt="" />
 ```
 
-Todos los SVG usan `fill="currentColor"`, por lo que toman el color del texto del contenedor y funcionan en tema claro u oscuro. `preview.html` muestra los símbolos y el mapeo de modelos; `manifest.json` contiene `sources`, `symbols`, `modelFiles` y `modelMap`.
+All SVGs use `fill="currentColor"`, so they take the container's text color and work in light or dark themes. `preview.html` shows the symbols and the model mapping; `manifest.json` contains `sources`, `symbols`, `modelFiles`, and `modelMap`.
 
-Los logotipos originales son marcas de sus respectivos propietarios.
+The original logos are trademarks of their respective owners.

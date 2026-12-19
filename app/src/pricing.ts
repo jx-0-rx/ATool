@@ -1,41 +1,41 @@
 /**
- * Coste API equivalente de Antigravity con tarifas oficiales por millón de tokens.
+ * Antigravity equivalent API cost using official per-million-token rates.
  *
- * Fuentes oficiales consultadas (18/12/2026):
+ * Official sources consulted (2026-12-18):
  * - Gemini Developer API: https://ai.google.dev/gemini-api/docs/pricing
  * - Google Cloud Vertex / Model Garden: https://cloud.google.com/vertex-ai/generative-ai/pricing
- * - Modelos partner de Google Cloud: https://cloud.google.com/model-garden/partner-models/pricing
+ * - Google Cloud partner models: https://cloud.google.com/model-garden/partner-models/pricing
  * - Anthropic: https://platform.claude.com/docs/en/about-claude/pricing
  * - OpenAI: https://developers.openai.com/api/docs/pricing
  *
- * Reglas de facturación aplicadas:
- * - La entrada se separa en tres cubos mutuamente excluyentes: sin caché, lectura de
- *   caché y escritura de caché. `inputTokens` (si existe) es el total inclusivo.
- * - La salida incluye los tokens de razonamiento (`thoughtsTokenCount`): el
- *   razonamiento es un subconjunto de la salida y nunca se suma dos veces.
- * - Los umbrales de contexto largo (p. ej. 272K en OpenAI o 200K en Gemini 3.1 Pro)
- *   se evalúan con el total de entrada, incluyendo aciertos de caché.
- * - Los cambios de precio con fecha efectiva (Gemini 3.8/3.7/3.6 Flash, caché de
- *   Gemini 4 desde el 12/01/2027, etc.) se aplican según `updatedAt` del turno.
+ * Billing rules applied:
+ * - Input is split into three mutually exclusive buckets: uncached, cache read,
+ *   and cache write. `inputTokens` (if present) is the inclusive total.
+ * - Output includes reasoning tokens (`thoughtsTokenCount`): reasoning is a
+ *   subset of output and is never double-counted.
+ * - Long-context thresholds (e.g. 272K for OpenAI or 200K for Gemini 3.1 Pro)
+ *   are evaluated against total input, including cache hits.
+ * - Price changes with effective dates (Gemini 3.8/3.7/3.6 Flash, Gemini 4
+ *   cache from 2027-01-12, etc.) are applied based on the turn's `updatedAt`.
  */
 
 export type PricingProvider = "google" | "anthropic" | "openai"
 
 export interface PriceRates {
-  /** USD por 1M de tokens de entrada sin caché. */
+  /** USD per 1M uncached input tokens. */
   readonly inputPerMillion: number
-  /** USD por 1M de tokens de salida (incluye razonamiento). */
+  /** USD per 1M output tokens (includes reasoning). */
   readonly outputPerMillion: number
-  /** USD por 1M de tokens de entrada leídos de caché. */
+  /** USD per 1M input tokens read from cache. */
   readonly cacheReadPerMillion: number
-  /** USD por 1M de tokens de entrada escritos en caché. */
+  /** USD per 1M input tokens written to cache. */
   readonly cacheWritePerMillion: number
 }
 
 export interface PriceSchedule {
-  /** Fecha UTC inclusive YYYY-MM-DD en la que empieza a aplicar. */
+  /** Inclusive UTC date YYYY-MM-DD when it starts applying. */
   readonly from?: string
-  /** Fecha UTC exclusiva YYYY-MM-DD en la que deja de aplicar. */
+  /** Exclusive UTC date YYYY-MM-DD when it stops applying. */
   readonly to?: string
   readonly rates: PriceRates
   readonly longContextThreshold?: number
@@ -70,9 +70,9 @@ function rates(
 }
 
 /**
- * Gemini 4 (Helium/Hydrogen/Neon) solo cobra escritura de caché a partir del
- * 12/01/2027 (1.25x la entrada base). Antes de esa fecha la escritura implícita
- * no tiene recargo.
+ * Gemini 4 (Helium/Hydrogen/Neon) only charges for cache writes starting
+ * 2027-01-12 (1.25x base input). Before that date, implicit cache writes have
+ * no surcharge.
  */
 function gemini4Schedules(
   inputPerMillion: number,
@@ -138,7 +138,7 @@ export const OFFICIAL_MODEL_PRICES: readonly OfficialModelPrice[] = [
     sourceUrl: VERTEX_PRICING,
     aliases: ["gemini-4-carbon"],
     schedules: [
-      // Precio introductorio hasta el 30/11/2026; estándar desde el 01/12/2026.
+      // Introductory price until 2026-11-30; standard from 2026-12-01.
       { to: "2026-12-01", rates: rates(2, 10, 0.1, 0) },
       { from: "2026-12-01", rates: rates(4, 20, 0.2, 0) },
     ],
@@ -197,8 +197,8 @@ export const OFFICIAL_MODEL_PRICES: readonly OfficialModelPrice[] = [
     provider: "google",
     providerLabel: "Google Gemini (Developer API / Vertex)",
     sourceUrl: GEMINI_AI_PRICING,
-    // En el catálogo de Antigravity los IDs antiguos `gemini-2.5-flash*`
-    // se muestran como "Gemini 3.5 Flash Lite"; se tarifan como el modelo real.
+    // In the Antigravity catalog, legacy `gemini-2.5-flash*` IDs
+    // are shown as "Gemini 3.5 Flash Lite"; they are priced as the real model.
     aliases: [
       "gemini-3.5-flash-lite",
       "gemini-2.5-flash",
@@ -242,8 +242,8 @@ export const OFFICIAL_MODEL_PRICES: readonly OfficialModelPrice[] = [
   },
 
   // -------------------------------------------------------------------------
-  // Anthropic Claude (tarifas oficiales de Anthropic; mismas tarifas globales
-  // en Vertex para estos modelos). La escritura de caché usa la tarifa de 5 min.
+  // Anthropic Claude (official Anthropic rates; same global rates
+  // on Vertex for these models). Cache writes use the 5-minute rate.
   // -------------------------------------------------------------------------
   {
     id: "claude-opus-5-5",
@@ -301,7 +301,7 @@ export const OFFICIAL_MODEL_PRICES: readonly OfficialModelPrice[] = [
   },
 
   // -------------------------------------------------------------------------
-  // OpenAI GPT-OSS (Vertex Model Garden) y modelos GPT de la API de OpenAI
+  // OpenAI GPT-OSS (Vertex Model Garden) and GPT models from the OpenAI API
   // -------------------------------------------------------------------------
   {
     id: "gpt-oss-120b",
@@ -472,7 +472,7 @@ function regexResolve(key: string): OfficialModelPrice | undefined {
   return undefined
 }
 
-/** Resuelve la ficha oficial de tarifa para cualquier ID/variante de Antigravity. */
+/** Resolves the official rate record for any Antigravity ID/variant. */
 export function resolveOfficialModelPrice(modelID: string | undefined): OfficialModelPrice | undefined {
   const raw = String(modelID ?? "").trim()
   if (!raw) return undefined
@@ -481,18 +481,18 @@ export function resolveOfficialModelPrice(modelID: string | undefined): Official
   const direct = lookupExact(normalized) ?? lookupExact(raw.toLowerCase())
   if (direct) return direct
 
-  // Prueba quitando sufijos de variante/nivel, `tiered` y fechas de versión.
+  // Try stripping variant/level suffixes, `tiered`, and version dates.
   let candidate = normalized
   for (let i = 0; i < 4; i++) {
     const before = candidate
     candidate = candidate.replace(DATE_SUFFIX, "").replace(TIERED_SUFFIX, "").replace(VARIANT_SUFFIX, "")
-    // `gemini-3.1-pro-preview` no debe perder `preview`; solo se quitan variantes.
+    // `gemini-3.1-pro-preview` must not lose `preview`; only variants are stripped.
     if (candidate === before) break
     const found = lookupExact(candidate)
     if (found) return found
   }
 
-  // Prueba prefijos de proveedor/ruta que puedan quedar en IDs compuestos.
+  // Try provider/path prefixes that may remain in composite IDs.
   const slashIndex = normalized.lastIndexOf("/")
   if (slashIndex >= 0) {
     const tail = normalized.slice(slashIndex + 1)
@@ -526,8 +526,8 @@ function selectSchedule(
     if (schedule.to && atMs >= utcDateMs(schedule.to)) continue
     matched = schedule
   }
-  // Si la fecha es anterior a la primera ventana conocida, usa la primera tarifa
-  // histórica disponible en lugar de dejar el turno sin coste.
+  // If the date is before the first known window, use the first available
+  // historical rate instead of leaving the turn without a cost.
   return matched ?? model.schedules[0]
 }
 
@@ -537,7 +537,7 @@ export interface NormalizedBillableTokens {
   readonly cacheReadInputTokens: number
   readonly cacheWriteInputTokens: number
   readonly outputTokens: number
-  /** Subconjunto de outputTokens; solo informativo, no se suma al coste. */
+  /** Subset of outputTokens; informational only, not added to the cost. */
   readonly reasoningTokens: number
 }
 
@@ -558,8 +558,8 @@ export function normalizeBillableTokens(input: {
 
   let nonCached: number
   if (inputTotal !== undefined) {
-    // `inputTokens` es el total inclusivo y manda: los cubos de caché no pueden
-    // excederlo y el resto (incluido lo no clasificado) es entrada sin caché.
+    // `inputTokens` is the inclusive total and takes precedence: cache buckets
+    // cannot exceed it, and the remainder (including unclassified) is uncached input.
     if (cacheRead + cacheWrite > inputTotal) {
       cacheRead = Math.min(cacheRead, inputTotal)
       cacheWrite = Math.min(cacheWrite, Math.max(0, inputTotal - cacheRead))
@@ -599,8 +599,8 @@ export interface ApiCostResult {
 }
 
 /**
- * Tarifa que OpenCode 2.6 usa en `model.cost`: un array de tramos por contexto.
- * `output` se aplica a salida visible y razonamiento; `input` a entrada sin caché.
+ * Rate that OpenCode 2.6 uses in `model.cost`: an array of tiers by context.
+ * `output` applies to visible output and reasoning; `input` to uncached input.
  */
 export interface OpenCodeCostTier {
   readonly input: number
@@ -610,10 +610,10 @@ export interface OpenCodeCostTier {
 }
 
 /**
- * Construye `cost` nativo de OpenCode para un modelo de Antigravity usando la
- * tarifa vigente en `at` (por defecto ahora) y el tramo de contexto largo si
- * existe. Los cambios por fecha se reflejan al recargar el modelo; el coste
- * detallado de `src/usage.ts` sí aplica la fecha exacta de cada turno.
+ * Builds OpenCode's native `cost` for an Antigravity model using the rate in
+ * effect at `at` (defaults to now) and the long-context tier if it exists.
+ * Date-based changes are reflected when reloading the model; the detailed cost
+ * in `src/usage.ts` does apply the exact date of each turn.
  */
 export function toOpenCodeCost(
   modelID: string | undefined,
@@ -652,8 +652,8 @@ export function roundUsd(value: number): number {
 }
 
 /**
- * Calcula el coste API equivalente en USD. `reasoningTokens` ya está incluido en
- * `outputTokens` y no se vuelve a multiplicar por la tarifa de salida.
+ * Calculates the equivalent API cost in USD. `reasoningTokens` is already
+ * included in `outputTokens` and is not multiplied by the output rate again.
  */
 export function calculateApiCost(
   modelID: string | undefined,

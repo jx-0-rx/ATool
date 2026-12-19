@@ -73,9 +73,9 @@ function buildLoginCommand(baseDir: string, agyBinary: string): string[] {
 
 interface ExtendedBridgeOptions extends BridgeOptions {
   /**
-   * Cuando es true el plugin NO registra el proveedor ni el runtime del modelo:
-   * actúa solo como compañero del proveedor nativo declarado en `providers`
-   * (permisos, hook de título, RPC de cuota y TUI).
+   * When true, the plugin does NOT register the provider or the model runtime:
+   * it acts only as a companion to the native provider declared in `providers`
+   * (permissions, title hook, quota RPC, and TUI).
    */
   readonly companionOnly?: boolean
 }
@@ -152,7 +152,7 @@ export default Plugin.define({
         })
       })
 
-      // Runtime del modelo: identificador `aisdk:antigravity-local` enganchado a nuestro LanguageModelV3
+      // Model runtime: `aisdk:antigravity-local` identifier hooked to our LanguageModelV3
       await ctx.aisdk.hook(
         "sdk",
         (input) => {
@@ -172,8 +172,8 @@ export default Plugin.define({
         { providerID: PROVIDER_ID as any },
       )
 
-      // Pure ACP: no enviamos el system prompt ni las herramientas de OpenCode a Antigravity.
-      // Antigravity conserva su propio bucle de agente, herramientas y sesión.
+      // Pure ACP: we do not send the system prompt or OpenCode tools to Antigravity.
+      // Antigravity keeps its own agent loop, tools, and session.
       await ctx.session.hook(
         "context",
         (input) => {
@@ -187,10 +187,10 @@ export default Plugin.define({
     }
 
     if (companionOnly) {
-      // Catálogo dinámico para el proveedor nativo: los modelos que anuncia `agy acp`
-      // mandan sobre cualquier lista estática de opencode.json. Al refrescar el
-      // catálogo se vuelve a ejecutar este transform y se añaden/actualizan/retiran
-      // modelos y variantes de razonamiento.
+      // Dynamic catalog for the native provider: the models announced by `agy acp`
+      // take precedence over any static list in opencode.json. When the catalog
+      // is refreshed, this transform runs again and adds/updates/removes
+      // models and reasoning variants.
       await ctx.model.transform((models: any) => {
         const catalog = bridge.getModels()
         if (catalog.length === 0) return
@@ -227,10 +227,10 @@ export default Plugin.define({
       })
     }
 
-    // Pasa sessionID, agente, variante y tipo de peticion (primary/compaction/generate)
-    // al proveedor nativo (y al puente legacy) mediante headers. Debe aplicarse
-    // tambien en modo companionOnly: el proveedor nativo los lee para mapear
-    // plan mode, contexto y peticiones auxiliares.
+    // Passes sessionID, agent, variant, and request kind (primary/compaction/generate)
+    // to the native provider (and the legacy bridge) via headers. It must also be
+    // applied in companionOnly mode: the native provider reads them to map
+    // plan mode, context, and auxiliary requests.
     await ctx.session.hook(
       "model.request",
       (input) => {
@@ -246,12 +246,12 @@ export default Plugin.define({
       { providerID: PROVIDER_ID as any },
     )
 
-    // Integración de OpenCode: sustituye el método "API key" por inicio de sesión con Google
-    // usando el OAuth propio de Antigravity (`agy login`).
+    // OpenCode integration: replaces the "API key" method with Google sign-in
+    // using Antigravity's own OAuth (`agy login`).
     const agyBinaryForLogin = resolveAgyBinary({ command: options.command })
     const loginCommand = buildLoginCommand(path.dirname(fileURLToPath(import.meta.url)), agyBinaryForLogin)
     await ctx.integration.transform((editor: any) => {
-      // `update` crea la integración si aún no existe (el plugin de config la crea después).
+      // `update` creates the integration if it does not exist yet (the config plugin creates it later).
       editor.update(PROVIDER_ID, (integration: any) => {
         integration.name = "Antigravity"
       })
@@ -271,7 +271,7 @@ export default Plugin.define({
       })
     })
 
-    // Títulos locales: no gastamos un turno de Antigravity en auto-titular (aplica también al proveedor nativo).
+    // Local titles: we do not spend an Antigravity turn auto-titling (also applies to the native provider).
     await ctx.session.hook(
       "title",
       (input) => {
@@ -281,7 +281,7 @@ export default Plugin.define({
       { providerID: PROVIDER_ID as any } as any,
     )
 
-    // RPC para la TUI y para depuración
+    // RPC for the TUI and for debugging
     const binary = resolveAgyBinary({ command: options.command })
     await ctx.rpc.register(AntigravityRpc, {
       usage: async () => ({
@@ -295,10 +295,10 @@ export default Plugin.define({
       mode: async () => ({ transport: readTransport() }),
       setMode: async (input: unknown) => {
         const transport = normalizeTransport((input as any)?.transport)
-        if (!transport) throw new Error(`Modo de transporte inválido: ${String((input as any)?.transport)}`)
+        if (!transport) throw new Error(`Invalid transport mode: ${String((input as any)?.transport)}`)
         writeTransport(transport)
-        // La configuración del proveedor cambia; recargamos catálogo/modelos para que
-        // OpenCode y la TUI reflejen el modo activo sin reiniciar la sesión.
+        // The provider configuration changes; reload the catalog/models so
+        // OpenCode and the TUI reflect the active mode without restarting the session.
         try {
           await (ctx as any).provider?.reload?.()
         } catch {}
@@ -319,7 +319,7 @@ export default Plugin.define({
       },
     })
 
-    // Eventos del servidor: limpieza al borrar/interrumpir sesiones (solo modo plugin-proveedor)
+    // Server events: cleanup when sessions are deleted/interrupted (provider plugin mode only)
     const abort = new AbortController()
     if (!companionOnly) {
       void (async () => {
@@ -339,7 +339,7 @@ export default Plugin.define({
     }
 
     console.log(
-      `[antigravity] plugin cargado (${bridge.getModels().length} modelos, modo=${companionOnly ? "companion" : "provider"}, transporte=${readTransport()})`,
+      `[antigravity] plugin loaded (${bridge.getModels().length} models, mode=${companionOnly ? "companion" : "provider"}, transport=${readTransport()})`,
     )
 
     return async () => {

@@ -71,7 +71,7 @@ export interface AcpPromptResult {
 export class AgyNotFoundError extends Error {
   constructor(binary: string) {
     super(
-      `No se encontró el CLI de Antigravity ("${binary}"). Instala Antigravity CLI, inicia sesión con "agy" y asegúrate de que "agy" esté en PATH (o define AGY_BIN).`,
+      `Antigravity CLI ("${binary}") was not found. Install Antigravity CLI, sign in with "agy", and make sure "agy" is on PATH (or set AGY_BIN).`,
     )
     this.name = "AgyNotFoundError"
   }
@@ -154,7 +154,7 @@ export interface AcpProcessOptions {
   readonly cwd: string
   readonly binary?: string
   readonly env?: NodeJS.ProcessEnv
-  /** Argumentos colocados antes de `acp` (útil para lanzar un wrapper o un fixture de pruebas). */
+  /** Arguments placed before `acp` (useful for launching a wrapper or a test fixture). */
   readonly launcherArgs?: readonly string[]
   readonly extraArgs?: readonly string[]
   readonly onUpdate?: (sessionId: string, update: AcpSessionUpdate) => void
@@ -215,7 +215,7 @@ export class AcpProcess {
     this.proc.stdout.on("data", (chunk: Buffer) => {
       this.buffer += this.decoder.write(chunk)
       if (this.buffer.length > MAX_STDOUT_BUFFER_BYTES) {
-        this.failAllPending(new Error("La salida de agy acp excedió el límite de buffer"))
+        this.failAllPending(new Error("agy acp output exceeded the buffer limit"))
         this.killImmediate()
         return
       }
@@ -248,7 +248,7 @@ export class AcpProcess {
       this.closed = true
       const tail = this.stderrLines.join("\n")
       this.failAllPending(
-        new Error(`agy acp terminó inesperadamente (code=${code}, signal=${signal})${tail ? `\n${tail}` : ""}`),
+        new Error(`agy acp exited unexpectedly (code=${code}, signal=${signal})${tail ? `\n${tail}` : ""}`),
       )
       this.notifyExit(code, signal, tail)
     })
@@ -278,11 +278,11 @@ export class AcpProcess {
     try {
       msg = JSON.parse(line)
     } catch {
-      this.options.onLog?.("warn", "Línea JSON inválida de agy acp", { line: line.slice(0, 300) })
+      this.options.onLog?.("warn", "Invalid JSON line from agy acp", { line: line.slice(0, 300) })
       return
     }
 
-    // Respuesta a una petición nuestra
+    // Response to one of our requests
     if (msg.id !== undefined && msg.method === undefined) {
       const entry = this.pending.get(Number(msg.id))
       if (!entry) return
@@ -304,13 +304,13 @@ export class AcpProcess {
       return
     }
 
-    // Petición del servidor hacia nosotros (p. ej. permisos)
+    // Request from the server to us (e.g. permissions)
     if (msg.id !== undefined && typeof msg.method === "string") {
       void this.handleServerRequest(msg.id, msg.method, msg.params)
       return
     }
 
-    // Notificación
+    // Notification
     if (msg.method === "session/update" && msg.params?.update) {
       const sessionId = String(msg.params.sessionId ?? "")
       this.options.onUpdate?.(sessionId, msg.params.update as AcpSessionUpdate)
@@ -325,7 +325,7 @@ export class AcpProcess {
           outcome = await this.options.onPermission(params as AcpPermissionRequestParams)
         }
       } catch (error) {
-        this.options.onLog?.("warn", "Falló el manejador de permisos", {
+        this.options.onLog?.("warn", "Permission handler failed", {
           error: error instanceof Error ? error.message : String(error),
         })
       }
@@ -335,7 +335,7 @@ export class AcpProcess {
     this.write({
       jsonrpc: "2.0",
       id,
-      error: { code: -32601, message: `Método de cliente no soportado: ${method}` },
+      error: { code: -32601, message: `Unsupported client method: ${method}` },
     })
   }
 
@@ -358,10 +358,10 @@ export class AcpProcess {
     options?: { readonly timeoutMs?: number; readonly signal?: AbortSignal },
   ): Promise<T> {
     if (this.isClosed) {
-      return Promise.reject(new Error(`No se puede llamar ${method}: el proceso agy acp está cerrado`))
+      return Promise.reject(new Error(`Cannot call ${method}: the agy acp process is closed`))
     }
     if (options?.signal?.aborted) {
-      return Promise.reject(new Error(`Petición ACP ${method} cancelada`))
+      return Promise.reject(new Error(`ACP request ${method} cancelled`))
     }
     const id = this.nextId++
     return new Promise<T>((resolve, reject) => {
@@ -373,7 +373,7 @@ export class AcpProcess {
           if (!this.pending.has(id)) return
           this.pending.delete(id)
           cleanupAbort?.()
-          reject(new Error(`La petición ACP ${method} excedió el tiempo límite (${timeoutMs} ms)`))
+          reject(new Error(`ACP request ${method} timed out (${timeoutMs} ms)`))
         }, timeoutMs)
       }
       const signal = options?.signal
@@ -382,7 +382,7 @@ export class AcpProcess {
           if (!this.pending.has(id)) return
           if (timer) clearTimeout(timer)
           this.pending.delete(id)
-          reject(new Error(`Petición ACP ${method} cancelada`))
+          reject(new Error(`ACP request ${method} cancelled`))
         }
         signal.addEventListener("abort", onAbort, { once: true })
         cleanupAbort = () => signal.removeEventListener("abort", onAbort)
@@ -485,7 +485,7 @@ export class AcpProcess {
     if (this.disposed) return
     this.disposed = true
     this.closed = true
-    this.failAllPending(new Error("Proceso agy acp cerrado por el plugin"))
+    this.failAllPending(new Error("agy acp process closed by the plugin"))
     try {
       this.proc.stdin.end()
     } catch {}
@@ -516,8 +516,8 @@ const DEFAULT_THOUGHT_ORDER = ["low", "medium", "high", "xhigh"]
 /**
  * Converts an ACP `session/new` (or `session/resume`) result into the
  * provider catalog: one entry per base model, with thinking levels as variants.
- * Conserva el ID exacto que anuncia `availableModels` para cada variante, de
- * modo que modelos nuevos o con IDs fijos no dependan de convenciones fijas.
+ * Keeps the exact ID announced by `availableModels` for each variant, so new
+ * models or models with fixed IDs do not depend on fixed conventions.
  */
 export function buildCatalog(sessionResult: any): AntigravityModel[] {
   const availableModels: Array<{ modelId?: string; name?: string }> = sessionResult?.models?.availableModels ?? []
@@ -570,7 +570,7 @@ export function buildCatalog(sessionResult: any): AntigravityModel[] {
         variantModelIds[level] = candidate
       }
     }
-    // Variantes nuevas anunciadas por el agente aunque no figuren en thought_level.
+    // New variants announced by the agent even if they are not listed in thought_level.
     const prefix = `${base.value}-`
     for (const availableId of availableIds) {
       if (!availableId.startsWith(prefix) || baseIds.has(availableId)) continue
@@ -595,7 +595,7 @@ export function buildCatalog(sessionResult: any): AntigravityModel[] {
     }
   })
 
-  // Modelos disponibles que no aparecen en las opciones base (por ejemplo, modelos nuevos)
+  // Available models that do not appear in the base options (for example, new models)
   for (const item of availableModels) {
     const modelId = String(item?.modelId ?? "")
     if (!modelId || baseIds.has(modelId)) continue

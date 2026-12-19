@@ -46,9 +46,9 @@ function metadataUserAgent(): string {
 }
 
 /**
- * Consulta el catálogo real del agente (`fetchAvailableModels`): límites,
- * modalidades, proveedor y nivel de thinking por ID exacto. No es una llamada
- * de inferencia y no consume cuota de modelos.
+ * Queries the agent's real catalog (`fetchAvailableModels`): limits,
+ * modalities, provider, and thinking level per exact ID. It is not an inference
+ * call and does not consume model quota.
  */
 export async function fetchAgentModelDetails(
   options: AgentModelDetailsFetchOptions = {},
@@ -106,7 +106,7 @@ export async function fetchAgentModelDetails(
     }
     const models = parsed?.models
     if (!models || typeof models !== "object" || Array.isArray(models)) {
-      throw new Error("fetchAvailableModels devolvió un catálogo inválido")
+      throw new Error("fetchAvailableModels returned an invalid catalog")
     }
     return models as RawAgentModelDetails
   } finally {
@@ -115,9 +115,9 @@ export async function fetchAgentModelDetails(
 }
 
 /**
- * Carga los metadatos del agente desde un archivo de pruebas/override o desde
- * `fetchAvailableModels`. Cualquier fallo devuelve `undefined` para no impedir
- * que el catálogo ACP y el proveedor sigan funcionando con el respaldo.
+ * Loads the agent metadata from a test/override file or from
+ * `fetchAvailableModels`. Any failure returns `undefined` so the ACP catalog
+ * and the provider can keep working with the fallback.
  */
 export async function loadAgentModelDetails(): Promise<RawAgentModelDetails | undefined> {
   const file = process.env.ANTIGRAVITY_MODEL_DETAILS_FILE?.trim()
@@ -144,8 +144,8 @@ function positiveNumber(value: unknown): number | undefined {
 }
 
 /**
- * Deriva modalidades de entrada desde los MIME types que anuncia el agente,
- * sin asumir capacidades por familia de modelo.
+ * Derives input modalities from the MIME types announced by the agent,
+ * without assuming capabilities by model family.
  */
 export function inputModalitiesFromAgentDetail(
   detail: RawAgentModelDetail | undefined,
@@ -229,7 +229,7 @@ export function lookupAgentModelDetail(
     const detail = lower.get(key)
     if (detail && detail.disabled !== true) return detail
   }
-  // Coincidencia flexible para IDs nuevos con sufijos del agente (tiered, fechas, etc.).
+  // Flexible matching for new IDs with agent suffixes (tiered, dates, etc.).
   const needles = [apiModelId, cleanApiId, baseId]
     .filter((value): value is string => typeof value === "string" && value.length > 0)
     .map((value) => value.toLowerCase())
@@ -244,8 +244,8 @@ export function lookupAgentModelDetail(
       return detail
     }
   }
-  // Último recurso: una entrada disabled del mismo ID sirve para límites/modalidades,
-  // nunca para decidir disponibilidad (esa la manda ACP).
+  // Last resort: a disabled entry with the same ID is useful for limits/modalities,
+  // never for deciding availability (ACP decides that).
   for (const key of keys) {
     const detail = lower.get(key)
     if (detail) return detail
@@ -265,9 +265,9 @@ function protocolFamilyFor(
 }
 
 /**
- * Enriquece el catálogo ACP con la ficha real de cada variante anunciada por el
- * agente. Los IDs de API, límites y modalidades quedan asociados a la variante
- * exacta; los modelos nuevos no necesitan aparecer en ninguna lista fija.
+ * Enriches the ACP catalog with the real record for each variant announced by
+ * the agent. API IDs, limits, and modalities are associated with the exact
+ * variant; new models do not need to appear in any fixed list.
  */
 export function enrichCatalogWithAgentMetadata(
   models: readonly AntigravityModel[],
@@ -351,8 +351,8 @@ const METADATA_FIELDS = [
 ] as const
 
 /**
- * Si `fetchAvailableModels` falla puntualmente, conserva los últimos metadatos
- * conocidos para los modelos/variantes que el agente siga anunciando por ACP.
+ * If `fetchAvailableModels` transiently fails, keeps the last known metadata
+ * for the models/variants that the agent still announces via ACP.
  */
 export function mergeCatalogMetadata(
   models: readonly AntigravityModel[],

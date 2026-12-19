@@ -4,16 +4,16 @@ import path from "node:path"
 
 export type ModelFamily = "gemini" | "claude" | "gpt" | "unknown"
 
-/** Metadatos por variante que anuncia el agente (ACP + fetchAvailableModels). */
+/** Per-variant metadata announced by the agent (ACP + fetchAvailableModels). */
 export interface VariantModelMeta {
   readonly id: string
-  /** ID exacto de API que anunció el agente para esta variante. */
+  /** Exact API ID that the agent announced for this variant. */
   readonly apiModelId: string
   readonly context?: number
   readonly output?: number
   readonly inputModalities?: readonly string[]
   readonly outputModalities?: readonly string[]
-  /** Nivel de razonamiento que reporta fetchAvailableModels (1/2/3/100 o string). */
+  /** Reasoning level reported by fetchAvailableModels (1/2/3/100 or string). */
   readonly thinkingLevel?: string | number
   readonly supportsThinking?: boolean
   readonly apiProvider?: string
@@ -21,19 +21,19 @@ export interface VariantModelMeta {
 }
 
 /**
- * Ficha de un modelo en el catálogo del agente. Todo lo que puede variar entre
- * modelos (límites, modalidades, IDs de API por variante, familia de protocolo)
- * viaja aquí; no se deduce de listas fijas por familia.
+ * Record of a model in the agent catalog. Everything that can vary between
+ * models (limits, modalities, per-variant API IDs, protocol family) lives
+ * here; it is not inferred from fixed lists per family.
  */
 export interface CatalogModelInfo {
   readonly id: string
   readonly name: string
-  /** Familia visible para OpenCode (normalmente el ID base del modelo). */
+  /** Family visible to OpenCode (usually the model's base ID). */
   readonly family?: string
   readonly protocolFamily?: ModelFamily
   readonly variants: readonly string[]
   readonly defaultVariant?: string
-  /** ID de API exacto cuando el modelo no tiene variantes o usa un ID fijo. */
+  /** Exact API ID when the model has no variants or uses a fixed ID. */
   readonly apiModelId?: string
   readonly variantModelIds?: Readonly<Record<string, string>>
   readonly variantMeta?: Readonly<Record<string, VariantModelMeta>>
@@ -53,7 +53,7 @@ export interface AntigravityModelMeta {
   readonly output: number
   readonly inputModalities: readonly string[]
   readonly outputModalities: readonly string[]
-  /** true cuando los límites/modalidades provienen del catálogo del agente. */
+  /** true when limits/modalities come from the agent catalog. */
   readonly fromAgent: boolean
   readonly apiModelId?: string
   readonly thinkingLevel?: string | number
@@ -70,9 +70,9 @@ export function modelCatalogFile(): string {
 }
 
 /**
- * Respaldo mínimo solo si el plugin aún no sincronizó el catálogo del agente.
- * Los límites reales (p. ej. Helium/Hydrogen 262 144 de salida, Claude 128 000,
- * GPT-OSS 32 768) llegan de fetchAvailableModels y viven en variantMeta.
+ * Minimal fallback only if the plugin has not yet synced the agent catalog.
+ * Real limits (e.g. Helium/Hydrogen 262,144 output, Claude 128,000,
+ * GPT-OSS 32,768) come from fetchAvailableModels and live in variantMeta.
  */
 const FALLBACK_META: AntigravityModelMeta = {
   family: "unknown",
@@ -158,7 +158,7 @@ export function writeCatalogMetadata(models: readonly CatalogModelInfo[]): void 
       fs.writeFileSync(file, payload, "utf8")
     }
   } catch {
-    // La caché de metadatos es best-effort; el proveedor tiene respaldo.
+    // Metadata cache is best-effort; the provider has a fallback.
   }
 }
 
@@ -183,7 +183,7 @@ export function resolveCatalogModelInfo(modelID: string): CatalogModelInfo | und
   return undefined
 }
 
-/** Alias de compatibilidad entre el nivel `xhigh` histórico y `max` del agente. */
+/** Compatibility alias between the historical `xhigh` level and the agent's `max`. */
 function variantAliases(variant: string): readonly string[] {
   if (variant === "xhigh") return ["max"]
   if (variant === "max") return ["xhigh"]
@@ -248,8 +248,8 @@ export function resolveModelMeta(
     readonly variant?: string
   },
 ): AntigravityModelMeta {
-  // Si el llamador pasa la clave `modelInfo` (aunque sea undefined), no se lee
-  // el archivo de catálogo: permita pruebas deterministas y respaldo explícito.
+  // If the caller passes the `modelInfo` key (even if undefined), the catalog
+  // file is not read: allows deterministic tests and explicit fallback.
   const explicitModelInfo = Boolean(
     options && Object.prototype.hasOwnProperty.call(options, "modelInfo"),
   )

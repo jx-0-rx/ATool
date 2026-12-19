@@ -197,11 +197,11 @@ export interface CumulativeProviderUsage {
   outputTokens: number
   reasoningTokens: number
   totalTokens: number
-  /** Coste API equivalente acumulado en USD con tarifas oficiales. */
+  /** Accumulated equivalent API cost in USD using official rates. */
   costUsd?: number
 }
 
-/** Desglose del coste API equivalente de un turno (USD). */
+/** Breakdown of a turn's equivalent API cost (USD). */
 export interface ProviderCostFields {
   costUsd?: number
   costInputUsd?: number
@@ -260,9 +260,9 @@ function costFieldsFromResult(cost: ApiCostResult | undefined): ProviderCostFiel
 }
 
 /**
- * Recalcula el coste oficial de un turno a partir de sus tokens y `updatedAt`.
- * Es la única fuente de verdad: si el modelo no tiene tarifa oficial, no se
- * inventan importes y se eliminan posibles campos de coste obsoletos.
+ * Recalculates a turn's official cost from its tokens and `updatedAt`.
+ * It is the single source of truth: if the model has no official rate, no
+ * amounts are invented and any stale cost fields are removed.
  */
 export function applyTurnCost<T extends ProviderTurnStats>(turn: T): T & ProviderCostFields {
   const cost = calculateApiCost(turn.modelID, turn, { at: turn.updatedAt })
@@ -276,10 +276,10 @@ export interface ProviderTurnStats extends ProviderCostFields {
   kind?: string
   agent?: string
   mode?: string
-  /** Transporte usado para el turno: "acp" (agy acp) o "direct" (harness de OpenCode). */
+  /** Transport used for the turn: "acp" (agy acp) or "direct" (OpenCode harness). */
   transport?: string
   modelID?: string
-  /** Variante de razonamiento usada (low/medium/high/xhigh/max), si se conoce. */
+  /** Reasoning variant used (low/medium/high/xhigh/max), if known. */
   variant?: string
   contextUsed?: number
   contextSize?: number
@@ -296,7 +296,7 @@ export interface ProviderTurnStats extends ProviderCostFields {
   turnUsageJson?: string
 }
 
-/** Resumen compacto de un turno para medir el coste por llamada. */
+/** Compact summary of a turn to measure per-call cost. */
 export interface ProviderTurnSnapshot extends ProviderCostFields {
   updatedAt: number
   kind?: string
@@ -424,9 +424,9 @@ function ensureSnapshotCost(
 }
 
 /**
- * Completa costes de sesiones guardadas antes de existir la tabla de precios.
- * Los turnos que ya traen coste se conservan tal cual para no reescribir el
- * histórico cuando cambien las tarifas.
+ * Fills in costs for sessions saved before the pricing table existed.
+ * Turns that already carry a cost are kept as-is so the history is not
+ * rewritten when rates change.
  */
 function ensureSessionCost(session: ProviderSessionStats): ProviderSessionStats {
   const withTurnCost =
@@ -467,16 +467,16 @@ function readStatsList(): ProviderSessionStats[] {
   }
 }
 
-/** Lee las estadísticas precisas por sesión escritas por el proveedor nativo. */
+/** Reads the accurate per-session stats written by the native provider. */
 export function readProviderStats(): ProviderSessionStats[] {
   return readStatsList().sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
 }
 
 /**
- * Registra el uso de un turno primario del proveedor nativo. Acumula los totales
- * de la sesión (incluido el coste API equivalente con tarifas oficiales) y
- * conserva el último turno con contexto ocupado/tamaño, caché y uso crudo de
- * ACP. Escritura best-effort: nunca debe romper una respuesta.
+ * Records usage for a primary turn of the native provider. Accumulates session
+ * totals (including equivalent API cost at official rates) and keeps the last
+ * turn with context used/size, cache, and raw ACP usage. Best-effort write: it
+ * must never break a response.
  */
 export function recordProviderTurn(turn: ProviderTurnStats): ProviderSessionStats | undefined {
   try {

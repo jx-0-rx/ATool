@@ -1,4 +1,4 @@
-# Credenciales, sesiones y respaldos locales
+# Local credentials, sessions, and backups
 .env
 *.log
 *.bak

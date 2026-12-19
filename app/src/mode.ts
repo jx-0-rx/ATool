@@ -11,7 +11,7 @@ export function normalizeTransport(value: unknown): AntigravityTransport | undef
   if (typeof value !== "string") return undefined
   const normalized = value.trim().toLowerCase()
   if (normalized === "acp") return "acp"
-  if (normalized === "direct" || normalized === "directo" || normalized === "native") return "direct"
+  if (normalized === "direct" || normalized === "native") return "direct"
   return undefined
 }
 
@@ -104,18 +104,18 @@ export interface WriteTransportResult {
 }
 
 /**
- * Persiste el transporte seleccionado en opencode.json dentro de las opciones
- * del plugin `antigravity-local` (`plugins[].options.transport`), preservando
- * el resto del fichero. No se usa `providers.antigravity.settings` porque el
- * normalizador de configuración de OpenCode rechaza claves reservadas como
- * `transport` dentro del proveedor.
+ * Persists the selected transport in opencode.json inside the options of the
+ * `antigravity-local` plugin (`plugins[].options.transport`), preserving the
+ * rest of the file. `providers.antigravity.settings` is not used because
+ * OpenCode's config normalizer rejects reserved keys such as `transport`
+ * inside the provider.
  */
 export function writeTransport(
   transport: AntigravityTransport,
   options?: { readonly configPath?: string },
 ): WriteTransportResult {
   const normalized = normalizeTransport(transport)
-  if (!normalized) throw new Error(`Modo de transporte inválido: ${String(transport)}`)
+  if (!normalized) throw new Error(`Invalid transport mode: ${String(transport)}`)
   const configPath = options?.configPath ?? defaultConfigPath()
   let config: any = {}
   try {
@@ -124,7 +124,7 @@ export function writeTransport(
   } catch (error) {
     if ((error as NodeJS.ErrnoException)?.code !== "ENOENT") {
       throw new Error(
-        `No se pudo leer ${configPath} para cambiar el modo: ${error instanceof Error ? error.message : String(error)}`,
+        `Could not read ${configPath} to change the mode: ${error instanceof Error ? error.message : String(error)}`,
       )
     }
   }
@@ -133,7 +133,7 @@ export function writeTransport(
   const plugin = findPluginEntry(config)
   if (!plugin) {
     throw new Error(
-      `No se encontró el plugin antigravity-local en plugins de ${configPath}; no se puede guardar el modo sin romper la configuración de OpenCode.`,
+      `The antigravity-local plugin was not found in the plugins of ${configPath}; cannot save the mode without breaking the OpenCode configuration.`,
     )
   }
   if (!plugin.entry.options || typeof plugin.entry.options !== "object" || Array.isArray(plugin.entry.options)) {

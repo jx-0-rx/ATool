@@ -32,7 +32,7 @@ const PERMISSION_BRIDGE_FILE = path.join(
 type StreamEventValue = ReturnType<typeof StreamEvent.finish> | ReturnType<typeof StreamEvent.textDelta> | any
 
 // ---------------------------------------------------------------------------
-// Cola asíncrona para convertir notificaciones ACP en un async generator
+// Async queue to convert ACP notifications into an async generator
 // ---------------------------------------------------------------------------
 
 function createQueue<T>() {
@@ -80,7 +80,7 @@ function createQueue<T>() {
 }
 
 // ---------------------------------------------------------------------------
-// Utilidades de entrada (requests nativos de OpenCode)
+// Input utilities (native OpenCode requests)
 // ---------------------------------------------------------------------------
 
 function readHeader(request: any, name: string): string | undefined {
@@ -126,9 +126,9 @@ function messageText(message: any): string {
 }
 
 /**
- * Texto de contexto para cuando la sesión ACP es nueva (primer turno con
- * Antigravity en una sesión de OpenCode, cambio desde otro proveedor o fallo
- * de `session/resume`): reenvía un resumen en texto plano del historial previo.
+ * Context text for when the ACP session is new (first turn with Antigravity
+ * in an OpenCode session, switching from another provider, or a failed
+ * `session/resume`): resends a plain-text summary of the previous history.
  */
 export function buildHistoryHandoffText(messages: readonly any[]): string | undefined {
   let lastUserIndex = messages.length - 1
@@ -141,12 +141,12 @@ export function buildHistoryHandoffText(messages: readonly any[]): string | unde
     if (!message || (message.role !== "user" && message.role !== "assistant")) continue
     const text = messageText(message)
     if (!text) continue
-    lines.push(`${message.role === "user" ? "Usuario" : "Asistente"}: ${text}`)
+    lines.push(`${message.role === "user" ? "User" : "Assistant"}: ${text}`)
   }
   if (lines.length === 0) return undefined
 
   return [
-    "[Historial previo de la conversación en OpenCode; solo texto, sin herramientas ni razonamiento. Úsalo como contexto.]",
+    "[Previous conversation history in OpenCode; text only, no tools or reasoning. Use it as context.]",
     ...lines,
   ].join("\n")
 }
@@ -182,14 +182,14 @@ export function buildNativePromptBlocks(messages: readonly any[], historyText?: 
       }
       blocks.push({
         type: "text",
-        text: `[Archivo adjunto: ${part.filename ?? part.media?.filename ?? "archivo"} (${mediaType})]`,
+        text: `[Attached file: ${part.filename ?? part.media?.filename ?? "file"} (${mediaType})]`,
       })
     }
   }
   if (blocks.length === 0) blocks.push({ type: "text", text: "Continue." })
   if (historyText) {
     return [
-      { type: "text", text: `${historyText}\n\n[Mensaje actual del usuario]\n` },
+      { type: "text", text: `${historyText}\n\n[Current user message]\n` },
       ...blocks,
     ]
   }
@@ -227,8 +227,8 @@ export function extractSystemText(systemParts: unknown): string | undefined {
 }
 
 /**
- * Contexto/instrucciones de OpenCode que se inyectan como `systemPrompt.append`
- * en la sesión ACP (prompt del harness, agente activo, AGENTS.md/reglas, etc.).
+ * OpenCode context/instructions injected as `systemPrompt.append` into the
+ * ACP session (harness prompt, active agent, AGENTS.md/rules, etc.).
  */
 export function buildOpenCodeContextText(systemParts: unknown): string | undefined {
   const text = extractSystemText(systemParts)
@@ -254,8 +254,8 @@ function toolResultItemText(item: any): string {
   if (typeof item !== "object") return String(item)
   if (item.type === "text" && typeof item.text === "string") return item.text
   if (item.type === "file") {
-    const label = item.filename ?? item.name ?? item.uri ?? "archivo"
-    return `[archivo ${label}${item.mime ? ` (${item.mime})` : ""}]`
+    const label = item.filename ?? item.name ?? item.uri ?? "file"
+    return `[file ${label}${item.mime ? ` (${item.mime})` : ""}]`
   }
   if (item.type === "image" || item.type === "audio" || item.type === "video") return `[${item.type}]`
   return JSON.stringify(item)
@@ -315,7 +315,7 @@ function messageContentText(message: any): string {
       continue
     }
     if (part.type === "media") {
-      chunks.push("[archivo multimedia adjunto]")
+      chunks.push("[attached media file]")
       continue
     }
     if (part.type === "reasoning") continue
@@ -324,8 +324,8 @@ function messageContentText(message: any): string {
 }
 
 /**
- * Aplana un request de OpenCode (compaction/generate) en un único prompt para
- * una sesión ACP efímera; conserva el system instrucciones vía `_meta`.
+ * Flattens an OpenCode request (compaction/generate) into a single prompt for
+ * an ephemeral ACP session; keeps the system instructions via `_meta`.
  */
 export function buildOneShotPrompt(messages: readonly any[]): string {
   const sections: string[] = []
@@ -379,7 +379,7 @@ function sanitizeToolName(raw: string): string {
 }
 
 // ---------------------------------------------------------------------------
-// Turno activo: traduce actualizaciones ACP a StreamEvents nativos
+// Active turn: translates ACP updates into native StreamEvents
 // ---------------------------------------------------------------------------
 
 class NativeTurn {
@@ -500,7 +500,7 @@ class NativeTurn {
         StreamEvent.toolResult({
           id,
           name,
-          result: { type: "error", value: "ACP no reportó un estado final para esta herramienta." },
+          result: { type: "error", value: "ACP did not report a final status for this tool." },
           providerExecuted: true,
         }),
       )
@@ -543,7 +543,7 @@ class NativeTurn {
 }
 
 // ---------------------------------------------------------------------------
-// Manager: proceso agy acp compartido + sesiones por sesión de OpenCode
+// Manager: shared agy acp process + sessions per OpenCode session
 // ---------------------------------------------------------------------------
 
 interface ProviderSession {
@@ -667,7 +667,7 @@ class AntigravityNativeManager {
     this.proc = undefined
     this.procStarting = undefined
     const lastLine = tail.split("\n").filter(Boolean).at(-1)
-    const message = `agy acp terminó (code=${code}, signal=${signal})${lastLine ? `: ${lastLine}` : ""}`
+    const message = `agy acp exited (code=${code}, signal=${signal})${lastLine ? `: ${lastLine}` : ""}`
     for (const session of this.sessions.values()) {
       if (session.attachedProc === proc) {
         session.attachedProc = undefined
@@ -706,7 +706,7 @@ class AntigravityNativeManager {
     const fresh = !result?.sessionId
     if (fresh) result = await proc.newSession(cwd, [], meta)
     const acpSessionId = String(result?.sessionId ?? "")
-    if (!acpSessionId) throw new Error("agy acp no devolvió un sessionId")
+    if (!acpSessionId) throw new Error("agy acp did not return a sessionId")
     session.acpSessionId = acpSessionId
     session.attachedProc = proc
     session.lastModelKey = undefined
@@ -871,7 +871,7 @@ class AntigravityNativeManager {
     if (!turn.controller.cancelFallback) {
       turn.controller.cancelFallback = setTimeout(() => {
         if (turn.finished) return
-        turn.errorText(`Antigravity canceló el turno (${reason}).`, "cancelled")
+        turn.errorText(`Antigravity cancelled the turn (${reason}).`, "cancelled")
         if (session.activeTurn === turn) session.activeTurn = undefined
       }, CANCEL_FALLBACK_MS)
       turn.controller.cancelFallback.unref?.()
@@ -998,7 +998,7 @@ class AntigravityNativeManager {
             )
           if (quotaOrAuth) {
             activeTurn.errorText(
-              `Antigravity no pudo completar el turno (cuota, límite o autenticación):\n${message}`,
+              `Antigravity could not complete the turn (quota, rate limit, or authentication):\n${message}`,
               "antigravity_quota_or_auth",
             )
           } else {
@@ -1026,9 +1026,9 @@ class AntigravityNativeManager {
   }
 
   /**
-   * Peticiones auxiliares de OpenCode (compactación, generate, título de
-   * respaldo): se ejecutan en una sesión ACP efímera con el system de OpenCode
-   * y el transcript aplanado, sin tocar la sesión ACP principal.
+   * Auxiliary OpenCode requests (compaction, generate, fallback title): run in
+   * an ephemeral ACP session with OpenCode's system prompt and the flattened
+   * transcript, without touching the main ACP session.
    */
   private async *streamOneShot(args: {
     readonly sessionID: string
@@ -1069,7 +1069,7 @@ class AntigravityNativeManager {
       const meta = systemPromptMeta(systemText)
       const result = await proc.newSession(cwd, [], meta)
       acpSessionId = String(result?.sessionId ?? "")
-      if (!acpSessionId) throw new Error("agy acp no devolvio un sessionId")
+      if (!acpSessionId) throw new Error("agy acp did not return a sessionId")
       tempSession.acpSessionId = acpSessionId
       tempSession.attachedProc = proc
       tempSession.lastMode =
@@ -1130,7 +1130,7 @@ class AntigravityNativeManager {
             )
           if (quotaOrAuth) {
             activeTurn.errorText(
-              `Antigravity no pudo completar la solicitud (cuota, limite o autenticacion):\n${message}`,
+              `Antigravity could not complete the request (quota, rate limit, or authentication):\n${message}`,
               "antigravity_quota_or_auth",
             )
           } else {
@@ -1183,7 +1183,7 @@ function getManager(): AntigravityNativeManager {
 }
 
 // ---------------------------------------------------------------------------
-// Contrato de paquete nativo de OpenCode: model(modelID, settings)
+// OpenCode native package contract: model(modelID, settings)
 // ---------------------------------------------------------------------------
 
 export function model(modelID: string, settings: Record<string, unknown> = {}) {

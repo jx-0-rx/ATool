@@ -38,7 +38,7 @@ const TURN_CANCEL_TIMEOUT_MS = 8_000
 
 export interface BridgeOptions {
   readonly command?: string
-  /** Argumentos previos a `acp` (para wrappers o fixtures de prueba). */
+  /** Arguments before `acp` (for wrappers or test fixtures). */
   readonly launcherArgs?: readonly string[]
   readonly args?: readonly string[]
   readonly authMethod?: "oauth-personal" | "gemini-api-key" | "agent-platform"
@@ -140,7 +140,7 @@ export function buildPromptBlocks(prompt: LanguageModelV3CallOptions["prompt"]):
         }
         blocks.push({
           type: "text",
-          text: `[Archivo adjunto: ${part.filename ?? "archivo"} (${part.mediaType})]`,
+          text: `[Attached file: ${part.filename ?? "file"} (${part.mediaType})]`,
         })
       }
     }
@@ -272,9 +272,9 @@ export class AntigravityBridge {
       })
       if (discovered.tier) this.tier = discovered.tier
       if (discovered.models.length > 0) {
-        // Enriquece límites, modalidades, familia y IDs exactos con la ficha que
-        // publica el propio agente; si falla puntualmente, conserva los últimos
-        // metadatos conocidos y, si no hay, se queda con el catálogo ACP.
+        // Enriches limits, modalities, family, and exact IDs with the record
+        // published by the agent itself; if it fails transiently, keeps the last
+        // known metadata and, if there is none, falls back to the ACP catalog.
         const details = await loadAgentModelDetails()
         const enriched = details
           ? enrichCatalogWithAgentMetadata(discovered.models, details)
@@ -290,15 +290,15 @@ export class AntigravityBridge {
           writeCatalogMetadata(filtered)
           this.onCatalogChanged?.()
         } else {
-          // Asegura que el archivo compartido con el proveedor exista aunque el
-          // catálogo en storage ya estuviera actualizado.
+          // Ensures the file shared with the provider exists even if the
+          // catalog in storage was already up to date.
           writeCatalogMetadata(filtered)
         }
       }
       if (this.catalog.length > 0) this.lastError = undefined
     } catch (error) {
       this.lastError = error instanceof Error ? error.message : String(error)
-      log("warn", "No se pudo descubrir el catálogo de Antigravity", { error: this.lastError })
+      log("warn", "Could not discover the Antigravity catalog", { error: this.lastError })
     }
     return this.catalog
   }
@@ -369,7 +369,7 @@ export class AntigravityBridge {
   private async doStream(modelID: string, options: LanguageModelV3CallOptions) {
     if (this.disposed) {
       return this.immediateStream(
-        "El plugin de Antigravity fue recargado o desactivado. Envía un mensaje nuevo para continuar.",
+        "The Antigravity plugin was reloaded or disabled. Send a new message to continue.",
         "plugin_disposed",
       )
     }
@@ -381,7 +381,7 @@ export class AntigravityBridge {
     const session = this.getOrCreateSession(sessionID, agent)
     session.lastUsedAt = Date.now()
 
-    // Si había un turno activo (p. ej. el usuario interrumpió y reenvió), cancelarlo.
+    // If there was an active turn (e.g. the user interrupted and resent), cancel it.
     if (session.activeTurn && !session.activeTurn.closed) {
       this.cancelTurn(session, "Superseded by new prompt")
       await this.waitForTurnToSettle(session, 3_000)
@@ -440,7 +440,7 @@ export class AntigravityBridge {
           try {
             await proc.setConfigOption(acpSessionId, "thought_level", targetVariant)
           } catch (error) {
-            log("warn", "No se pudo aplicar el nivel de razonamiento", {
+            log("warn", "Could not apply the reasoning level", {
               modelID,
               variant: targetVariant,
               error: error instanceof Error ? error.message : String(error),
@@ -489,7 +489,7 @@ export class AntigravityBridge {
   // -------------------------------------------------------------------------
 
   private async ensureProcess(): Promise<AcpProcess> {
-    if (this.disposed) throw new Error("El plugin de Antigravity está desactivado")
+    if (this.disposed) throw new Error("The Antigravity plugin is disabled")
     if (this.proc && !this.proc.isClosed) return this.proc
     if (this.procStarting) return await this.procStarting
     const starting = (async () => {
@@ -513,7 +513,7 @@ export class AntigravityBridge {
         if (typeof tier === "string") this.tier = tier
         if (this.disposed) {
           await proc.dispose()
-          throw new Error("El plugin de Antigravity está desactivado")
+          throw new Error("The Antigravity plugin is disabled")
         }
         this.proc = proc
         this.procStarting = undefined
@@ -544,7 +544,7 @@ export class AntigravityBridge {
     this.proc = undefined
     this.procStarting = undefined
     const lastLine = tail.split("\n").filter(Boolean).at(-1)
-    const message = `agy acp terminó (code=${code}, signal=${signal})${lastLine ? `: ${lastLine}` : ""}`
+    const message = `agy acp exited (code=${code}, signal=${signal})${lastLine ? `: ${lastLine}` : ""}`
     this.lastError = message
     for (const session of this.sessions.values()) {
       if (session.attachedProc === proc) {
@@ -580,7 +580,7 @@ export class AntigravityBridge {
       result = await proc.newSession(this.cwd, [])
     }
     const acpSessionId = String(result?.sessionId ?? "")
-    if (!acpSessionId) throw new Error("agy acp no devolvió un sessionId")
+    if (!acpSessionId) throw new Error("agy acp did not return a sessionId")
 
     session.acpSessionId = acpSessionId
     session.attachedProc = proc
@@ -762,7 +762,7 @@ export class AntigravityBridge {
         type: "tool-result",
         toolCallId: callId,
         toolName,
-        result: { status: "unknown", message: "ACP no reportó un estado final para esta herramienta." },
+        result: { status: "unknown", message: "ACP did not report a final status for this tool." },
         isError: true,
         providerMetadata: providerMetadata(),
       })
@@ -798,8 +798,8 @@ export class AntigravityBridge {
       )
 
     if (isQuotaOrAuth) {
-      // Terminamos el turno como texto normal (sin parte "error") para evitar
-      // reintentos automáticos que sigan gastando cuota o disparen bloqueos.
+      // Finish the turn as normal text (without an "error" part) to avoid
+      // automatic retries that keep spending quota or trigger blocks.
       this.closeReasoningBlock(turn)
       if (!turn.openTextId) {
         turn.openTextId = `t_${++turn.partSeq}`
@@ -808,7 +808,7 @@ export class AntigravityBridge {
       this.emit(turn, {
         type: "text-delta",
         id: turn.openTextId,
-        delta: `Antigravity no pudo completar el turno (cuota, límite o autenticación):\n${message}`,
+        delta: `Antigravity could not complete the turn (quota, rate limit, or authentication):\n${message}`,
       })
       this.closeTextBlock(turn)
       this.emit(turn, {

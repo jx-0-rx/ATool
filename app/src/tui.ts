@@ -3,7 +3,7 @@ import { AntigravityRpc } from "./rpc.ts"
 import { buildUsageMessage } from "./usage-format.ts"
 
 function transportLabel(transport: string): string {
-  return transport === "direct" ? "Directo (harness de OpenCode)" : "ACP (agy acp)"
+  return transport === "direct" ? "Direct (OpenCode harness)" : "ACP (agy acp, fallback)"
 }
 
 export default Plugin.define({
@@ -17,7 +17,7 @@ export default Plugin.define({
         if (!message) {
           context.ui.toast.show({
             title: "Antigravity",
-            message: "No se pudo leer la cuota ni el uso. Iniciaste sesion con `agy login`?",
+            message: "Could not read quota or usage. Did you sign in with `agy login`?",
             variant: "warning",
           })
           return
@@ -38,21 +38,21 @@ export default Plugin.define({
         const currentStatus = await client.rpc(AntigravityRpc).mode({})
         const current: "acp" | "direct" = currentStatus?.transport === "direct" ? "direct" : "acp"
         const choice = await context.ui.dialog.select<"acp" | "direct">({
-          title: "Antigravity - modo de ejecución",
-          placeholder: "Elige cómo se ejecutan los turnos",
+          title: "Antigravity - execution mode",
+          placeholder: "Choose how turns are executed",
           current,
           options: [
             {
-              title: "Directo (harness de OpenCode)",
+              title: "Direct (OpenCode harness)",
               value: "direct",
               description:
-                "OpenCode controla contexto, herramientas, planes, compactación y uso exacto. Antigravity solo aporta el modelo (requiere sesión de `agy`).",
+                "OpenCode controls context, tools, plans, compaction, and exact usage. Antigravity only provides the model (requires an `agy` session).",
             },
             {
-              title: "ACP (agy acp, respaldo)",
+              title: "ACP (agy acp, fallback)",
               value: "acp",
               description:
-                "Antigravity ejecuta su agente nativo con sus herramientas y contexto propios. Se conserva como respaldo y para comparar.",
+                "Antigravity runs its native agent with its own tools and context. Kept as a fallback and for comparison.",
             },
           ],
         })
@@ -60,7 +60,7 @@ export default Plugin.define({
         if (choice === current) {
           context.ui.toast.show({
             title: "Antigravity",
-            message: `Ya está activo el modo ${transportLabel(current)}.`,
+            message: `The ${transportLabel(current)} mode is already active.`,
             variant: "info",
           })
           return
@@ -72,14 +72,14 @@ export default Plugin.define({
           title: "Antigravity",
           message:
             active === "direct"
-              ? "Modo directo activo: OpenCode gestiona el harness y Antigravity solo el modelo."
-              : "Modo ACP activo: `agy acp` vuelve a gestionar el agente y sus herramientas.",
+              ? "Direct mode active: OpenCode manages the harness and Antigravity only provides the model."
+              : "ACP mode active: `agy acp` manages the agent and its tools again.",
           variant: "success",
         })
       } catch (error) {
         context.ui.toast.show({
           title: "Antigravity",
-          message: `No se pudo cambiar el modo: ${error instanceof Error ? error.message : String(error)}`,
+          message: `Could not switch mode: ${error instanceof Error ? error.message : String(error)}`,
           variant: "error",
         })
       }
@@ -91,7 +91,7 @@ export default Plugin.define({
       commands: [
         {
           id: "antigravity.mode",
-          title: "Antigravity: cambiar modo (Directo / ACP)",
+          title: "Antigravity: switch mode (Direct / ACP)",
           group: "Antigravity",
           palette: true,
           slash: { name: "agy-mode", aliases: ["antigravity-mode"] },
@@ -99,19 +99,19 @@ export default Plugin.define({
         },
         {
           id: "antigravity.usage",
-          title: "Antigravity: ver cuota, contexto y cache",
+          title: "Antigravity: view quota, context and cache",
           group: "Antigravity",
           palette: true,
           slash: { name: "agy-usage", aliases: ["antigravity-usage"] },
-          run: () => showUsage("Antigravity - cuota y uso"),
+          run: () => showUsage("Antigravity - quota and usage"),
         },
         {
           id: "antigravity.stats",
-          title: "Antigravity: uso y cache de sesion",
+          title: "Antigravity: session usage and cache",
           group: "Antigravity",
           palette: true,
           slash: { name: "agy-stats", aliases: ["antigravity-stats"] },
-          run: () => showUsage("Antigravity - uso y cache"),
+          run: () => showUsage("Antigravity - session usage and cache"),
         },
       ],
     }))

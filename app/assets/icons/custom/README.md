@@ -1,17 +1,17 @@
-# Símbolos SVG — Antigravity y modelos
+# SVG symbols — Antigravity and models
 
-Set de iconos monocromos (24×24, `currentColor`) para el proveedor **Antigravity** y las familias de modelos de su catálogo.
+Monochrome icon set (24×24, `currentColor`) for the **Antigravity** provider and the model families in its catalog.
 
-## Archivos
+## Files
 
-- `sprite.svg`: sprite con todos los `<symbol id="...">`.
-- `<id>.svg`: cada símbolo como archivo independiente.
-- `manifest.json`: lista de símbolos y mapeo de IDs de modelo del catálogo a cada símbolo.
-- `preview.html`: vista previa en tema claro y oscuro (abrir en el navegador).
+- `sprite.svg`: sprite with all the `<symbol id="...">` elements.
+- `<id>.svg`: each symbol as a standalone file.
+- `manifest.json`: list of symbols and mapping of catalog model IDs to each symbol.
+- `preview.html`: preview in light and dark themes (open in a browser).
 
-## Uso
+## Usage
 
-Con el sprite (recomendado para UI/web/TUI):
+With the sprite (recommended for UI/web/TUI):
 
 ```html
 <svg width="20" height="20" aria-hidden="true">
@@ -19,26 +19,26 @@ Con el sprite (recomendado para UI/web/TUI):
 </svg>
 ```
 
-Los iconos usan `currentColor`, así que toman el color del texto del contenedor:
+The icons use `currentColor`, so they take the container's text color:
 
 ```css
 .icon { width: 1.25em; height: 1.25em; color: currentColor; }
 ```
 
-Como archivo individual:
+As an individual file:
 
 ```html
 <img src="assets/icons/custom/gemini-hydrogen.svg" width="20" height="20" alt="" />
 ```
 
-O inyectando el contenido SVG dentro del DOM para heredar `currentColor`.
+Or by injecting the SVG content into the DOM to inherit `currentColor`.
 
-## Símbolos
+## Symbols
 
-| ID | Uso |
+| ID | Use |
 | --- | --- |
-| `antigravity` | Marca/proveedor Antigravity |
-| `gemini` | Gemini genérico |
+| `antigravity` | Antigravity brand/provider |
+| `gemini` | Generic Gemini |
 | `gemini-helium` | Gemini Helium |
 | `gemini-hydrogen` | Gemini Hydrogen / Hydrogen Sonar |
 | `gemini-neon` | Gemini Neon |
@@ -49,23 +49,22 @@ O inyectando el contenido SVG dentro del DOM para heredar `currentColor`.
 | `gemini-pro` | Gemini Pro / 3.1 Pro |
 | `gemini-image` | Gemini Image / Nano Banana |
 | `orchestrator` | Orchestrator |
-| `claude` | Claude genérico |
+| `claude` | Generic Claude |
 | `claude-opus` | Claude Opus 5.5 / 4.6 / 4.5 |
 | `claude-sonnet` | Claude Sonnet 5.5 / 4.6 / 4.5 |
 | `gpt` | GPT-5.x (5.5 / 5.6 Sol/Terra/Luna / 5.4 / 5.2) |
 | `gpt-oss` | GPT-OSS 120B / 20B |
 
-El mapeo exacto de IDs de modelo del catálogo (incluidos alias como `gemini-4-hydrogen-sonar`, `gemini-2.5-flash*` o `gemini-pro-orchestrator-neon`) está en `manifest.json`.
+The exact mapping of catalog model IDs (including aliases such as `gemini-4-hydrogen-sonar`, `gemini-2.5-flash*`, or `gemini-pro-orchestrator-neon`) is in `manifest.json`.
 
-## Criterio visual
+## Visual design
 
-- Trazo uniforme (~1.6–1.9), remates redondeados y geometría limpia para leerse bien a 16–24 px.
-- **Antigravity**: arco emblemático monocromo basado en el símbolo público de Antigravity.
-- **Gemini Helium / Hydrogen / Argon**: átomos con 2, 1 y 3 órbitas respectivamente.
-- **Neon / Carbon**: tubo de neón con N y anillo hexagonal de carbono.
-- **Flash / Flash Lite**: rayo sólido vs. rayo contorneado con chispa.
-- **Pro / Image / Orchestrator**: estrella facetada, marco de imagen con destello y hub con dos nodos.
-- **Claude**: destello radial de 8 rayos; Opus de 12 rayos con núcleo sólido; Sonnet de 6 rayos con núcleo abierto.
-- **GPT / GPT-OSS**: roseta de 6 pétalos y hexágono con `</>`.
-- Los símbolos de modelos de terceros son glifos geométricos propios, no logotipos oficiales.
-
+- Uniform stroke (~1.6–1.9), rounded caps, and clean geometry for legibility at 16–24 px.
+- **Antigravity**: signature monochrome arch based on Antigravity's public symbol.
+- **Gemini Helium / Hydrogen / Argon**: atoms with 2, 1, and 3 orbits respectively.
+- **Neon / Carbon**: neon tube with an N and a hexagonal carbon ring.
+- **Flash / Flash Lite**: solid bolt vs. outlined bolt with a spark.
+- **Pro / Image / Orchestrator**: faceted star, image frame with a glint, and hub with two nodes.
+- **Claude**: 8-ray radial spark; Opus with 12 rays and a solid core; Sonnet with 6 rays and an open core.
+- **GPT / GPT-OSS**: six-petal rosette and hexagon with `</>`.
+- Third-party model symbols are custom geometric glyphs, not official logos.

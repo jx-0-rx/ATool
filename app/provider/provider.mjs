@@ -45055,7 +45055,7 @@ import { StringDecoder } from "node:string_decoder";
 var AgyNotFoundError = class extends Error {
   constructor(binary2) {
     super(
-      `No se encontr\xF3 el CLI de Antigravity ("${binary2}"). Instala Antigravity CLI, inicia sesi\xF3n con "agy" y aseg\xFArate de que "agy" est\xE9 en PATH (o define AGY_BIN).`
+      `Antigravity CLI ("${binary2}") was not found. Install Antigravity CLI, sign in with "agy", and make sure "agy" is on PATH (or set AGY_BIN).`
     );
     this.name = "AgyNotFoundError";
   }
@@ -45157,7 +45157,7 @@ var AcpProcess = class {
     this.proc.stdout.on("data", (chunk) => {
       this.buffer += this.decoder.write(chunk);
       if (this.buffer.length > MAX_STDOUT_BUFFER_BYTES) {
-        this.failAllPending(new Error("La salida de agy acp excedi\xF3 el l\xEDmite de buffer"));
+        this.failAllPending(new Error("agy acp output exceeded the buffer limit"));
         this.killImmediate();
         return;
       }
@@ -45186,7 +45186,7 @@ var AcpProcess = class {
       this.closed = true;
       const tail = this.stderrLines.join("\n");
       this.failAllPending(
-        new Error(`agy acp termin\xF3 inesperadamente (code=${code}, signal=${signal})${tail ? `
+        new Error(`agy acp exited unexpectedly (code=${code}, signal=${signal})${tail ? `
 ${tail}` : ""}`)
       );
       this.notifyExit(code, signal, tail);
@@ -45213,7 +45213,7 @@ ${tail}` : ""}`)
     try {
       msg = JSON.parse(line);
     } catch {
-      this.options.onLog?.("warn", "L\xEDnea JSON inv\xE1lida de agy acp", { line: line.slice(0, 300) });
+      this.options.onLog?.("warn", "Invalid JSON line from agy acp", { line: line.slice(0, 300) });
       return;
     }
     if (msg.id !== void 0 && msg.method === void 0) {
@@ -45252,7 +45252,7 @@ ${tail}` : ""}`)
           outcome = await this.options.onPermission(params2);
         }
       } catch (error) {
-        this.options.onLog?.("warn", "Fall\xF3 el manejador de permisos", {
+        this.options.onLog?.("warn", "Permission handler failed", {
           error: error instanceof Error ? error.message : String(error)
         });
       }
@@ -45262,7 +45262,7 @@ ${tail}` : ""}`)
     this.write({
       jsonrpc: "2.0",
       id: id2,
-      error: { code: -32601, message: `M\xE9todo de cliente no soportado: ${method}` }
+      error: { code: -32601, message: `Unsupported client method: ${method}` }
     });
   }
   write(payload) {
@@ -45280,10 +45280,10 @@ ${tail}` : ""}`)
   }
   request(method, params2, options4) {
     if (this.isClosed) {
-      return Promise.reject(new Error(`No se puede llamar ${method}: el proceso agy acp est\xE1 cerrado`));
+      return Promise.reject(new Error(`Cannot call ${method}: the agy acp process is closed`));
     }
     if (options4?.signal?.aborted) {
-      return Promise.reject(new Error(`Petici\xF3n ACP ${method} cancelada`));
+      return Promise.reject(new Error(`ACP request ${method} cancelled`));
     }
     const id2 = this.nextId++;
     return new Promise((resolve6, reject) => {
@@ -45295,7 +45295,7 @@ ${tail}` : ""}`)
           if (!this.pending.has(id2)) return;
           this.pending.delete(id2);
           cleanupAbort?.();
-          reject(new Error(`La petici\xF3n ACP ${method} excedi\xF3 el tiempo l\xEDmite (${timeoutMs} ms)`));
+          reject(new Error(`ACP request ${method} timed out (${timeoutMs} ms)`));
         }, timeoutMs);
       }
       const signal = options4?.signal;
@@ -45304,7 +45304,7 @@ ${tail}` : ""}`)
           if (!this.pending.has(id2)) return;
           if (timer) clearTimeout(timer);
           this.pending.delete(id2);
-          reject(new Error(`Petici\xF3n ACP ${method} cancelada`));
+          reject(new Error(`ACP request ${method} cancelled`));
         };
         signal.addEventListener("abort", onAbort, { once: true });
         cleanupAbort = () => signal.removeEventListener("abort", onAbort);
@@ -45387,7 +45387,7 @@ ${tail}` : ""}`)
     if (this.disposed) return;
     this.disposed = true;
     this.closed = true;
-    this.failAllPending(new Error("Proceso agy acp cerrado por el plugin"));
+    this.failAllPending(new Error("agy acp process closed by the plugin"));
     try {
       this.proc.stdin.end();
     } catch {
@@ -45485,7 +45485,7 @@ var OFFICIAL_MODEL_PRICES = [
     sourceUrl: VERTEX_PRICING,
     aliases: ["gemini-4-carbon"],
     schedules: [
-      // Precio introductorio hasta el 30/11/2026; estándar desde el 01/12/2026.
+      // Introductory price until 2026-11-30; standard from 2026-12-01.
       { to: "2026-12-01", rates: rates(2, 10, 0.1, 0) },
       { from: "2026-12-01", rates: rates(4, 20, 0.2, 0) }
     ]
@@ -45544,8 +45544,8 @@ var OFFICIAL_MODEL_PRICES = [
     provider: "google",
     providerLabel: "Google Gemini (Developer API / Vertex)",
     sourceUrl: GEMINI_AI_PRICING,
-    // En el catálogo de Antigravity los IDs antiguos `gemini-2.5-flash*`
-    // se muestran como "Gemini 3.5 Flash Lite"; se tarifan como el modelo real.
+    // In the Antigravity catalog, legacy `gemini-2.5-flash*` IDs
+    // are shown as "Gemini 3.5 Flash Lite"; they are priced as the real model.
     aliases: [
       "gemini-3.5-flash-lite",
       "gemini-2.5-flash",
@@ -45588,8 +45588,8 @@ var OFFICIAL_MODEL_PRICES = [
     schedules: [{ rates: rates(0.5, 3, 0.05, 0) }]
   },
   // -------------------------------------------------------------------------
-  // Anthropic Claude (tarifas oficiales de Anthropic; mismas tarifas globales
-  // en Vertex para estos modelos). La escritura de caché usa la tarifa de 5 min.
+  // Anthropic Claude (official Anthropic rates; same global rates
+  // on Vertex for these models). Cache writes use the 5-minute rate.
   // -------------------------------------------------------------------------
   {
     id: "claude-opus-5-5",
@@ -45646,7 +45646,7 @@ var OFFICIAL_MODEL_PRICES = [
     schedules: [{ rates: rates(3, 15, 0.3, 3.75) }]
   },
   // -------------------------------------------------------------------------
-  // OpenAI GPT-OSS (Vertex Model Garden) y modelos GPT de la API de OpenAI
+  // OpenAI GPT-OSS (Vertex Model Garden) and GPT models from the OpenAI API
   // -------------------------------------------------------------------------
   {
     id: "gpt-oss-120b",
@@ -46181,7 +46181,7 @@ function normalizeTransport(value3) {
   if (typeof value3 !== "string") return void 0;
   const normalized = value3.trim().toLowerCase();
   if (normalized === "acp") return "acp";
-  if (normalized === "direct" || normalized === "directo" || normalized === "native") return "direct";
+  if (normalized === "direct" || normalized === "native") return "direct";
   return void 0;
 }
 function defaultConfigPath() {
@@ -46496,7 +46496,7 @@ function parseAntigravityCredential(raw2) {
   const refreshToken = typeof token?.refresh_token === "string" ? token.refresh_token : typeof token?.refreshToken === "string" ? token.refreshToken : void 0;
   const expiresAt = parseExpiry(token?.expiry ?? token?.expires_at ?? token?.expiresAt, accessToken);
   const email = typeof parsed?.id_token_email === "string" ? parsed.id_token_email : typeof parsed?.email === "string" ? parsed.email : void 0;
-  if (!accessToken && !refreshToken) throw new Error("La credencial de Antigravity no contiene tokens OAuth.");
+  if (!accessToken && !refreshToken) throw new Error("The Antigravity credential does not contain OAuth tokens.");
   return { accessToken, refreshToken, expiresAt, ...email ? { email } : {} };
 }
 async function readMacCredential() {
@@ -46526,7 +46526,7 @@ async function readLinuxCredential() {
       lastError = error;
     }
   }
-  throw lastError ?? new Error("secret-tool no devolvi\xF3 la credencial");
+  throw lastError ?? new Error("secret-tool did not return a credential");
 }
 async function readAntigravityCredential() {
   const envJson = process.env.ANTIGRAVITY_CREDENTIAL_JSON?.trim();
@@ -46544,12 +46544,12 @@ async function readAntigravityCredential() {
       stdout = String(result8.stdout ?? "").trim();
     } catch (error) {
       throw new Error(
-        `No se pudo leer la credencial de Antigravity (${error instanceof Error ? error.message : String(error)}).`
+        `Could not read the Antigravity credential (${error instanceof Error ? error.message : String(error)}).`
       );
     }
     if (!stdout) {
       throw new Error(
-        "No se encontr\xF3 la credencial `gemini:antigravity-unified`. Inicia sesi\xF3n con `agy login` y reint\xE9ntalo."
+        "The `gemini:antigravity-unified` credential was not found. Sign in with `agy login` and try again."
       );
     }
     raw2 = Buffer.from(stdout, "base64").toString("utf8");
@@ -46558,7 +46558,7 @@ async function readAntigravityCredential() {
       raw2 = await readMacCredential();
     } catch (error) {
       throw new Error(
-        `No se pudo leer la credencial de Antigravity desde Keychain (${error instanceof Error ? error.message : String(error)}). Inicia sesi\xF3n con \`agy login\` o define ANTIGRAVITY_CREDENTIAL_JSON.`
+        `Could not read the Antigravity credential from Keychain (${error instanceof Error ? error.message : String(error)}). Sign in with \`agy login\` or set ANTIGRAVITY_CREDENTIAL_JSON.`
       );
     }
   } else {
@@ -46566,13 +46566,13 @@ async function readAntigravityCredential() {
       raw2 = await readLinuxCredential();
     } catch (error) {
       throw new Error(
-        `No se pudo leer la credencial de Antigravity desde secret-tool (${error instanceof Error ? error.message : String(error)}). Inicia sesi\xF3n con \`agy login\` o define ANTIGRAVITY_CREDENTIAL_JSON.`
+        `Could not read the Antigravity credential from secret-tool (${error instanceof Error ? error.message : String(error)}). Sign in with \`agy login\` or set ANTIGRAVITY_CREDENTIAL_JSON.`
       );
     }
   }
   if (!raw2.trim()) {
     throw new Error(
-      "No se encontr\xF3 la credencial de Antigravity. Inicia sesi\xF3n con `agy login` o define ANTIGRAVITY_CREDENTIAL_JSON."
+      "The Antigravity credential was not found. Sign in with `agy login` or set ANTIGRAVITY_CREDENTIAL_JSON."
     );
   }
   const trimmed = raw2.trim();
@@ -46607,7 +46607,7 @@ var DirectTokenProvider = class {
   }
   async refreshToken(credential2) {
     const refreshToken = credential2.refreshToken ?? this.cached?.refreshToken;
-    if (!refreshToken) throw new Error("La credencial de Antigravity no tiene refresh_token.");
+    if (!refreshToken) throw new Error("The Antigravity credential does not have a refresh_token.");
     if (!this.refreshing) {
       this.refreshing = (async () => {
         const response2 = await this.fetchFn(OAUTH_TOKEN_URL, {
@@ -46629,7 +46629,7 @@ var DirectTokenProvider = class {
         }
         if (!response2.ok || typeof parsed?.access_token !== "string") {
           const detail = parsed?.error_description ?? parsed?.error ?? text3.slice(0, 300);
-          throw new Error(`No se pudo renovar el token OAuth de Antigravity (${response2.status}): ${detail}`);
+          throw new Error(`Could not refresh the Antigravity OAuth token (${response2.status}): ${detail}`);
         }
         const expiresIn = typeof parsed.expires_in === "number" ? parsed.expires_in : 3600;
         return {
@@ -46685,7 +46685,7 @@ var DirectTokenProvider = class {
         return refreshed.accessToken;
       } catch {
         throw new Error(
-          `No se pudo renovar el token OAuth de Antigravity: ${error instanceof Error ? error.message : String(error)}. Inicia sesi\xF3n de nuevo con \`agy login\`.`
+          `Could not refresh the Antigravity OAuth token: ${error instanceof Error ? error.message : String(error)}. Sign in again with \`agy login\`.`
         );
       }
     }
@@ -46828,7 +46828,7 @@ function inlineMediaPart(mimeType, data, context3 = "media") {
   const bytes4 = Buffer.byteLength(data, "base64");
   if (bytes4 > DIRECT_MAX_INLINE_MEDIA_BYTES) {
     throw mediaLimitError(
-      `El ${context3} inline supera el l\xEDmite de ${DIRECT_MAX_INLINE_MEDIA_BYTES} bytes (${bytes4} bytes).`
+      `The inline ${context3} exceeds the limit of ${DIRECT_MAX_INLINE_MEDIA_BYTES} bytes (${bytes4} bytes).`
     );
   }
   return { inlineData: { mimeType: mimeType || "application/octet-stream", data } };
@@ -46839,27 +46839,27 @@ function mediaToGeminiPart(part) {
   const mediaType = String(source.mediaType ?? media.mediaType ?? part.mediaType ?? "application/octet-stream");
   if (source.type === "bytes") {
     const data = dataToBase64(source.data);
-    if (!data) throw mediaLimitError("El adjunto binario no contiene datos para enviar a Antigravity.");
+    if (!data) throw mediaLimitError("The binary attachment contains no data to send to Antigravity.");
     return inlineMediaPart(mediaType, data);
   }
   if (source.type === "base64") {
     const value3 = typeof source.data === "string" ? source.data : "";
-    if (!value3) throw mediaLimitError("El adjunto base64 est\xE1 vac\xEDo.");
+    if (!value3) throw mediaLimitError("The base64 attachment is empty.");
     const inline3 = dataUrlToInline(value3);
     if (inline3) return inlineMediaPart(String(source.mediaType ?? inline3.mimeType), inline3.data);
     const data = dataToBase64(value3);
-    if (!data) throw mediaLimitError("No se pudo decodificar el adjunto base64.");
+    if (!data) throw mediaLimitError("Could not decode the base64 attachment.");
     return inlineMediaPart(mediaType, data);
   }
   if (source.type === "url" && typeof source.url === "string") {
     const inline3 = dataUrlToInline(source.url);
     if (inline3) return inlineMediaPart(String(source.mediaType ?? inline3.mimeType), inline3.data);
     throw mediaLimitError(
-      "El modo directo requiere multimedia inline (bytes/base64/data URL). Materializa el archivo antes de enviarlo."
+      "Direct mode requires inline media (bytes/base64/data URL). Materialize the file before sending it."
     );
   }
   if (source.type === "ref") {
-    throw mediaLimitError("El modo directo no puede resolver referencias de media del proveedor; env\xEDa el archivo inline.");
+    throw mediaLimitError("Direct mode cannot resolve provider media references; send the file inline.");
   }
   return void 0;
 }
@@ -46886,8 +46886,8 @@ var UNSUPPORTED_SCHEMA_FIELDS = /* @__PURE__ */ new Set([
   "propertyNames",
   "minContains",
   "maxContains",
-  // La proto Schema de Cloud Code no tiene estos campos (el primero provocó
-  // INVALID_ARGUMENT: Unknown name "exclusiveMinimum" en herramientas reales).
+  // Cloud Code's proto Schema does not have these fields (the first caused
+  // INVALID_ARGUMENT: Unknown name "exclusiveMinimum" on real tools).
   "exclusiveMinimum",
   "exclusiveMaximum",
   "multipleOf",
@@ -47059,7 +47059,7 @@ function cleanGeminiSchema(input) {
 }
 var UNSUPPORTED_JSON_SCHEMA_FIELDS = /* @__PURE__ */ new Set([
   ...UNSUPPORTED_SCHEMA_FIELDS,
-  // La pasarela unificada rechaza o normaliza estos campos en parámetros de tools.
+  // The unified gateway rejects or normalizes these fields in tool parameters.
   "default",
   "title",
   "additionalProperties",
@@ -47342,15 +47342,15 @@ function toolResultPart(part, names) {
         const mime = typeof item.mime === "string" ? item.mime : "application/octet-stream";
         const inlineDataUrl = dataUrlToInline(uri);
         if (inlineDataUrl) {
-          media.push(inlineMediaPart(item.mime || inlineDataUrl.mimeType, inlineDataUrl.data, "archivo de herramienta"));
+          media.push(inlineMediaPart(item.mime || inlineDataUrl.mimeType, inlineDataUrl.data, "tool file"));
         } else if (item.mime && uri && !/^(https?|file|gs):/i.test(uri)) {
           try {
-            media.push(inlineMediaPart(mime, uri, "archivo de herramienta"));
+            media.push(inlineMediaPart(mime, uri, "tool file"));
           } catch {
-            texts.push(`[archivo ${item.name ?? uri} (${mime})]`);
+            texts.push(`[file ${item.name ?? uri} (${mime})]`);
           }
         } else if (uri) {
-          texts.push(`[archivo ${item.name ?? uri}${item.mime ? ` (${item.mime})` : ""}]`);
+          texts.push(`[file ${item.name ?? uri}${item.mime ? ` (${item.mime})` : ""}]`);
         }
       }
     }
@@ -47688,7 +47688,7 @@ function selectDirectCodec(modelID, info) {
 function unsupportedDirectModelError(modelID) {
   return new AIError({
     reason: new UnsupportedOperationError({
-      message: `El modo directo no soporta el modelo "${modelID}" (familias disponibles: Gemini, Claude y GPT/OpenAI de Antigravity). Cambia a modo ACP (/agy-mode) o usa un modelo soportado.`,
+      message: `Direct mode does not support model "${modelID}" (available families: Gemini, Claude, and GPT/OpenAI from Antigravity). Switch to ACP mode (/agy-mode) or use a supported model.`,
       operation: "streamGenerateContent"
     })
   });
@@ -47801,9 +47801,9 @@ function mergeDirectUsageMetadata(metadatas) {
   };
 }
 function formatDirectError(error) {
-  if (!error) return "Error desconocido de Antigravity";
+  if (!error) return "Unknown Antigravity error";
   if (typeof error === "string") return error;
-  const message = String(error.message ?? error.status ?? safeJson(error) ?? "Error de Antigravity");
+  const message = String(error.message ?? error.status ?? safeJson(error) ?? "Antigravity error");
   const extras = [];
   if (error.status && !message.includes(String(error.status))) extras.push(String(error.status));
   if (error.code !== void 0 && error.code !== null && !message.includes(String(error.code))) {
@@ -47846,9 +47846,9 @@ var DirectSseSession = class {
     yield SE.textEnd({ id: id2, ...native ? { native } : {} });
   }
   /**
-   * Procesa los payloads SSE de una petición HTTP sin cerrar bloques ni emitir
-   * `finish`: si la respuesta pide continuación, se encadena otra petición y
-   * se sigue alimentando la misma sesión.
+   * Processes the SSE payloads of one HTTP request without closing blocks or
+   * emitting `finish`: if the response asks for continuation, another request
+   * is chained and the same session keeps being fed.
    */
   async *push(payloads) {
     for await (const rawPayload of payloads) {
@@ -47979,7 +47979,7 @@ var DirectSseSession = class {
       }
     }
   }
-  /** Token de continuación solo si el tramo terminó pidiendo CONTINUATION. */
+  /** Continuation token only if the segment ended by requesting CONTINUATION. */
   get continuationToken() {
     if (this.finishReason !== void 0 && this.finishReason !== "CONTINUATION") return void 0;
     return this.candidateContinuationToken;
@@ -47993,7 +47993,7 @@ var DirectSseSession = class {
     if (this.finishReason === "CONTINUATION") {
       throw new AIError({
         reason: new InvalidProviderOutputError({
-          message: "Gemini pidi\xF3 continuar la respuesta pero no envi\xF3 continuationToken.",
+          message: "Gemini requested to continue the response but did not send a continuationToken.",
           classification: "incomplete-stream"
         })
       });
@@ -48001,7 +48001,7 @@ var DirectSseSession = class {
     if (this.finishReason && mapDirectFinishReason(this.finishReason, this.hasToolCalls) === "error") {
       throw new AIError({
         reason: new InvalidProviderOutputError({
-          message: `Gemini detuvo la respuesta con ${this.finishReason}`,
+          message: `Gemini stopped the response with ${this.finishReason}`,
           classification: "incomplete-stream"
         })
       });
@@ -48101,7 +48101,7 @@ function createDirectStreamAIError(apiError) {
   });
 }
 function createDirectTransportAIError(error, endpoint2) {
-  const message = `Fallo de red al contactar Antigravity: ${error instanceof Error ? error.message : String(error)}`;
+  const message = `Network failure contacting Antigravity: ${error instanceof Error ? error.message : String(error)}`;
   const code = isRecord5(error) && typeof error.code === "string" ? error.code : error instanceof Error && error.code ? String(error.code) : void 0;
   return new AIError({
     reason: new TransportError2({
@@ -48118,7 +48118,7 @@ function* friendlyErrorEvents(message) {
   yield SE.textStart({ id: id2 });
   yield SE.textDelta({
     id: id2,
-    text: `Antigravity no pudo completar el turno (cuota, l\xEDmite o autenticaci\xF3n):
+    text: `Antigravity could not complete the turn (quota, rate limit, or authentication):
 ${message}`
   });
   yield SE.textEnd({ id: id2 });
@@ -48153,7 +48153,7 @@ async function* parseSseJson(body) {
     } catch (error) {
       throw new AIError({
         reason: new InvalidProviderOutputError({
-          message: `Antigravity devolvi\xF3 SSE inv\xE1lido: ${error instanceof Error ? error.message : String(error)}`,
+          message: `Antigravity returned invalid SSE: ${error instanceof Error ? error.message : String(error)}`,
           body: raw2.slice(0, 1e3),
           classification: "incomplete-stream"
         })
@@ -48257,7 +48257,7 @@ var DirectManager = class {
       }
       return { response: response2 };
     }
-    return { friendly: "No se obtuvo respuesta del endpoint directo de Antigravity." };
+    return { friendly: "No response was received from the Antigravity direct endpoint." };
   }
   async *stream(args2) {
     const { modelID, request: request10, options: options4 } = args2;
@@ -48316,7 +48316,7 @@ var DirectManager = class {
         }
         const response2 = hopResult.response;
         if (!response2) {
-          yield* friendlyErrorEvents("No se obtuvo respuesta del endpoint directo de Antigravity.");
+          yield* friendlyErrorEvents("No response was received from the Antigravity direct endpoint.");
           return;
         }
         if (!response2.ok) {
@@ -48334,7 +48334,7 @@ var DirectManager = class {
           if (!response2.body) {
             throw new AIError({
               reason: new InvalidProviderOutputError({
-                message: "Antigravity direct no devolvi\xF3 un cuerpo SSE.",
+                message: "Antigravity direct did not return an SSE body.",
                 classification: "incomplete-stream"
               })
             });
@@ -48348,7 +48348,7 @@ var DirectManager = class {
           } catch {
             throw new AIError({
               reason: new InvalidProviderOutputError({
-                message: `Antigravity direct devolvi\xF3 una respuesta inesperada: ${text3.slice(0, 500)}`,
+                message: `Antigravity direct returned an unexpected response: ${text3.slice(0, 500)}`,
                 body: text3.slice(0, 2e3),
                 classification: "incomplete-stream"
               })
@@ -48376,7 +48376,7 @@ var DirectManager = class {
         if (continuations > MAX_DIRECT_CONTINUATIONS) {
           throw new AIError({
             reason: new InvalidProviderOutputError({
-              message: `Gemini encaden\xF3 m\xE1s de ${MAX_DIRECT_CONTINUATIONS} continuaciones para una sola respuesta.`,
+              message: `Gemini chained more than ${MAX_DIRECT_CONTINUATIONS} continuations for a single response.`,
               classification: "incomplete-stream"
             })
           });
@@ -48404,7 +48404,7 @@ var DirectManager = class {
       if (error instanceof AIError) throw error;
       throw new AIError({
         reason: new InvalidProviderOutputError({
-          message: message || "Error inesperado leyendo la respuesta de Antigravity",
+          message: message || "Unexpected error reading the Antigravity response",
           classification: "incomplete-stream"
         })
       });
@@ -48542,11 +48542,11 @@ function buildHistoryHandoffText(messages) {
     if (!message || message.role !== "user" && message.role !== "assistant") continue;
     const text3 = messageText(message);
     if (!text3) continue;
-    lines2.push(`${message.role === "user" ? "Usuario" : "Asistente"}: ${text3}`);
+    lines2.push(`${message.role === "user" ? "User" : "Assistant"}: ${text3}`);
   }
   if (lines2.length === 0) return void 0;
   return [
-    "[Historial previo de la conversaci\xF3n en OpenCode; solo texto, sin herramientas ni razonamiento. \xDAsalo como contexto.]",
+    "[Previous conversation history in OpenCode; text only, no tools or reasoning. Use it as context.]",
     ...lines2
   ].join("\n");
 }
@@ -48576,7 +48576,7 @@ function buildNativePromptBlocks(messages, historyText) {
       }
       blocks.push({
         type: "text",
-        text: `[Archivo adjunto: ${part.filename ?? part.media?.filename ?? "archivo"} (${mediaType})]`
+        text: `[Attached file: ${part.filename ?? part.media?.filename ?? "file"} (${mediaType})]`
       });
     }
   }
@@ -48585,7 +48585,7 @@ function buildNativePromptBlocks(messages, historyText) {
     return [
       { type: "text", text: `${historyText}
 
-[Mensaje actual del usuario]
+[Current user message]
 ` },
       ...blocks
     ];
@@ -48642,8 +48642,8 @@ function toolResultItemText(item) {
   if (typeof item !== "object") return String(item);
   if (item.type === "text" && typeof item.text === "string") return item.text;
   if (item.type === "file") {
-    const label2 = item.filename ?? item.name ?? item.uri ?? "archivo";
-    return `[archivo ${label2}${item.mime ? ` (${item.mime})` : ""}]`;
+    const label2 = item.filename ?? item.name ?? item.uri ?? "file";
+    return `[file ${label2}${item.mime ? ` (${item.mime})` : ""}]`;
   }
   if (item.type === "image" || item.type === "audio" || item.type === "video") return `[${item.type}]`;
   return JSON.stringify(item);
@@ -48699,7 +48699,7 @@ ${toolResultValueText(part.result ?? part.output)}`);
       continue;
     }
     if (part.type === "media") {
-      chunks2.push("[archivo multimedia adjunto]");
+      chunks2.push("[attached media file]");
       continue;
     }
     if (part.type === "reasoning") continue;
@@ -48864,7 +48864,7 @@ var NativeTurn = class {
         StreamEvent.toolResult({
           id: id2,
           name,
-          result: { type: "error", value: "ACP no report\xF3 un estado final para esta herramienta." },
+          result: { type: "error", value: "ACP did not report a final status for this tool." },
           providerExecuted: true
         })
       );
@@ -48993,7 +48993,7 @@ var AntigravityNativeManager = class {
     this.proc = void 0;
     this.procStarting = void 0;
     const lastLine = tail.split("\n").filter(Boolean).at(-1);
-    const message = `agy acp termin\xF3 (code=${code}, signal=${signal})${lastLine ? `: ${lastLine}` : ""}`;
+    const message = `agy acp exited (code=${code}, signal=${signal})${lastLine ? `: ${lastLine}` : ""}`;
     for (const session of this.sessions.values()) {
       if (session.attachedProc === proc) {
         session.attachedProc = void 0;
@@ -49026,7 +49026,7 @@ var AntigravityNativeManager = class {
     const fresh2 = !result8?.sessionId;
     if (fresh2) result8 = await proc.newSession(cwd, [], meta);
     const acpSessionId = String(result8?.sessionId ?? "");
-    if (!acpSessionId) throw new Error("agy acp no devolvi\xF3 un sessionId");
+    if (!acpSessionId) throw new Error("agy acp did not return a sessionId");
     session.acpSessionId = acpSessionId;
     session.attachedProc = proc;
     session.lastModelKey = void 0;
@@ -49164,7 +49164,7 @@ var AntigravityNativeManager = class {
     if (!turn.controller.cancelFallback) {
       turn.controller.cancelFallback = setTimeout(() => {
         if (turn.finished) return;
-        turn.errorText(`Antigravity cancel\xF3 el turno (${reason}).`, "cancelled");
+        turn.errorText(`Antigravity cancelled the turn (${reason}).`, "cancelled");
         if (session.activeTurn === turn) session.activeTurn = void 0;
       }, CANCEL_FALLBACK_MS);
       turn.controller.cancelFallback.unref?.();
@@ -49270,7 +49270,7 @@ var AntigravityNativeManager = class {
         );
         if (quotaOrAuth) {
           activeTurn.errorText(
-            `Antigravity no pudo completar el turno (cuota, l\xEDmite o autenticaci\xF3n):
+            `Antigravity could not complete the turn (quota, rate limit, or authentication):
 ${message}`,
             "antigravity_quota_or_auth"
           );
@@ -49297,9 +49297,9 @@ ${message}`,
     }
   }
   /**
-   * Peticiones auxiliares de OpenCode (compactación, generate, título de
-   * respaldo): se ejecutan en una sesión ACP efímera con el system de OpenCode
-   * y el transcript aplanado, sin tocar la sesión ACP principal.
+   * Auxiliary OpenCode requests (compaction, generate, fallback title): run in
+   * an ephemeral ACP session with OpenCode's system prompt and the flattened
+   * transcript, without touching the main ACP session.
    */
   async *streamOneShot(args2) {
     const { sessionID, agent, cwd, modelID, request: request10, options: options4, kind } = args2;
@@ -49331,7 +49331,7 @@ ${message}`,
       const meta = systemPromptMeta(systemText);
       const result8 = await proc.newSession(cwd, [], meta);
       acpSessionId = String(result8?.sessionId ?? "");
-      if (!acpSessionId) throw new Error("agy acp no devolvio un sessionId");
+      if (!acpSessionId) throw new Error("agy acp did not return a sessionId");
       tempSession.acpSessionId = acpSessionId;
       tempSession.attachedProc = proc;
       tempSession.lastMode = typeof result8?.modes?.currentModeId === "string" ? result8.modes.currentModeId : void 0;
@@ -49386,7 +49386,7 @@ ${message}`,
         );
         if (quotaOrAuth) {
           activeTurn.errorText(
-            `Antigravity no pudo completar la solicitud (cuota, limite o autenticacion):
+            `Antigravity could not complete the request (quota, rate limit, or authentication):
 ${message}`,
             "antigravity_quota_or_auth"
           );

@@ -79,8 +79,8 @@ function cleanupStaleBridgeFiles(dir: string): void {
 }
 
 /**
- * Servidor loopback mínimo que permite al paquete nativo del proveedor
- * preguntar a OpenCode por permisos usando `ctx.permission.assert`.
+ * Minimal loopback server that lets the provider's native package ask OpenCode
+ * for permissions using `ctx.permission.assert`.
  */
 export function startPermissionBridge(ctx: any): Promise<PermissionBridgeHandle> {
   const token = crypto.randomBytes(24).toString("hex")
@@ -148,7 +148,7 @@ export function startPermissionBridge(ctx: any): Promise<PermissionBridgeHandle>
     server.listen(0, "127.0.0.1", () => {
       const address = server.address()
       if (!address || typeof address !== "object") {
-        reject(new Error("No se pudo obtener el puerto del puente de permisos"))
+        reject(new Error("Could not obtain the permission bridge port"))
         return
       }
       const port = address.port
