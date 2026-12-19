@@ -1,0 +1,43 @@
+name: Feature request
+description: Suggest an improvement or a new integration
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What are you trying to do, and what is missing or awkward today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Describe the behavior or UI you would like to see.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Direct mode / provider
+        - ACP mode
+        - Model catalog / metadata
+        - TUI / commands / palette
+        - Installer / scripts / Windows
+        - Cross-platform support
+        - Documentation / icons
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: OpenCode/agy versions, plan, model families, screenshots, etc.

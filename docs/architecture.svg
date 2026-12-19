@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="560" viewBox="0 0 1280 560" fill="none" role="img" aria-label="ATool architecture diagram">
+  <defs>
+    <marker id="arrow-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#2563eb"/>
+    </marker>
+    <marker id="arrow-indigo" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#4f46e5"/>
+    </marker>
+    <marker id="arrow-orange" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#c2410c"/>
+    </marker>
+    <marker id="arrow-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#059669"/>
+    </marker>
+  </defs>
+  <rect width="1280" height="560" rx="28" fill="#f8fafc" stroke="#e2e8f0"/>
+  <text x="48" y="56" font-family="Segoe UI, system-ui, -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="26" font-weight="700" fill="#0f172a">How ATool connects to OpenCode</text>
+  <text x="48" y="82" font-family="Segoe UI, system-ui, -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="14" fill="#64748b">Direct mode keeps the harness in OpenCode; ACP mode falls back to agy acp</text>
+
+  <!-- OpenCode -->
+  <rect x="48" y="118" width="250" height="330" rx="18" fill="#eff6ff" stroke="#bfdbfe"/>
+  <text x="68" y="152" font-family="Segoe UI, system-ui, -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="19" font-weight="700" fill="#1e3a8a">OpenCode V2</text>
+  <text x="68" y="174" font-family="Segoe UI, system-ui, -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="13" fill="#3b82f6">TUI / CLI / sessions</text>
+  <g font-family="Segoe UI, system-ui, -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="14" fill="#1e3a8a">
+    <circle cx="76" cy="206" r="3" fill="#2563eb"/><text x="90" y="211">System prompt</text>
+    <circle cx="76" cy="236" r="3" fill="#2563eb"/><text x="90" y="241">Tools &amp; MCP</text>
+    <circle cx="76" cy="266" r="3" fill="#2563eb"/><text x="90" y="271">Plan / agents</text>
+    <circle cx="76" cy="296" r="3" fill="#2563eb"/><text x="90" y="301">Compaction</text>
+    <circle cx="76" cy="326" r="3" fill="#2563eb"/><text x="90" y="331">Usage &amp; cache</text>
+    <circle cx="76" cy="356" r="3" fill="#2563eb"/><text x="90" y="361">TUI commands</text>
+  </g>
+  <text x="68" y="416" font-family="Segoe UI, system-ui, -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="12" fill="#64748b">Owns the agent loop in Direct mode</text>
+
+  <!-- ATool container -->
+  <rect x="352" y="112" width="450" height="346" rx="20" fill="none" stroke="#a5b4fc" stroke-width="1.5" stroke-dasharray="6 6"/>
+  <rect x="372" y="126" width="118" height="26" rx="13" fill="#eef2ff"/>
+  <text x="431" y="144" text-anchor="middle" font-family="Segoe UI, system-ui, -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="12" font-weight="700" fill="#4338ca">ATool (local)</text>
+
+  <rect x="372" y="164" width="410" height="128" rx="14" fill="#ffffff" stroke="#c7d2fe"/>
+  <text x="392" y="194" font-family="Segoe UI, system-ui, -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="15" font-weight="700" fill="#1e1b4b">provider.mjs · native provider</text>
+  <g font-family="Segoe UI, system-ui, -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="13" fill="#475569">
+    <text x="392" y="220">Models, limits, variants &amp; model.cost</text>
+    <text x="392" y="243">Direct codecs: Gemini / Claude / GPT</text>
+    <text x="392" y="266">SSE streaming, tools, usage, continuation</text>
+  </g>
+
+  <rect x="372" y="308" width="410" height="128" rx="14" fill="#ffffff" stroke="#c7d2fe"/>
+  <text x="392" y="338" font-family="Segoe UI, system-ui, -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="15" font-weight="700" fill="#1e1b4b">src/ · companion plugin</text>
+  <g font-family="Segoe UI, system-ui, -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="13" fill="#475569">
+    <text x="392" y="364">Catalog: agy acp + fetchAvailableModels</text>
+    <text x="392" y="387">Login, permission bridge, title hook</text>
+    <text x="392" y="410">TUI commands + RPC (mode, usage, reload)</text>
+  </g>
+
+  <!-- Antigravity CLI -->
+  <rect x="880" y="118" width="350" height="142" rx="18" fill="#fff7ed" stroke="#fed7aa"/>
+  <text x="900" y="152" font-family="Segoe UI, system-ui, -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="18" font-weight="700" fill="#9a3412">Antigravity CLI (agy)</text>
+  <g font-family="Segoe UI, system-ui, -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="13" fill="#7c2d12">
+    <text x="900" y="180">OAuth session in the OS keychain</text>
+    <text x="900" y="204">agy acp fallback transport</text>
+    <text x="900" y="228">Quota via agy usage --json</text>
+  </g>
+
+  <!-- Cloud Code -->
+  <rect x="880" y="300" width="350" height="150" rx="18" fill="#ecfdf5" stroke="#a7f3d0"/>
+  <text x="900" y="334" font-family="Segoe UI, system-ui, -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="18" font-weight="700" fill="#065f46">Antigravity Cloud Code</text>
+  <g font-family="Segoe UI, system-ui, -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="13" fill="#065f46">
+    <text x="900" y="362">v1internal:streamGenerateContent</text>
+    <text x="900" y="386">v1internal:fetchAvailableModels</text>
+    <text x="900" y="410">Account quota &amp; model access</text>
+  </g>
+
+  <!-- Arrows -->
+  <line x1="298" y1="180" x2="372" y2="180" stroke="#2563eb" stroke-width="2" marker-end="url(#arrow-blue)"/>
+  <text x="335" y="170" text-anchor="middle" font-family="Segoe UI, system-ui, -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="11" fill="#1d4ed8">turns / stream</text>
+  <line x1="298" y1="370" x2="372" y2="370" stroke="#4f46e5" stroke-width="1.6" stroke-dasharray="4 4" marker-end="url(#arrow-indigo)"/>
+  <text x="335" y="360" text-anchor="middle" font-family="Segoe UI, system-ui, -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="11" fill="#4338ca">plugin API</text>
+
+  <line x1="782" y1="190" x2="880" y2="190" stroke="#c2410c" stroke-width="1.8" marker-end="url(#arrow-orange)"/>
+  <text x="831" y="180" text-anchor="middle" font-family="Segoe UI, system-ui, -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="11" fill="#9a3412">ACP stdio</text>
+
+  <path d="M782 250 H830 V375 H880" stroke="#059669" stroke-width="1.8" marker-end="url(#arrow-green)"/>
+  <text x="836" y="306" font-family="Segoe UI, system-ui, -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="11" fill="#047857">Direct</text>
+  <text x="836" y="320" font-family="Segoe UI, system-ui, -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="11" fill="#047857">SSE</text>
+
+  <line x1="782" y1="432" x2="880" y2="432" stroke="#059669" stroke-width="1.5" stroke-dasharray="4 4" marker-end="url(#arrow-green)"/>
+  <text x="831" y="424" text-anchor="middle" font-family="Segoe UI, system-ui, -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="10" fill="#047857">catalog / quota</text>
+
+  <!-- Legend -->
+  <rect x="48" y="488" width="1182" height="46" rx="12" fill="#f1f5f9" stroke="#e2e8f0"/>
+  <text x="68" y="516" font-family="Segoe UI, system-ui, -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="13" fill="#334155">Direct (default): OpenCode owns prompt, tools/MCP, plans, compaction and usage. Antigravity provides the model.</text>
+</svg>

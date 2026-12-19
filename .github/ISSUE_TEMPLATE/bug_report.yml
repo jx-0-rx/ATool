@@ -1,0 +1,78 @@
+name: Bug report
+description: Report a reproducible problem with ATool
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a problem. Do not paste credentials, OAuth tokens, session keys, or full config files containing secrets.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Describe the actual behavior and what you expected instead.
+      placeholder: When I run ..., ATool ...
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Run ...
+        2. Select ...
+        3. See ...
+    validations:
+      required: true
+  - type: input
+    id: opencode-version
+    attributes:
+      label: OpenCode version
+      description: Output of `opencode --version`
+      placeholder: "2.6.4"
+    validations:
+      required: true
+  - type: input
+    id: agy-version
+    attributes:
+      label: Antigravity CLI version
+      placeholder: "agy --version output"
+  - type: input
+    id: windows
+    attributes:
+      label: Windows / PowerShell
+      placeholder: "Windows 11, PowerShell 7.4"
+    validations:
+      required: true
+  - type: dropdown
+    id: transport
+    attributes:
+      label: Transport mode
+      options:
+        - Direct
+        - ACP
+        - Both
+        - Not sure
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: Model and variant
+      placeholder: "antigravity/gemini-helium#medium"
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs or diagnostics
+      description: Output from `check.ps1`, `/agy-status`, or error toasts. Redact any secrets first.
+      render: text
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched existing issues and did not find a duplicate.
+          required: true
+        - label: I removed credentials, tokens, and other secrets from logs.
+          required: true

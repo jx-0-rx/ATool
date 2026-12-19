@@ -1,41 +1,63 @@
-# ATool - Antigravity for OpenCode (provider + companion plugin)
+<p align="center">
+  <img src="docs/banner.svg" alt="ATool - Google Antigravity inside OpenCode V2" width="100%">
+</p>
 
-ATool installs the **Google Antigravity** integration into **OpenCode V2** (2.6.x). It consists of two pieces:
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-22c55e.svg" alt="License: MIT"></a>
+  <img src="https://img.shields.io/badge/OpenCode-V2%202.6.x-111827.svg" alt="OpenCode V2 2.6.x">
+  <img src="https://img.shields.io/badge/platform-Windows%20%7C%20PowerShell-2563eb.svg" alt="Platform: Windows / PowerShell">
+  <img src="https://img.shields.io/badge/agy-%3E%3D1.5-4285F4.svg" alt="Antigravity CLI >= 1.5">
+  <img src="https://img.shields.io/badge/status-experimental-f59e0b.svg" alt="Status: experimental">
+</p>
 
-1. **Native `antigravity` provider** (`app\provider\provider.mjs`): exposes discovered models with reasoning variants and can run each turn in:
-   - **direct mode** (default): OpenCode runs its full harness (context, system prompt, tools, plans, compaction, and usage/cache) and Antigravity only supplies the model via Cloud Code;
-   - **ACP mode** (fallback/comparison): `agy acp` runs its own agent, tools, and session.
-2. **Companion plugin** (`app\src\`, loaded with `companionOnly: true`): dynamic model catalog from `agy acp`, permission bridge for ACP, local title hook, Google login using the `agy` session, TUI commands `/agy-mode`, `/agy-usage`, `/agy-stats`, and RPC `antigravity-local/{mode,setMode,status,usage,reloadModels}`.
+ATool is a local **Google Antigravity** integration for **OpenCode V2**. It adds a native `antigravity` provider and a companion plugin that reuse your existing `agy` session, expose discovered models and reasoning variants in OpenCode, and can run each turn in **Direct** mode (OpenCode owns the harness) or **ACP** mode (`agy acp` as fallback).
 
-The OAuth credential is reused from the `agy` system keychain (`gemini:antigravity-unified`; Windows Credential Manager, Keychain, or secret-tool); no tokens are saved in project files. The direct provider integrates OpenCode's typed errors, automatic overflow compaction, dynamic tools/MCP, effort, native options, response continuation, `$ref`, inline media, native codecs per family (**Gemini, Claude, and GPT/OpenAI**, with `parametersJsonSchema` and thought signatures), and **equivalent API cost with official rates** (uncached input, cache read/write, output including reasoning, long context, and dated price changes). Unknown families are rejected in Direct mode with `UnsupportedOperation`.
+It is an unofficial community project, not affiliated with Google or OpenCode.
 
-## Contents
+## Highlights
 
-```
-ATool\
-  README.md        This file
-  install.ps1      Installer / updater
-  uninstall.ps1    Uninstaller
-  check.ps1        Diagnostics
-  app\
-    package.json
-    models.json
-    provider\      provider.mjs (compiled), provider.ts and direct.ts (source)
-    src\           Companion plugin (TypeScript)
-    scripts\       Google login via agy
-    assets\icons\  SVG symbols (monochrome shapes derived from original icons)
-```
+- **Native OpenCode provider** (`app/provider/provider.mjs`): models, limits, modalities, variants and `model.cost` appear as regular OpenCode models under `antigravity/*`.
+- **Dynamic model catalog**: discovered from `agy acp` and enriched with `v1internal:fetchAvailableModels` (context/output limits, input modalities, thinking levels, provider family and exact variant API IDs).
+- **Two transports**:
+  - **Direct** (default): OpenCode keeps its system prompt, tools/MCP, plan mode, compaction, context and usage accounting. Antigravity only supplies the model through Cloud Code.
+  - **ACP** (fallback): `agy acp` runs its own agent loop, tools and session; ATool bridges permissions and streams updates.
+- **Quota and cost visibility**: `/agy-usage` and `/agy-stats` show weekly quota, context/cache usage, tokens, reasoning, per-turn breakdown and cumulative **equivalent API cost** based on official list prices.
+- **TUI integration**: five commands in the `Ctrl+P` palette under **Antigravity**, plus matching slash commands.
+- **Local-first credentials**: reuses the existing `agy` credential from the OS keychain; ATool does not write tokens to project files.
+
+## How it works
+
+<p align="center">
+  <img src="docs/architecture.svg" alt="ATool architecture: OpenCode, provider, companion plugin, agy CLI and Cloud Code" width="100%">
+</p>
+
+| Component | Role |
+| --- | --- |
+| `app/provider/provider.mjs` | OpenCode provider package. Handles Direct SSE/tool/usage translation and the ACP fallback transport. |
+| `app/src/` | Companion plugin (`companionOnly: true`). Syncs the catalog, sets up the Google login method, handles the ACP permission bridge and title hook, and exposes RPC + TUI commands. |
+| `app/scripts/` | Google sign-in helper using `agy`. |
+| `app/assets/icons/` | Monochrome SVG shapes derived from the original provider icons. |
+
+### Direct vs ACP
+
+| | Direct (default) | ACP (fallback) |
+| --- | --- | --- |
+| Agent loop | OpenCode | `agy acp` (Antigravity) |
+| System prompt / tools / MCP | OpenCode | Antigravity native tools |
+| Plans / compaction / context | OpenCode | Antigravity |
+| Model catalog | Dynamic (`agy acp` + `fetchAvailableModels`) | Dynamic (`agy acp`) |
+| Usage and equivalent cost | OpenCode + ATool stats | ATool stats from ACP updates |
 
 ## Requirements
 
-- Windows with PowerShell.
-- **OpenCode V2** (tested with 2.6.4).
-- **Antigravity CLI** `agy` >= 1.5.x on PATH with a signed-in session (`agy login --status`).
-- No administrator required.
+- **Windows** with PowerShell (the installer, uninstaller and diagnostics scripts are PowerShell-only; the core provider/plugin is TypeScript/Node but other platforms are not tested yet).
+- **OpenCode V2** (tested with `2.6.4`).
+- **Antigravity CLI** `agy` **>= 1.5.x** on `PATH`, signed in (`agy login --status`).
+- No administrator rights required.
 
 ## Installation
 
-In PowerShell inside the `ATool` folder:
+Clone or download this repository, then run from the repository root in PowerShell:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\install.ps1
@@ -43,33 +65,112 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1
 
 The installer:
 
-- Backs up `opencode.json`/`opencode.jsonc` (`.atool.bak` and a timestamped copy).
-- Copies `app\` to `%USERPROFILE%\.config\opencode\antigravity-local`.
-- Configures `providers.antigravity` with `models: {}` (models are discovered dynamically) and the companion plugin; keeps the previously chosen mode (`transport`) if it already existed, or uses `direct` by default.
-- Removes previous Antigravity plugins to avoid duplicates.
-- Reloads OpenCode.
+- backs up `opencode.json` / `opencode.jsonc` (`.atool.bak` and a timestamped copy);
+- copies `app\` to `%USERPROFILE%\.config\opencode\antigravity-local`;
+- configures `providers.antigravity` with `models: {}` (models are discovered dynamically) and the companion plugin;
+- keeps the previously chosen transport if present, otherwise uses `direct`;
+- removes previous Antigravity plugins to avoid duplicates;
+- reloads OpenCode.
+
+Verify the installation:
+
+```powershell
+opencode models
+powershell -ExecutionPolicy Bypass -File .\check.ps1
+```
+
+`opencode models` should list models under `antigravity/` (which models appear depends on your Antigravity plan).
 
 ## Usage
 
 ```powershell
-opencode models
 opencode run -m "antigravity/gemini-helium" "your prompt"
 opencode run -m "antigravity/gemini-helium#medium" "your prompt"
 opencode run -m "antigravity/gemini-4-hydrogen#xhigh" "your prompt"
 ```
 
-- In the TUI: `/models` to choose a model/variant, `/agy-mode` to toggle **Direct / ACP** (or `/agy-mode direct` / `/agy-mode acp` directly), `/agy-usage` to view quota, usage/cache, and **equivalent API cost** (per-turn breakdown, applied official rate, and running total), `/agy-stats` to see session-only details of the latest turns (tokens, cache, reasoning, and cost), `/agy-status` to view provider status, and `/agy-reload` to re-discover models and refresh limits/modalities. All commands are also in the `Ctrl+P` palette under the **Antigravity** group. OpenCode also receives the official `model.cost`, so `step_finish.cost` shows the native cost with long-context tiers. The cost is an equivalent based on official pricing (Gemini, Claude, GPT-OSS/GPT), not what the subscription charges; models without an official rate are shown as `no rate`.
-- Login (if `agy` has no session): `/connect` → **Antigravity** → **Sign in with Google (Antigravity)**, or directly `agy login`.
-- Diagnostics:
-  ```powershell
-  powershell -ExecutionPolicy Bypass -File .\check.ps1
-  ```
-- Debug RPC:
-  ```powershell
-  opencode api post "/api/rpc/antigravity-local/status?location[directory]=." --data '{"input":{}}'
-  opencode api post "/api/rpc/antigravity-local/mode?location[directory]=." --data '{"input":{}}'
-  opencode api post "/api/rpc/antigravity-local/usage?location[directory]=." --data '{"input":{}}'
-  ```
+In the TUI:
+
+| Command | Palette (`Ctrl+P`) | Description |
+| --- | --- | --- |
+| `/agy-mode` | Antigravity: switch mode (Direct / ACP) | Opens the mode selector. `/agy-mode direct` or `/agy-mode acp` switches directly. |
+| `/agy-usage` | Antigravity: view quota, context and cache | Weekly quota plus per-session context, cache, tokens and equivalent API cost. |
+| `/agy-stats` | Antigravity: session usage and cache | Session-only view: cumulative totals and recent turns per session. |
+| `/agy-status` | Antigravity: provider status | Active transport, model count, `agy` binary path and last provider error. |
+| `/agy-reload` (alias `/agy-models`) | Antigravity: reload model catalog | Re-discovers models from `agy acp` and refreshes limits, modalities and variant IDs. |
+
+Login: if `agy` has no session, use `/connect` → **Antigravity** → **Sign in with Google (Antigravity)**, or run `agy login` directly.
+
+### Equivalent API cost
+
+OpenCode receives the official `model.cost`, so `step_finish.cost` shows the native cost with long-context tiers. `/agy-usage` and `/agy-stats` add a per-turn breakdown (uncached input, cache read/write, output including reasoning), the applied rate and the cumulative total.
+
+The cost is an **API equivalent** using public list prices (Gemini, Claude, GPT-OSS/GPT), not what an Antigravity subscription charges. Models without an official rate are shown as `no rate`.
+
+## Icons
+
+<p align="center">
+  <img src="docs/icons.svg" alt="Monochrome SVG icon shapes for Antigravity, Gemini, Claude and OpenAI" width="100%">
+</p>
+
+The repository includes a `24×24` monochrome `currentColor` SVG sprite and individual files for the Antigravity provider and model families under [`app/assets/icons/`](app/assets/icons/README.md). Open [`app/assets/icons/preview.html`](app/assets/icons/preview.html) in a browser to preview them on light and dark backgrounds.
+
+The shapes are derived from the original provider logos; brand logos remain trademarks of their respective owners and are not covered by the MIT license.
+
+## Configuration and RPC
+
+The provider is configured by `install.ps1` in `%USERPROFILE%\.config\opencode\opencode.json`:
+
+```json
+{
+  "providers": {
+    "antigravity": {
+      "name": "Antigravity",
+      "package": "file:///C:/Users/<you>/.config/opencode/antigravity-local/provider/provider.mjs",
+      "settings": { "autoApprovePermissions": true, "idleTimeoutMs": 900000 },
+      "models": {}
+    }
+  },
+  "plugins": [
+    {
+      "package": "C:/Users/<you>/.config/opencode/antigravity-local",
+      "options": { "companionOnly": true, "models": "all", "idleTimeoutMs": 900000, "transport": "direct" }
+    }
+  ]
+}
+```
+
+RPC methods exposed by the companion plugin (`antigravity-local/{mode,setMode,status,usage,reloadModels}`):
+
+```powershell
+opencode api post "/api/rpc/antigravity-local/status?location[directory]=." --data '{"input":{}}'
+opencode api post "/api/rpc/antigravity-local/mode?location[directory]=." --data '{"input":{}}'
+opencode api post "/api/rpc/antigravity-local/usage?location[directory]=." --data '{"input":{}}'
+```
+
+## Security and privacy
+
+- ATool reuses the existing Antigravity OAuth credential from the `agy` system keychain (`gemini:antigravity-unified`: Windows Credential Manager, macOS Keychain, or `secret-tool` on Linux). It does not save tokens in project files.
+- No personal data, credentials or telemetry are included in this repository. The Google session is managed by `agy`.
+- See [`SECURITY.md`](SECURITY.md) for reporting security issues.
+
+## Known limitations
+
+- **Windows/PowerShell only for now**: install, uninstall and diagnostics are PowerShell scripts; Linux/macOS are untested.
+- **Plan-dependent model availability**: the model list comes from your Antigravity account. On an Antigravity Starter Quota account only Gemini Helium and Gemini 4 Hydrogen are exposed; Claude/GPT codecs are implemented and tested against a fake Cloud Code server, but not live-validated on a paid plan in this repository's test environment.
+- **Internal endpoints**: Direct mode uses the undocumented Cloud Code endpoints `v1internal:streamGenerateContent` and `v1internal:fetchAvailableModels`. They can change or break without notice. Antigravity ToS compliance has not been audited; use at your own discretion.
+- **Estimated cost**: costs are official-rate API equivalents, not an Antigravity invoice. Cache writes are counted only when the backend reports explicit cache-write fields; otherwise they remain `0` (which can slightly underestimate Claude costs).
+- **Companion plugin required for full UI**: without the companion plugin there is no dynamic catalog or `/agy-*` TUI commands; the provider still works with the default mode (or the mode passed in `settings`).
+
+## Troubleshooting
+
+| Symptom | Check |
+| --- | --- |
+| `agy` not found | Install Antigravity CLI `>= 1.5.x` and ensure `agy` is on `PATH`. |
+| No models listed | Run `agy login --status`, then `opencode reload`, then `/agy-reload`. |
+| Model disabled or missing | Model availability depends on your Antigravity plan and appears in `fetchAvailableModels`. |
+| TUI commands missing | Ensure the companion plugin is enabled (`companionOnly: true`) and run `opencode reload`. |
+| Provider errors | Run `check.ps1` and `/agy-status`; switch to ACP with `/agy-mode acp` to compare. |
 
 ## Uninstall
 
@@ -79,10 +180,6 @@ powershell -ExecutionPolicy Bypass -File .\uninstall.ps1
 
 Removes the provider and plugin from `opencode.json` (with backup), deletes `%USERPROFILE%\.config\opencode\antigravity-local` and the session/bridge files. It does not touch your `agy` session or the Antigravity app.
 
-## Note
-
-ATool includes no personal data or credentials: the Google session is managed by `agy` in the system keychain.
-
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). Antigravity, Gemini, Claude, OpenAI and other names/logos are trademarks of their respective owners. This project is unofficial and not affiliated with or endorsed by Google or OpenCode.
