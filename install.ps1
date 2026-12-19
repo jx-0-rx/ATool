@@ -163,7 +163,7 @@ if ($opencode) {
   try {
     $ocVersion = (& opencode --version 2>$null | Out-String).Trim()
     if ($ocVersion) { Write-Host "[OK] OpenCode detected: $ocVersion" }
-    if ($ocVersion -match "^v?1\.") { Write-Host "[!] OpenCode V2 is recommended (tested on 2.5.1)." -ForegroundColor Yellow }
+    if ($ocVersion -match "^v?1\.") { Write-Host "[!] OpenCode V2 is recommended (tested on 2.6.4)." -ForegroundColor Yellow }
   } catch {}
   if (-not $NoReload) {
     try {
@@ -191,4 +191,4 @@ Write-Host "  - Usage:   /models  or  opencode run -m `"antigravity/gemini-heliu
 Write-Host "  - Mode:    /agy-mode  (Direct = OpenCode harness; ACP = fallback agy acp)"
 Write-Host "  - Quota:   /agy-usage  (RPC antigravity-local/usage)"
 Write-Host "  - Login:   /connect -> Antigravity -> Sign in with Google (uses the agy session)"
-Write-Host "  - Diagnostics: .\check.ps1"
+Write-Host "  - Diagnostics: /agy-status  (or check.ps1 from the ATool repository)"

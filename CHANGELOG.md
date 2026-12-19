@@ -16,8 +16,9 @@ Initial public release: Google Antigravity inside OpenCode V2.
 - TUI integration: `/agy-mode` (with direct `direct|acp` arguments), `/agy-usage`, `/agy-stats`, `/agy-status` and `/agy-reload`, all also available from the `Ctrl+P` palette under **Antigravity**.
 - Quota and usage reporting (`/agy-usage`, `/agy-stats`), equivalent API cost with official list prices, per-turn breakdown and cumulative totals.
 - Windows PowerShell installer, uninstaller and diagnostics (`install.ps1`, `uninstall.ps1`, `check.ps1`).
+- One-line online installer (`docs/install-online.ps1`) for humans and AI agents, plus machine-readable docs (`docs/llms.txt`, `docs/agent-install.md`, `AGENTS.md`).
 - SVG icon shapes derived from the original provider logos (`app/assets/icons/`), including a sprite, individual files and a preview page.
-- Documentation site and visual assets (`docs/`), issue templates and security policy.
+- Documentation site and visual assets (`docs/`), GitHub Actions validation workflow, issue templates and security policy.
 
 ### Security
 

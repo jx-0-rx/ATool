@@ -60,7 +60,17 @@ It is an unofficial community project, not affiliated with Google or OpenCode. W
 
 ## Installation
 
-Clone or download this repository, then run from the repository root in PowerShell. Prefer a packaged download? Grab `ATool.zip` from the [latest release](https://github.com/jx-0-rx/ATool/releases/latest) and extract it before running the installer.
+### One-line install (humans and AI agents)
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://jx-0-rx.github.io/ATool/install-online.ps1 | iex"
+```
+
+The bootstrap downloads `ATool.zip` from the [latest release](https://github.com/jx-0-rx/ATool/releases/latest) (direct asset: `https://github.com/jx-0-rx/ATool/releases/latest/download/ATool.zip`), extracts it to a temporary folder, runs `install.ps1`, and removes the temporary files. AI agents can follow the machine-readable guide at [llms.txt](https://jx-0-rx.github.io/ATool/llms.txt), the step-by-step [agent-install.md](https://jx-0-rx.github.io/ATool/agent-install.md), or the repository-level [AGENTS.md](AGENTS.md).
+
+### Manual install
+
+Clone or download this repository, or extract `ATool.zip` from the latest release, then run from its root in PowerShell:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\install.ps1

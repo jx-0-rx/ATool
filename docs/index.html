@@ -149,6 +149,7 @@
     <nav class="links">
       <a href="#commands" class="hide-mobile">Commands</a>
       <a href="#install" class="hide-mobile">Install</a>
+      <a href="#agents" class="hide-mobile">Agents</a>
       <a href="#architecture" class="hide-mobile">Architecture</a>
       <a href="#icons" class="hide-mobile">Icons</a>
       <a class="btn small" href="https://github.com/jx-0-rx/ATool" target="_blank" rel="noreferrer">GitHub</a>
@@ -250,6 +251,25 @@ powershell -ExecutionPolicy Bypass -File .\check.ps1</pre>
           <li>Inspect quota/cost with <code>/agy-usage</code></li>
           <li>Diagnostics with <code>check.ps1</code> and <code>/agy-status</code></li>
         </ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="agents">
+    <div class="section-head">
+      <h2>Install with an AI agent</h2>
+      <p>One PowerShell command; no manual config editing.</p>
+    </div>
+    <div class="card">
+      <p style="margin:0;color:var(--muted-2);font-size:14px">The online installer downloads <code>ATool.zip</code> from the latest GitHub release, extracts it to a temporary folder, runs <code>install.ps1</code> and cleans up. Give this prompt or command to an AI coding agent, or run it yourself:</p>
+      <div class="code-wrap">
+        <button class="copy-btn" type="button" data-copy="online-install">Copy</button>
+        <pre id="online-install">powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://jx-0-rx.github.io/ATool/install-online.ps1 | iex"</pre>
+      </div>
+      <div class="actions">
+        <a class="btn" href="llms.txt">llms.txt</a>
+        <a class="btn" href="agent-install.md">Agent install guide</a>
+        <a class="btn" href="https://github.com/jx-0-rx/ATool/blob/main/AGENTS.md" target="_blank" rel="noreferrer">AGENTS.md</a>
       </div>
     </div>
   </section>

@@ -1,0 +1,70 @@
+# ATool
+
+> Local Google Antigravity integration for OpenCode V2: a native provider and companion plugin with Direct and ACP modes, dynamic model catalog, quota visibility and equivalent API cost tracking.
+
+ATool is an unofficial community project, not affiliated with Google or OpenCode.
+
+## Canonical links
+
+- Website: https://jx-0-rx.github.io/ATool/
+- Repository: https://github.com/jx-0-rx/ATool
+- Latest release: https://github.com/jx-0-rx/ATool/releases/latest
+- Direct ZIP download: https://github.com/jx-0-rx/ATool/releases/latest/download/ATool.zip
+- Online installer script: https://jx-0-rx.github.io/ATool/install-online.ps1
+- Agent installation guide: https://jx-0-rx.github.io/ATool/agent-install.md
+- Icon preview: https://jx-0-rx.github.io/ATool/icons-preview.html
+- Changelog: https://github.com/jx-0-rx/ATool/blob/main/CHANGELOG.md
+- Security policy: https://github.com/jx-0-rx/ATool/blob/main/SECURITY.md
+- License: https://github.com/jx-0-rx/ATool/blob/main/LICENSE (MIT)
+
+## Requirements
+
+- Windows with PowerShell
+- OpenCode V2 (tested with 2.6.4)
+- Antigravity CLI `agy` >= 1.5.x on `PATH`, signed in (`agy login --status` returns success)
+- No administrator rights required
+
+## Install (recommended for AI agents)
+
+Run this in Windows PowerShell:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://jx-0-rx.github.io/ATool/install-online.ps1 | iex"
+```
+
+The script downloads `ATool.zip` from the latest GitHub release, extracts it to a temporary folder, runs `install.ps1` (which backs up `opencode.json` / `opencode.jsonc` and installs into `%USERPROFILE%\.config\opencode\antigravity-local`), and removes temporary files.
+
+Manual alternative:
+
+```powershell
+# Download and extract https://github.com/jx-0-rx/ATool/releases/latest/download/ATool.zip
+powershell -ExecutionPolicy Bypass -File .\install.ps1
+```
+
+Environment overrides for automation: `ATOOL_ARCHIVE_URL`, `ATOOL_CONFIG_DIR`, `ATOOL_NO_RELOAD=1`.
+
+## Verify after install
+
+```powershell
+opencode models
+opencode run -m "antigravity/gemini-helium" "Reply with OK"
+opencode api post "/api/rpc/antigravity-local/status?location[directory]=." --data '{"input":{}}'
+```
+
+Expected: `antigravity/*` models are listed (which models appear depends on the Antigravity plan) and TUI commands `/agy-mode`, `/agy-usage`, `/agy-stats`, `/agy-status`, `/agy-reload` are available. If you installed from a manually extracted `ATool.zip`, run `powershell -ExecutionPolicy Bypass -File .\check.ps1` from that folder for diagnostics.
+
+## TUI commands
+
+- `/agy-mode [direct|acp]` — switch execution mode
+- `/agy-usage` — weekly quota, context, cache and equivalent API cost
+- `/agy-stats` — session-only usage and recent turns
+- `/agy-status` — provider status, transport, model count, `agy` path and last error
+- `/agy-reload` — re-discover models and refresh limits/modalities
+
+## Limitations and safety
+
+- Windows/PowerShell scripts only for now; Linux and macOS are untested.
+- Model availability depends on the Antigravity plan; Claude/GPT codecs are implemented and tested against a fake Cloud Code server, not live-validated on a paid plan here.
+- Reuses the existing `agy` OAuth credential from the OS keychain; ATool does not write tokens to project files.
+- Direct mode uses internal, undocumented Cloud Code endpoints that can change or break without notice. Antigravity ToS compliance has not been audited; use at your own discretion.
+- Do not print, copy or upload credentials, tokens, or full `opencode.json` files containing secrets.
