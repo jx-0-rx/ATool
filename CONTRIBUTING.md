@@ -4,7 +4,7 @@ Thanks for considering a contribution. ATool is an unofficial local integration 
 
 ## Reporting issues
 
-- Use the issue templates and include your Windows/PowerShell version, OpenCode version, `agy` version, transport mode (Direct or ACP), model/variant, and redacted diagnostics (`check.ps1`, `/agy-status`).
+- Use the issue templates and include your OS/shell, Node.js version, OpenCode version, `agy` version, transport mode (Direct or ACP), model/variant, and redacted diagnostics (`node install.mjs check`, `/agy-status`).
 - Never paste credentials, OAuth tokens, session keys, or full config files containing secrets.
 - For security-sensitive reports, follow [SECURITY.md](SECURITY.md) instead of opening a public issue.
 
@@ -25,10 +25,10 @@ npx --yes esbuild app/provider/provider.ts --bundle --format=esm --platform=node
 
 ### Validation
 
-The `Validate` GitHub Actions workflow checks PowerShell syntax, JSON files, SVGs and required files on every push and pull request. You can run equivalent checks locally with PowerShell:
+The `Validate` GitHub Actions workflow checks Node and shell syntax, PowerShell syntax, JSON/SVG files, required files, and runs installer smoke tests on Ubuntu, Windows and macOS. From an extracted archive or repository clone you can run:
 
-```powershell
-powershell -ExecutionPolicy Bypass -File .\check.ps1
+```bash
+node install.mjs check
 ```
 
 ## Pull requests

@@ -2,12 +2,15 @@ $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
 
 $ArchiveUrl = if ($env:ATOOL_ARCHIVE_URL) { $env:ATOOL_ARCHIVE_URL } else { "https://github.com/jx-0-rx/ATool/releases/latest/download/ATool.zip" }
-$ConfigDir = if ($env:ATOOL_CONFIG_DIR) { $env:ATOOL_CONFIG_DIR } else { Join-Path $env:USERPROFILE ".config\opencode" }
 $NoReload = $env:ATOOL_NO_RELOAD -eq "1"
 
 Write-Host "== ATool online installer ==" -ForegroundColor Cyan
 Write-Host "Archive: $ArchiveUrl"
-Write-Host "Config:  $ConfigDir"
+
+$nodeCmd = Get-Command node -ErrorAction SilentlyContinue
+if (-not $nodeCmd) {
+  throw "ATool requires Node.js 18 or newer. Install Node.js from https://nodejs.org/ and re-run this command."
+}
 
 $work = Join-Path ([System.IO.Path]::GetTempPath()) ("ATool-install-" + [Guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory -Path $work -Force | Out-Null
@@ -23,16 +26,17 @@ try {
 
   $extractDir = Join-Path $work "extracted"
   Expand-Archive -Path $zipPath -DestinationPath $extractDir -Force
-  $installScript = Join-Path $extractDir "install.ps1"
-  if (-not (Test-Path -LiteralPath $installScript)) {
-    throw "install.ps1 was not found inside the archive. Expected the complete ATool.zip release asset."
+  $installer = Join-Path $extractDir "install.mjs"
+  if (-not (Test-Path -LiteralPath $installer)) {
+    throw "install.mjs was not found inside the archive. Expected the complete ATool.zip release asset."
   }
 
-  $installParams = @{ ConfigDir = $ConfigDir }
-  if ($NoReload) { $installParams.NoReload = $true }
-  & $installScript @installParams
-  if (-not $?) {
-    throw "ATool install.ps1 reported an error."
+  $nodeArgs = @($installer, "install")
+  if ($env:ATOOL_CONFIG_DIR) { $nodeArgs += @("--config-dir", $env:ATOOL_CONFIG_DIR) }
+  if ($NoReload) { $nodeArgs += "--no-reload" }
+  & $nodeCmd.Source @nodeArgs
+  if ($LASTEXITCODE -ne 0) {
+    throw "ATool install.mjs reported an error."
   }
 } finally {
   try { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue } catch {}

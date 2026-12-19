@@ -165,14 +165,15 @@
         <h1>Use your Antigravity models inside OpenCode V2.</h1>
         <p class="lead">ATool is a local native provider and companion plugin: Direct mode keeps OpenCode’s harness, ACP mode falls back to <code>agy acp</code>, and the model catalog, quota and equivalent API cost stay visible in the TUI.</p>
         <div class="actions">
-          <a class="btn primary" href="#install">Install on Windows</a>
-          <a class="btn" href="https://github.com/jx-0-rx/ATool/releases/latest" target="_blank" rel="noreferrer">Download ATool.zip</a>
+          <a class="btn primary" href="#install">Install</a>
+          <a class="btn" href="https://github.com/jx-0-rx/ATool/releases/latest" target="_blank" rel="noreferrer">Download latest release</a>
           <a class="btn" href="https://github.com/jx-0-rx/ATool" target="_blank" rel="noreferrer">Source on GitHub</a>
         </div>
       </div>
       <div class="pills" aria-label="Project facts">
         <span class="pill"><strong>OpenCode</strong> V2 · 2.6.x</span>
-        <span class="pill"><strong>Platform</strong> Windows · PowerShell</span>
+        <span class="pill"><strong>Platform</strong> Windows · Linux · macOS</span>
+        <span class="pill"><strong>Node.js</strong> &gt;= 18</span>
         <span class="pill"><strong>agy</strong> &gt;= 1.5</span>
         <span class="pill"><strong>License</strong> MIT</span>
         <span class="pill"><strong>Status</strong> experimental</span>
@@ -223,19 +224,19 @@
   <section class="section" id="install">
     <div class="section-head">
       <h2>Install</h2>
-      <p>Windows + PowerShell for now. No administrator rights required.</p>
+      <p>Windows, Linux and macOS. Node.js 18+ required. No administrator rights required.</p>
     </div>
     <div class="two-col">
       <div class="card">
         <h3 style="margin:0 0 4px">Quick start</h3>
-        <p style="margin:0;color:var(--muted-2);font-size:14px">Prerequisites: Windows, OpenCode V2 (tested 2.6.4), Antigravity CLI <code>agy &gt;= 1.5</code> on PATH, signed in with <code>agy login</code>.</p>
+        <p style="margin:0;color:var(--muted-2);font-size:14px">Prerequisites: Node.js 18+, OpenCode V2 (tested 2.6.4), Antigravity CLI <code>agy &gt;= 1.5</code> on PATH, signed in with <code>agy login</code>. On Linux, install <code>secret-tool</code> (<code>libsecret-tools</code>) or set <code>ANTIGRAVITY_CREDENTIAL_JSON</code>.</p>
         <div class="code-wrap">
           <button class="copy-btn" type="button" data-copy="install-code">Copy</button>
           <pre id="install-code">git clone https://github.com/jx-0-rx/ATool.git
 cd ATool
-powershell -ExecutionPolicy Bypass -File .\install.ps1</pre>
+node install.mjs install</pre>
         </div>
-        <p style="margin:12px 0 0;color:var(--muted);font-size:13px">The installer backs up <code>opencode.json</code>, copies the app to <code>%USERPROFILE%\.config\opencode\antigravity-local</code>, configures the provider/plugin and reloads OpenCode.</p>
+        <p style="margin:12px 0 0;color:var(--muted);font-size:13px">The cross-platform installer backs up <code>opencode.json</code>/<code>opencode.jsonc</code>, copies the app to <code>~/.config/opencode/antigravity-local</code>, configures the provider/plugin and reloads OpenCode. Wrappers: <code>install.ps1</code> (Windows), <code>install.sh</code> (Linux/macOS).</p>
       </div>
       <div class="card">
         <h3 style="margin:0 0 4px">Verify</h3>
@@ -243,13 +244,13 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1</pre>
           <button class="copy-btn" type="button" data-copy="verify-code">Copy</button>
           <pre id="verify-code">opencode models
 opencode run -m antigravity/gemini-helium "hi"
-powershell -ExecutionPolicy Bypass -File .\check.ps1</pre>
+node install.mjs check</pre>
         </div>
         <ul class="checks">
           <li>Models appear under <code>antigravity/*</code></li>
           <li>Switch transports with <code>/agy-mode</code></li>
           <li>Inspect quota/cost with <code>/agy-usage</code></li>
-          <li>Diagnostics with <code>check.ps1</code> and <code>/agy-status</code></li>
+          <li>Diagnostics with <code>check.ps1</code>/<code>check.sh</code> and <code>/agy-status</code></li>
         </ul>
       </div>
     </div>
@@ -258,13 +259,19 @@ powershell -ExecutionPolicy Bypass -File .\check.ps1</pre>
   <section class="section" id="agents">
     <div class="section-head">
       <h2>Install with an AI agent</h2>
-      <p>One PowerShell command; no manual config editing.</p>
+      <p>One-line installers; no manual config editing.</p>
     </div>
     <div class="card">
-      <p style="margin:0;color:var(--muted-2);font-size:14px">The online installer downloads <code>ATool.zip</code> from the latest GitHub release, extracts it to a temporary folder, runs <code>install.ps1</code> and cleans up. Give this prompt or command to an AI coding agent, or run it yourself:</p>
+      <p style="margin:0;color:var(--muted-2);font-size:14px">The online installer downloads the latest release archive (<code>ATool.zip</code> on Windows, <code>ATool.tar.gz</code> on Linux/macOS), extracts it, runs <code>install.mjs</code> and cleans up. Give this command to an AI coding agent, or run it yourself:</p>
+      <p style="margin:14px 0 4px;color:var(--muted);font-size:12px;font-weight:600;letter-spacing:.04em">WINDOWS POWERSHELL</p>
       <div class="code-wrap">
-        <button class="copy-btn" type="button" data-copy="online-install">Copy</button>
-        <pre id="online-install">powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://jx-0-rx.github.io/ATool/install-online.ps1 | iex"</pre>
+        <button class="copy-btn" type="button" data-copy="online-install-win">Copy</button>
+        <pre id="online-install-win">powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://jx-0-rx.github.io/ATool/install-online.ps1 | iex"</pre>
+      </div>
+      <p style="margin:14px 0 4px;color:var(--muted);font-size:12px;font-weight:600;letter-spacing:.04em">LINUX / MACOS</p>
+      <div class="code-wrap">
+        <button class="copy-btn" type="button" data-copy="online-install-unix">Copy</button>
+        <pre id="online-install-unix">curl -fsSL https://jx-0-rx.github.io/ATool/install-online.sh | bash</pre>
       </div>
       <div class="actions">
         <a class="btn" href="llms.txt">llms.txt</a>
@@ -313,7 +320,7 @@ powershell -ExecutionPolicy Bypass -File .\check.ps1</pre>
       <div class="card">
         <h3 style="margin:0 0 8px">Current scope</h3>
         <ul class="notes">
-          <li>Windows/PowerShell install and diagnostics scripts; Linux/macOS are untested.</li>
+          <li>Cross-platform installer for Windows, Linux and macOS (Node.js 18+). Linux credential access uses <code>secret-tool</code>/<code>libsecret-tools</code>; macOS uses Keychain; <code>ANTIGRAVITY_CREDENTIAL_JSON</code> works everywhere as an override.</li>
           <li>Model access depends on your Antigravity plan. Claude/GPT codecs are implemented and tested against a fake Cloud Code server, but were not live-validated on a paid plan here.</li>
           <li>Reuses the existing <code>agy</code> OAuth credential from the OS keychain; no tokens are written to project files.</li>
           <li>Cost is an official-rate API equivalent, not Antigravity subscription billing.</li>

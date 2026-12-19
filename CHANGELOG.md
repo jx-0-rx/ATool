@@ -2,6 +2,27 @@
 
 All notable changes to ATool are documented in this file.
 
+## [0.2.0] - 2026-12-19
+
+Cross-platform installer and Linux/macOS support.
+
+### Added
+
+- Cross-platform Node.js installer CLI (`install.mjs`) with `install`, `uninstall` and `check` commands for Windows, Linux and macOS.
+- Thin OS wrappers: `install.sh`, `uninstall.sh`, `check.sh` (Linux/macOS) and rewritten `install.ps1`, `uninstall.ps1`, `check.ps1` (Windows).
+- Linux/macOS online installer `docs/install-online.sh` and `ATool.tar.gz` release asset; Windows `docs/install-online.ps1` now delegates to `install.mjs`.
+- `install.mjs` options: `--config-dir`, `--transport direct|acp`, `--no-reload`; JSONC config support with timestamped backups; platform-correct `file://` URLs.
+- GitHub Actions installer smoke tests on `ubuntu-latest`, `windows-latest` and `macos-latest`.
+- Unified skill/machine docs update (`llms.txt`, `agent-install.md`, `AGENTS.md`) for Node.js 18+ and all three platforms.
+- Linux credential hint for `secret-tool`/`libsecret-tools` in the provider auth error.
+
+### Changed
+
+- Installer requirement: Node.js 18 or newer (also used by the Google login helper).
+- Platform badge and docs now list Windows, Linux and macOS.
+- Website install/agent sections show both PowerShell and Bash one-liners.
+- Release documentation and checksums updated for `ATool.zip` and `ATool.tar.gz`.
+
 ## [0.1.0] - 2026-12-19
 
 Initial public release: Google Antigravity inside OpenCode V2.

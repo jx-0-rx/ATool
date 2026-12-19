@@ -5,10 +5,10 @@
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-22c55e.svg" alt="License: MIT"></a>
   <a href="https://opencode.ai/"><img src="https://img.shields.io/badge/OpenCode-V2%202.6.x-111827.svg" alt="OpenCode V2 2.6.x"></a>
-  <a href="https://www.microsoft.com/software-download/windows11"><img src="https://img.shields.io/badge/platform-Windows%20%7C%20PowerShell-2563eb.svg" alt="Platform: Windows / PowerShell"></a>
+  <a href="#requirements"><img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-2563eb.svg" alt="Platform: Windows / Linux / macOS"></a>
   <a href="https://antigravity.google/download/"><img src="https://img.shields.io/badge/agy-%3E%3D1.5-4285F4.svg" alt="Antigravity CLI >= 1.5"></a>
   <a href="https://jx-0-rx.github.io/ATool/"><img src="https://img.shields.io/badge/docs-website-0ea5e9.svg" alt="Website"></a>
-  <a href="https://github.com/jx-0-rx/ATool/releases/latest"><img src="https://img.shields.io/badge/release-v0.1.0-2563eb.svg" alt="Latest release: v0.1.0"></a>
+  <a href="https://github.com/jx-0-rx/ATool/releases/latest"><img src="https://img.shields.io/badge/release-v0.2.0-2563eb.svg" alt="Latest release: v0.2.0"></a>
   <a href="https://github.com/jx-0-rx/ATool/actions/workflows/validate.yml"><img src="https://github.com/jx-0-rx/ATool/actions/workflows/validate.yml/badge.svg" alt="Validate"></a>
   <img src="https://img.shields.io/badge/status-experimental-f59e0b.svg" alt="Status: experimental">
 </p>
@@ -53,46 +53,67 @@ It is an unofficial community project, not affiliated with Google or OpenCode. W
 
 ## Requirements
 
-- **Windows** with PowerShell (the installer, uninstaller and diagnostics scripts are PowerShell-only; the core provider/plugin is TypeScript/Node but other platforms are not tested yet).
+- **Windows, Linux, or macOS**.
+- **Node.js 18 or newer** (used by the cross-platform installer and the Google login helper).
 - **OpenCode V2** (tested with `2.6.4`).
 - **Antigravity CLI** `agy` **>= 1.5.x** on `PATH`, signed in (`agy login --status`).
+  - On Linux, `agy` credential access uses `secret-tool` from `libsecret-tools` (for example `sudo apt install libsecret-tools` on Debian/Ubuntu). Alternatively set `ANTIGRAVITY_CREDENTIAL_JSON`.
 - No administrator rights required.
 
 ## Installation
 
 ### One-line install (humans and AI agents)
 
+**Windows (PowerShell):**
+
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://jx-0-rx.github.io/ATool/install-online.ps1 | iex"
 ```
 
-The bootstrap downloads `ATool.zip` from the [latest release](https://github.com/jx-0-rx/ATool/releases/latest) (direct asset: `https://github.com/jx-0-rx/ATool/releases/latest/download/ATool.zip`), extracts it to a temporary folder, runs `install.ps1`, and removes the temporary files. AI agents can follow the machine-readable guide at [llms.txt](https://jx-0-rx.github.io/ATool/llms.txt), the step-by-step [agent-install.md](https://jx-0-rx.github.io/ATool/agent-install.md), or the repository-level [AGENTS.md](AGENTS.md).
+**Linux / macOS (bash):**
+
+```bash
+curl -fsSL https://jx-0-rx.github.io/ATool/install-online.sh | bash
+```
+
+The bootstrap downloads the latest release (`ATool.zip` on Windows, `ATool.tar.gz` on Linux/macOS), extracts it to a temporary folder, runs the cross-platform `install.mjs` installer, and removes the temporary files. AI agents can follow the machine-readable guide at [llms.txt](https://jx-0-rx.github.io/ATool/llms.txt), the step-by-step [agent-install.md](https://jx-0-rx.github.io/ATool/agent-install.md), or the repository-level [AGENTS.md](AGENTS.md).
 
 ### Manual install
 
-Clone or download this repository, or extract `ATool.zip` from the latest release, then run from its root in PowerShell:
+Clone or download this repository, or extract the release archive, then run from its root:
+
+```bash
+node install.mjs install
+```
+
+OS wrappers are also available and delegate to the same `install.mjs`:
 
 ```powershell
+# Windows PowerShell
 powershell -ExecutionPolicy Bypass -File .\install.ps1
+```
+
+```bash
+# Linux / macOS
+bash install.sh
 ```
 
 The installer:
 
 - backs up `opencode.json` / `opencode.jsonc` (`.atool.bak` and a timestamped copy);
-- copies `app\` to `%USERPROFILE%\.config\opencode\antigravity-local`;
-- configures `providers.antigravity` with `models: {}` (models are discovered dynamically) and the companion plugin;
-- keeps the previously chosen transport if present, otherwise uses `direct`;
+- copies `app/` to `~/.config/opencode/antigravity-local` (or `$OPENCODE_CONFIG_DIR` / `--config-dir`);
+- configures `providers.antigravity` with `models: {}` (models are discovered dynamically) and the companion plugin using platform-correct `file://` URLs;
+- keeps the previously chosen transport if present, otherwise uses `direct` (override with `--transport direct|acp`);
 - removes previous Antigravity plugins to avoid duplicates;
-- reloads OpenCode.
+- reloads OpenCode (`--no-reload` to skip).
 
 Verify the installation:
 
-```powershell
+```bash
 opencode models
-powershell -ExecutionPolicy Bypass -File .\check.ps1
 ```
 
-`opencode models` should list models under `antigravity/` (which models appear depends on your Antigravity plan).
+`opencode models` should list models under `antigravity/` (which models appear depends on your Antigravity plan). From a repository clone or extracted archive, `node install.mjs check` (or `check.ps1` on Windows / `check.sh` on Linux and macOS) prints diagnostics. After a one-line install, use `/agy-status` in the TUI or query the RPC directly (see below).
 
 ## Usage
 
@@ -173,7 +194,7 @@ opencode api post "/api/rpc/antigravity-local/usage?location[directory]=." --dat
 
 ## Known limitations
 
-- **Windows/PowerShell only for now**: install, uninstall and diagnostics are PowerShell scripts; Linux/macOS are untested.
+- **Cross-platform installer, platform-dependent credentials:** the installer and core provider/plugin work on Windows, Linux and macOS (CI smoke-tests installation on all three). Linux credential access depends on `secret-tool`/`libsecret-tools` and `agy`'s Linux keyring format is less battle-tested than Windows; macOS uses Keychain (`security`). `ANTIGRAVITY_CREDENTIAL_JSON` remains available as an override everywhere.
 - **Plan-dependent model availability**: the model list comes from your Antigravity account. On an Antigravity Starter Quota account only Gemini Helium and Gemini 4 Hydrogen are exposed; Claude/GPT codecs are implemented and tested against a fake Cloud Code server, but not live-validated on a paid plan in this repository's test environment.
 - **Internal endpoints**: Direct mode uses the undocumented Cloud Code endpoints `v1internal:streamGenerateContent` and `v1internal:fetchAvailableModels`. They can change or break without notice. Antigravity ToS compliance has not been audited; use at your own discretion.
 - **Estimated cost**: costs are official-rate API equivalents, not an Antigravity invoice. Cache writes are counted only when the backend reports explicit cache-write fields; otherwise they remain `0` (which can slightly underestimate Claude costs).
@@ -183,19 +204,21 @@ opencode api post "/api/rpc/antigravity-local/usage?location[directory]=." --dat
 
 | Symptom | Check |
 | --- | --- |
+| `node` missing or too old | Install Node.js 18+ from https://nodejs.org/ and verify `node --version`. |
 | `agy` not found | Install Antigravity CLI `>= 1.5.x` and ensure `agy` is on `PATH`. |
+| Linux credential read error | Install `secret-tool` (`libsecret-tools` on Debian/Ubuntu) or set `ANTIGRAVITY_CREDENTIAL_JSON`. |
 | No models listed | Run `agy login --status`, then `opencode reload`, then `/agy-reload`. |
 | Model disabled or missing | Model availability depends on your Antigravity plan and appears in `fetchAvailableModels`. |
 | TUI commands missing | Ensure the companion plugin is enabled (`companionOnly: true`) and run `opencode reload`. |
-| Provider errors | Run `check.ps1` and `/agy-status`; switch to ACP with `/agy-mode acp` to compare. |
+| Provider errors | Run `node install.mjs check` (or `check.ps1`/`check.sh`) and `/agy-status`; switch to ACP with `/agy-mode acp` to compare. |
 
 ## Uninstall
 
-```powershell
-powershell -ExecutionPolicy Bypass -File .\uninstall.ps1
+```bash
+node install.mjs uninstall
 ```
 
-Removes the provider and plugin from `opencode.json` (with backup), deletes `%USERPROFILE%\.config\opencode\antigravity-local` and the session/bridge files. It does not touch your `agy` session or the Antigravity app.
+Or use the OS wrapper: `powershell -ExecutionPolicy Bypass -File .\uninstall.ps1` on Windows, `bash uninstall.sh` on Linux/macOS. Removes the provider and plugin from `opencode.json` (with backup), deletes `~/.config/opencode/antigravity-local` and the session/bridge files. It does not touch your `agy` session or the Antigravity app.
 
 ## Contributing
 

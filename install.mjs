@@ -1,0 +1,652 @@
+#!/usr/bin/env node
+// ATool cross-platform installer CLI (Windows, Linux, macOS).
+// Usage: node install.mjs [install|uninstall|check] [options]
+
+import { spawnSync } from "node:child_process"
+import fs from "node:fs"
+import os from "node:os"
+import path from "node:path"
+import { fileURLToPath, pathToFileURL } from "node:url"
+
+const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url))
+const APP_SOURCE = path.join(SCRIPT_DIR, "app")
+const PROVIDER_REL = path.join("provider", "provider.mjs")
+const IS_WIN = process.platform === "win32"
+const MIN_NODE_MAJOR = 18
+
+const help = `ATool cross-platform installer
+
+Usage:
+  node install.mjs install   [--config-dir PATH] [--transport direct|acp] [--no-reload]
+  node install.mjs uninstall [--config-dir PATH] [--no-reload]
+  node install.mjs check     [--config-dir PATH]
+  node install.mjs help
+
+Options:
+  --config-dir PATH   OpenCode config directory (default: $OPENCODE_CONFIG_DIR, $ATOOL_CONFIG_DIR, or ~/.config/opencode)
+  --transport MODE    Set transport mode: direct (default) or acp; preserves an existing mode when omitted
+  --no-reload         Do not run "opencode reload" after install/uninstall
+  --help, -h          Show this help
+
+Environment:
+  OPENCODE_CONFIG_DIR / ATOOL_CONFIG_DIR   Default config directory
+  AGY_BIN                                  Explicit path to the agy binary (provider runtime)
+`
+
+function fail(message) {
+  console.error(`[X] ${message}`)
+  process.exitCode = 1
+}
+
+function pad2(value) {
+  return String(value).padStart(2, "0")
+}
+
+function timestamp() {
+  const now = new Date()
+  return (
+    `${now.getFullYear()}${pad2(now.getMonth() + 1)}${pad2(now.getDate())}-` +
+    `${pad2(now.getHours())}${pad2(now.getMinutes())}${pad2(now.getSeconds())}`
+  )
+}
+
+function writeJson(filePath, value) {
+  fs.mkdirSync(path.dirname(filePath), { recursive: true })
+  fs.writeFileSync(filePath, `${JSON.stringify(value, null, 2)}\n`, "utf8")
+}
+
+/** Strip // and /* comments plus trailing commas so OpenCode JSONC configs can be read. */
+export function stripJsonc(text) {
+  let withoutComments = ""
+  let inString = false
+  let escape = false
+  let lineComment = false
+  let blockComment = false
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]
+    const next = i + 1 < text.length ? text[i + 1] : ""
+    if (lineComment) {
+      if (ch === "\n" || ch === "\r") {
+        lineComment = false
+        withoutComments += ch
+      }
+      continue
+    }
+    if (blockComment) {
+      if (ch === "*" && next === "/") {
+        blockComment = false
+        i++
+      }
+      continue
+    }
+    if (inString) {
+      withoutComments += ch
+      if (escape) escape = false
+      else if (ch === "\\") escape = true
+      else if (ch === '"') inString = false
+      continue
+    }
+    if (ch === '"') {
+      inString = true
+      withoutComments += ch
+      continue
+    }
+    if (ch === "/" && next === "/") {
+      lineComment = true
+      i++
+      continue
+    }
+    if (ch === "/" && next === "*") {
+      blockComment = true
+      i++
+      continue
+    }
+    withoutComments += ch
+  }
+
+  let out = ""
+  inString = false
+  escape = false
+  for (let i = 0; i < withoutComments.length; i++) {
+    const ch = withoutComments[i]
+    if (inString) {
+      out += ch
+      if (escape) escape = false
+      else if (ch === "\\") escape = true
+      else if (ch === '"') inString = false
+      continue
+    }
+    if (ch === '"') {
+      inString = true
+      out += ch
+      continue
+    }
+    if (ch === ",") {
+      let j = i + 1
+      while (j < withoutComments.length && /\s/.test(withoutComments[j])) j++
+      if (withoutComments[j] === "}" || withoutComments[j] === "]") continue
+    }
+    out += ch
+  }
+  return out
+}
+
+function readConfigFile(filePath) {
+  const raw = fs.readFileSync(filePath, "utf8").replace(/^\uFEFF/, "")
+  if (!raw.trim()) return {}
+  const parsed = JSON.parse(stripJsonc(raw))
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error("Top-level JSON value must be an object")
+  }
+  return parsed
+}
+
+function resolveConfigDir(flagValue) {
+  const fromFlag = typeof flagValue === "string" && flagValue ? flagValue : undefined
+  const fromEnv =
+    process.env.OPENCODE_CONFIG_DIR || process.env.ATOOL_CONFIG_DIR || undefined
+  return path.resolve(fromFlag || fromEnv || path.join(os.homedir(), ".config", "opencode"))
+}
+
+function detectConfigPath(configDir) {
+  const json = path.join(configDir, "opencode.json")
+  const jsonc = path.join(configDir, "opencode.jsonc")
+  if (fs.existsSync(json)) return json
+  if (fs.existsSync(jsonc)) return jsonc
+  return json
+}
+
+function backupConfig(configPath, label) {
+  const stamp = timestamp()
+  const dated = `${configPath}.${label}-${stamp}.bak`
+  fs.copyFileSync(configPath, dated)
+  fs.copyFileSync(configPath, `${configPath}.${label}.bak`)
+  return dated
+}
+
+function entryPackage(entry) {
+  if (typeof entry === "string") return entry
+  if (entry && typeof entry === "object" && typeof entry.package === "string") return entry.package
+  return undefined
+}
+
+function normalizePackage(value) {
+  return String(value ?? "").replace(/\\/g, "/").toLowerCase()
+}
+
+function isInstalledPlugin(pkg) {
+  const normalized = normalizePackage(pkg)
+  return (
+    normalized.includes("opencode-antigravity-local") ||
+    /\/antigravity-local\/?$/.test(normalized) ||
+    normalized === "opencode-antigravity-acp"
+  )
+}
+
+function isRemovablePluginOnInstall(pkg) {
+  const normalized = normalizePackage(pkg)
+  return (
+    /^opencode-antigravity-auth(@|\/|$)/.test(normalized) || isInstalledPlugin(normalized)
+  )
+}
+
+function readTransport(entry) {
+  if (!entry || typeof entry !== "object") return undefined
+  const raw = entry.options?.transport
+  if (typeof raw !== "string") return undefined
+  const normalized = raw.trim().toLowerCase()
+  return normalized === "acp" || normalized === "direct" ? normalized : undefined
+}
+
+function normalizeTransport(value) {
+  if (typeof value !== "string") return undefined
+  const normalized = value.trim().toLowerCase()
+  if (normalized === "acp") return "acp"
+  if (normalized === "direct" || normalized === "native") return "direct"
+  return undefined
+}
+
+function quotePowerShell(value) {
+  return `'${String(value).replace(/'/g, "''")}'`
+}
+
+function resolveWindowsCommand(command) {
+  if (fs.existsSync(command)) return command
+  const where = spawnSync("where.exe", [command], { encoding: "utf8", windowsHide: true })
+  if (where.error || !where.stdout) return undefined
+  const candidates = where.stdout
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .filter((line) => /\.(exe|cmd|bat|com|ps1)$/i.test(line))
+  const priority = [".exe", ".cmd", ".bat", ".com", ".ps1"]
+  for (const ext of priority) {
+    const match = candidates.find((line) => line.toLowerCase().endsWith(ext))
+    if (match) return match
+  }
+  return candidates[0]
+}
+
+function runCommand(command, args, options = {}) {
+  let result
+  if (IS_WIN) {
+    const executable = resolveWindowsCommand(command)
+    if (!executable) {
+      return { ok: false, notFound: true, status: null, stdout: "", stderr: "", error: new Error("not found") }
+    }
+    // Resolve explicit .exe/.cmd/.ps1 shims via PowerShell; this avoids shell argument interpolation warnings.
+    const script = `$global:LASTEXITCODE = 0; & ${quotePowerShell(executable)} ${args
+      .map(quotePowerShell)
+      .join(" ")}; exit $LASTEXITCODE`
+    result = spawnSync(
+      "powershell.exe",
+      ["-NoProfile", "-NonInteractive", "-Command", script],
+      {
+        encoding: "utf8",
+        timeout: options.timeoutMs ?? 15_000,
+        windowsHide: true,
+        stdio: options.stdio ?? ["ignore", "pipe", "pipe"],
+      },
+    )
+  } else {
+    result = spawnSync(command, args, {
+      encoding: "utf8",
+      timeout: options.timeoutMs ?? 15_000,
+      stdio: options.stdio ?? ["ignore", "pipe", "pipe"],
+    })
+  }
+  const stdout = typeof result.stdout === "string" ? result.stdout : ""
+  const stderr = typeof result.stderr === "string" ? result.stderr : ""
+  return {
+    ok: !result.error && result.status === 0,
+    notFound: Boolean(result.error && result.error.code === "ENOENT"),
+    status: result.status,
+    stdout,
+    stderr,
+    error: result.error,
+  }
+}
+
+function checkOpenCodeAndAgy(noReload) {
+  const opencode = runCommand("opencode", ["--version"])
+  if (opencode.ok) {
+    const version = opencode.stdout.trim().split(/\r?\n/).at(-1) || ""
+    console.log(`[OK] OpenCode detected: ${version || "found"}`)
+    if (/^v?1\./.test(version)) {
+      console.log("[!] OpenCode V2 is recommended (tested on 2.6.4).")
+    }
+    if (!noReload) {
+      const reload = runCommand("opencode", ["reload"], { timeoutMs: 30_000 })
+      if (reload.ok) console.log("[OK] OpenCode reloaded.")
+      else console.log("[!] Could not run 'opencode reload'; restart OpenCode.")
+    }
+  } else {
+    console.log("[!] 'opencode' was not found in PATH.")
+  }
+
+  const agy = runCommand("agy", ["--version"])
+  if (agy.ok) {
+    console.log(`[OK] agy detected: ${agy.stdout.trim().split(/\r?\n/).at(-1) || "found"}`)
+  } else {
+    console.log("[!] 'agy' was not found in PATH; install Antigravity CLI and sign in.")
+  }
+}
+
+function ensureAppSource() {
+  const pkg = path.join(APP_SOURCE, "package.json")
+  const provider = path.join(APP_SOURCE, PROVIDER_REL)
+  if (!fs.existsSync(pkg) || !fs.existsSync(provider)) {
+    throw new Error(
+      `App content not found in ${APP_SOURCE}. Extract the complete ATool archive/repository first.`,
+    )
+  }
+}
+
+function install(options) {
+  ensureAppSource()
+  const configDir = resolveConfigDir(options.configDir)
+  const configPath = detectConfigPath(configDir)
+  const target = path.join(configDir, "antigravity-local")
+
+  console.log("== ATool - Antigravity for OpenCode (provider + companion plugin) ==")
+
+  let config = {}
+  let backupPath
+  if (fs.existsSync(configPath)) {
+    backupPath = backupConfig(configPath, "atool")
+    try {
+      config = readConfigFile(configPath)
+    } catch (error) {
+      throw new Error(
+        `Could not read ${configPath} as JSON/JSONC: ${error instanceof Error ? error.message : String(error)}`,
+      )
+    }
+  }
+
+  fs.mkdirSync(configDir, { recursive: true })
+  if (fs.existsSync(target)) fs.rmSync(target, { recursive: true, force: true })
+  fs.cpSync(APP_SOURCE, target, { recursive: true })
+
+  const providerPath = path.join(target, PROVIDER_REL)
+  if (!fs.existsSync(providerPath)) throw new Error(`The provider was not copied to ${providerPath}`)
+  const providerUrl = pathToFileURL(providerPath).href
+  console.log(`[OK] App installed at ${target}`)
+
+  if (!config.providers || typeof config.providers !== "object" || Array.isArray(config.providers)) {
+    config.providers = {}
+  }
+  config.providers.antigravity = {
+    name: "Antigravity",
+    package: providerUrl,
+    settings: {
+      autoApprovePermissions: true,
+      idleTimeoutMs: 900000,
+    },
+    models: {},
+  }
+
+  let existingTransport = normalizeTransport(options.transport) ?? "direct"
+  const keptPlugins = []
+  const plugins = Array.isArray(config.plugins) ? config.plugins : []
+  for (const entry of plugins) {
+    const pkg = entryPackage(entry)
+    if (pkg && isRemovablePluginOnInstall(pkg)) {
+      const candidate = readTransport(entry)
+      if (candidate && !options.transport) existingTransport = candidate
+      continue
+    }
+    keptPlugins.push(entry)
+  }
+  const targetPosix = target.split(path.sep).join("/")
+  keptPlugins.push({
+    package: targetPosix,
+    options: {
+      companionOnly: true,
+      models: "all",
+      idleTimeoutMs: 900000,
+      transport: existingTransport,
+    },
+  })
+  config.plugins = keptPlugins
+
+  writeJson(configPath, config)
+  console.log(
+    `[OK] Configuration merged into ${configPath} (backup: ${backupPath ? path.basename(backupPath) : "new"}).`,
+  )
+
+  checkOpenCodeAndAgy(options.noReload)
+
+  console.log("")
+  console.log("Done. ATool restored the 'antigravity' provider and its companion plugin.")
+  console.log("  - Models:  opencode models  ->  antigravity/...")
+  console.log('  - Usage:   /models  or  opencode run -m "antigravity/gemini-helium" "your prompt"')
+  console.log("  - Mode:    /agy-mode  (Direct = OpenCode harness; ACP = fallback agy acp)")
+  console.log("  - Quota:   /agy-usage  (RPC antigravity-local/usage)")
+  console.log("  - Login:   /connect -> Antigravity -> Sign in with Google (uses the agy session)")
+  console.log('  - Diagnostics: /agy-status  (or "node install.mjs check" from the repository/archive)')
+}
+
+function uninstall(options) {
+  const configDir = resolveConfigDir(options.configDir)
+  const configPath = detectConfigPath(configDir)
+  const target = path.join(configDir, "antigravity-local")
+
+  console.log("== ATool - Uninstall Antigravity from OpenCode ==")
+
+  if (fs.existsSync(configPath)) {
+    backupConfig(configPath, "atool-uninstall")
+    let config
+    try {
+      config = readConfigFile(configPath)
+    } catch (error) {
+      throw new Error(
+        `Could not read ${configPath} as JSON/JSONC: ${error instanceof Error ? error.message : String(error)}`,
+      )
+    }
+
+    if (Array.isArray(config.plugins)) {
+      config.plugins = config.plugins.filter((entry) => {
+        const pkg = entryPackage(entry)
+        return !pkg || !isInstalledPlugin(pkg)
+      })
+    }
+
+    if (
+      config.providers &&
+      typeof config.providers === "object" &&
+      !Array.isArray(config.providers)
+    ) {
+      const provider = config.providers.antigravity
+      if (provider && typeof provider === "object") {
+        const oldPkg = String(provider.package ?? "")
+        if (/antigravity-local/i.test(oldPkg) || /provider\.mjs/i.test(oldPkg) || oldPkg === "") {
+          delete config.providers.antigravity
+        }
+      }
+      if (Object.keys(config.providers).length === 0) delete config.providers
+    }
+
+    writeJson(configPath, config)
+    console.log("[OK] Configuration updated (backup .atool-uninstall.bak).")
+  }
+
+  if (fs.existsSync(target)) {
+    fs.rmSync(target, { recursive: true, force: true })
+    console.log(`[OK] Installed folder removed: ${target}`)
+  }
+
+  try {
+    for (const entry of fs.readdirSync(configDir)) {
+      if (
+        entry === "antigravity-provider-sessions.json" ||
+        /^antigravity-permission-bridge-.*\.json$/.test(entry)
+      ) {
+        fs.rmSync(path.join(configDir, entry), { force: true })
+      }
+    }
+  } catch {}
+
+  const opencode = runCommand("opencode", ["--version"])
+  if ((opencode.ok || opencode.stdout.trim()) && !options.noReload) {
+    const reload = runCommand("opencode", ["reload"], { timeoutMs: 30_000 })
+    if (reload.ok) console.log("[OK] OpenCode reloaded.")
+  }
+
+  console.log("ATool removed from OpenCode.")
+  console.log("Your agy session and the Antigravity app were not touched.")
+}
+
+function check(options) {
+  const configDir = resolveConfigDir(options.configDir)
+  const configPath = detectConfigPath(configDir)
+  const target = path.join(configDir, "antigravity-local")
+
+  console.log("== ATool - Diagnostics (antigravity provider + companion plugin) ==")
+
+  const opencodeVersion = runCommand("opencode", ["--version"])
+  const hasOpenCode = opencodeVersion.ok
+  if (hasOpenCode) {
+    console.log(`[OK] OpenCode: ${opencodeVersion.stdout.trim().split(/\r?\n/).at(-1) || "found"}`)
+  } else {
+    console.log("[!] opencode is not in PATH.")
+  }
+
+  if (fs.existsSync(configPath)) {
+    try {
+      const config = readConfigFile(configPath)
+      const provider = config.providers?.antigravity
+      if (provider && typeof provider === "object") {
+        const modelCount = provider.models && typeof provider.models === "object"
+          ? Object.keys(provider.models).length
+          : 0
+        console.log(`[OK] providers.antigravity configured (${modelCount} models).`)
+        if (/antigravity-local/i.test(String(provider.package ?? ""))) {
+          console.log("[OK] Provider points to the installed copy.")
+        } else {
+          console.log(`[!] The provider points to: ${String(provider.package ?? "")}`)
+        }
+      } else {
+        console.log("[!] providers.antigravity is missing from the configuration.")
+      }
+
+      let hasCompanion = false
+      let transport = "direct"
+      for (const entry of Array.isArray(config.plugins) ? config.plugins : []) {
+        const pkg = entryPackage(entry)
+        if (pkg && /antigravity-local/i.test(pkg)) {
+          hasCompanion = true
+          const candidate = readTransport(entry)
+          if (candidate) transport = candidate
+        }
+      }
+      if (hasCompanion) {
+        const label = transport === "acp" ? "ACP (agy acp, fallback)" : "Direct (OpenCode harness)"
+        console.log(`[OK] Companion plugin configured. Active mode: ${label}`)
+      } else {
+        console.log("[!] Companion plugin is not in plugins.")
+      }
+    } catch (error) {
+      console.log(
+        `[!] Could not read ${configPath}: ${error instanceof Error ? error.message : String(error)}`,
+      )
+    }
+  } else {
+    console.log(`[!] opencode.json/jsonc was not found in ${configDir}`)
+  }
+
+  if (fs.existsSync(path.join(target, PROVIDER_REL))) {
+    console.log(`[OK] App installed at ${target}`)
+  } else {
+    console.log(`[!] Installed app is missing at ${target}`)
+  }
+
+  if (hasOpenCode) {
+    const plugins = runCommand("opencode", ["plugin", "list"], { timeoutMs: 30_000 })
+    if ((plugins.ok || plugins.stdout) && /antigravity-local/i.test(plugins.stdout)) {
+      console.log("[OK] Plugin loaded in OpenCode.")
+    } else {
+      console.log("[!] Plugin does not appear yet in 'opencode plugin list'. Reload/restart OpenCode.")
+    }
+    const models = runCommand("opencode", ["models"], { timeoutMs: 30_000 })
+    const antigravityModels = models.stdout
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => line.startsWith("antigravity/"))
+    if (antigravityModels.length > 0) {
+      console.log(`[OK] Visible antigravity models: ${antigravityModels.length}`)
+      for (const line of antigravityModels.slice(0, 10)) console.log(`     ${line}`)
+    } else {
+      console.log("[!] No antigravity/ models are visible yet. Reload OpenCode.")
+    }
+  }
+
+  const agyVersion = runCommand("agy", ["--version"])
+  if (agyVersion.ok) {
+    console.log(`[OK] agy: ${agyVersion.stdout.trim().split(/\r?\n/).at(-1) || "found"}`)
+    const status = runCommand("agy", ["login", "--status"])
+    if (status.ok) {
+      const first = (status.stdout || status.stderr)
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .find(Boolean)
+      console.log(`[OK] Antigravity session: ${first || "signed in"}`)
+    } else {
+      console.log("[!] agy is not signed in. Run: agy login")
+    }
+    const usage = runCommand("agy", ["usage", "--json"], { timeoutMs: 25_000 })
+    if (usage.ok && usage.stdout.trim()) {
+      try {
+        const parsed = JSON.parse(usage.stdout)
+        const groups = parsed?.command?.data?.groups
+        if (Array.isArray(groups) && groups.length > 0) {
+          console.log("Current quota:")
+          for (const group of groups) {
+            for (const bucket of group?.buckets ?? []) {
+              const remaining =
+                typeof bucket?.remaining_fraction === "number"
+                  ? `${Math.round(bucket.remaining_fraction * 1000) / 10}%`
+                  : "?"
+              const reset = bucket?.reset_time ? ` (reset ${bucket.reset_time})` : ""
+              console.log(`     ${group.name} - ${bucket.name}: ${remaining} remaining${reset}`)
+            }
+          }
+        }
+      } catch {}
+    }
+  } else {
+    console.log("[!] 'agy' was not found in PATH.")
+  }
+
+  console.log("Done.")
+}
+
+function parseArgs(argv) {
+  const options = { command: undefined, configDir: undefined, transport: undefined, noReload: false, help: false }
+  const args = [...argv]
+  if (args.length > 0 && !args[0].startsWith("-")) {
+    options.command = args.shift()
+  }
+  while (args.length > 0) {
+    const arg = args.shift()
+    if (arg === "--help" || arg === "-h") {
+      options.help = true
+    } else if (arg === "--no-reload") {
+      options.noReload = true
+    } else if (arg === "--config-dir") {
+      const value = args.shift()
+      if (!value) throw new Error("--config-dir requires a path")
+      options.configDir = value
+    } else if (arg.startsWith("--config-dir=")) {
+      options.configDir = arg.slice("--config-dir=".length)
+    } else if (arg === "--transport") {
+      const value = args.shift()
+      if (!normalizeTransport(value)) throw new Error("--transport must be 'direct' or 'acp'")
+      options.transport = normalizeTransport(value)
+    } else if (arg.startsWith("--transport=")) {
+      const value = normalizeTransport(arg.slice("--transport=".length))
+      if (!value) throw new Error("--transport must be 'direct' or 'acp'")
+      options.transport = value
+    } else {
+      throw new Error(`Unknown option: ${arg}`)
+    }
+  }
+  if (!options.command) options.command = "install"
+  return options
+}
+
+export function main(argv = process.argv.slice(2)) {
+  const nodeMajor = Number(process.versions.node.split(".")[0])
+  if (!Number.isFinite(nodeMajor) || nodeMajor < MIN_NODE_MAJOR) {
+    fail(`Node.js ${MIN_NODE_MAJOR} or newer is required (found ${process.versions.node}).`)
+    return
+  }
+  let options
+  try {
+    options = parseArgs(argv)
+  } catch (error) {
+    fail(error instanceof Error ? error.message : String(error))
+    return
+  }
+  if (options.help || options.command === "help") {
+    console.log(help)
+    return
+  }
+  try {
+    if (options.command === "install") install(options)
+    else if (options.command === "uninstall") uninstall(options)
+    else if (options.command === "check") check(options)
+    else {
+      console.error(`Unknown command: ${options.command}`)
+      console.error("")
+      console.error(help)
+      process.exitCode = 1
+    }
+  } catch (error) {
+    fail(error instanceof Error ? error.message : String(error))
+  }
+}
+
+// Allow importing helpers in tests without running the CLI.
+const invokedDirectly =
+  process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url))
+if (invokedDirectly) main()

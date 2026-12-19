@@ -4,3 +4,4 @@
 *.bak
 opencode.json
 opencode.jsonc
+.DS_Store

@@ -1,14 +1,21 @@
 # Agent installation guide
 
-This page is intended for AI coding agents that need to install or verify ATool on a Windows machine without human copy/paste.
+This page is intended for AI coding agents that need to install or verify ATool on Windows, Linux or macOS without human copy/paste.
 
 ## 1. Check prerequisites
 
-Run in PowerShell and confirm:
+Run the commands for the current platform and confirm:
+
+```bash
+node --version                                  # must be v18 or newer
+opencode --version                              # OpenCode V2 (tested 2.6.4)
+command -v agy                                  # PowerShell: Get-Command agy
+agy login --status                              # signed-in Antigravity session
+```
 
 ```powershell
-$PSVersionTable.PSVersion
-Get-Command opencode -ErrorAction SilentlyContinue | Select-Object Source
+# Windows PowerShell
+node --version
 opencode --version
 Get-Command agy -ErrorAction SilentlyContinue | Select-Object Source
 agy login --status
@@ -16,46 +23,68 @@ agy login --status
 
 Requirements:
 
-- Windows with PowerShell.
+- Windows, Linux or macOS.
+- Node.js 18 or newer (used by the installer and the Google login helper).
 - OpenCode V2 (tested with 2.6.4).
 - Antigravity CLI `agy` >= 1.5.x on `PATH` and a signed-in session (`agy login --status` exit code 0). If `agy` is missing, tell the user to install it from https://antigravity.google/download/ and sign in with `agy login`.
+- On Linux, `secret-tool` from `libsecret-tools` (Debian/Ubuntu: `sudo apt install libsecret-tools`) is required to read the `agy` credential, or set `ANTIGRAVITY_CREDENTIAL_JSON`.
 
 ## 2. Install
 
-Run this one-liner from any PowerShell session:
+**Windows PowerShell:**
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://jx-0-rx.github.io/ATool/install-online.ps1 | iex"
 ```
 
+**Linux / macOS:**
+
+```bash
+curl -fsSL https://jx-0-rx.github.io/ATool/install-online.sh | bash
+```
+
 What it does:
 
-1. Downloads `ATool.zip` from `https://github.com/jx-0-rx/ATool/releases/latest/download/ATool.zip`.
+1. Downloads the latest release archive (`ATool.zip` on Windows, `ATool.tar.gz` on Unix).
 2. Extracts it to a temporary folder.
-3. Runs `install.ps1`, which backs up any existing `opencode.json` / `opencode.jsonc`, copies the app to `%USERPROFILE%\.config\opencode\antigravity-local`, merges `providers.antigravity` (with `models: {}`) and the companion plugin entry, and runs `opencode reload`.
+3. Runs the cross-platform `install.mjs`, which backs up any existing `opencode.json` / `opencode.jsonc`, copies the app to `~/.config/opencode/antigravity-local` (or `$OPENCODE_CONFIG_DIR`), merges `providers.antigravity` (with `models: {}`) and the companion plugin entry, and runs `opencode reload`.
 4. Deletes the temporary folder.
 
 No administrator rights are required. Do not edit unrelated keys in `opencode.json`; the installer preserves them.
 
-Automation overrides (optional environment variables): `ATOOL_ARCHIVE_URL`, `ATOOL_CONFIG_DIR`, `ATOOL_NO_RELOAD=1`.
+If Node.js is missing, stop and ask the user to install Node.js 18+ from https://nodejs.org/ first.
 
 ## 3. Verify
 
-After the one-line install, `check.ps1` is not kept on disk (temporary files are removed). Verify with:
+After the one-line install, temporary files are removed (the installer CLI is not left on disk). Verify with:
 
-```powershell
+```bash
 opencode models
 opencode api post "/api/rpc/antigravity-local/status?location[directory]=." --data '{"input":{}}'
 opencode api post "/api/rpc/antigravity-local/mode?location[directory]=." --data '{"input":{}}'
 ```
 
-If you installed from a manually extracted `ATool.zip`, you can also run `powershell -ExecutionPolicy Bypass -File .\check.ps1` from that extracted folder.
+Or run `/agy-status` in the TUI. From a repository clone or manually extracted archive, `node install.mjs check` (or `check.ps1` / `check.sh`) prints local diagnostics.
 
 Expected: `opencode models` lists `antigravity/*` models (availability depends on the Antigravity plan). TUI commands available: `/agy-mode`, `/agy-usage`, `/agy-stats`, `/agy-status`, `/agy-reload`.
 
-## 4. Report limitations honestly
+## 4. CLI and automation overrides
 
-- Windows/PowerShell only right now; Linux/macOS are untested.
+From an extracted archive or repository clone:
+
+```bash
+node install.mjs install --config-dir /path/to/opencode --transport direct --no-reload
+node install.mjs check --config-dir /path/to/opencode
+node install.mjs uninstall --config-dir /path/to/opencode --no-reload
+```
+
+- Wrappers: `install.ps1` / `uninstall.ps1` / `check.ps1` (Windows) and `install.sh` / `uninstall.sh` / `check.sh` (Linux/macOS) all delegate to `install.mjs`.
+- Online overrides: `ATOOL_ARCHIVE_URL`, `ATOOL_CONFIG_DIR`, `ATOOL_NO_RELOAD=1`.
+- Config directory precedence: `--config-dir`, `OPENCODE_CONFIG_DIR`, `ATOOL_CONFIG_DIR`, `~/.config/opencode`.
+
+## 5. Report limitations honestly
+
+- Linux credential access uses `secret-tool`; this is less battle-tested than Windows Credential Manager and may need `libsecret-tools` installed.
 - Model availability depends on the plan. On a Starter Quota account only Gemini Helium and Gemini 4 Hydrogen may appear.
 - Claude/GPT codecs are implemented and tested against a fake Cloud Code server, not validated live on a paid plan in this environment.
 - Credentials stay in the OS keychain managed by `agy`; ATool does not write tokens into project files.
@@ -63,6 +92,8 @@ Expected: `opencode models` lists `antigravity/*` models (availability depends o
 
 ## Uninstall
 
-```powershell
-powershell -ExecutionPolicy Bypass -File .\uninstall.ps1
+```bash
+node install.mjs uninstall
 ```
+
+Or use `uninstall.ps1` (Windows) / `uninstall.sh` (Linux/macOS).
