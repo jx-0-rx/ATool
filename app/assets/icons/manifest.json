@@ -1,0 +1,93 @@
+{
+  "version": 3,
+  "kind": "monochrome-shapes-from-original-icons",
+  "style": "monochrome-currentColor",
+  "grid": "24x24",
+  "sprite": "sprite.svg",
+  "originalsReference": {
+    "folder": "originales/",
+    "antigravity": "https://antigravity.google/favicon.svg",
+    "gemini": "https://commons.wikimedia.org/wiki/File:Google_Gemini_icon_2025.svg",
+    "claude": "https://antigravity.google/assets/image/icons/models/claude.svg",
+    "openai": "https://openai.com/favicon.svg"
+  },
+  "symbols": {
+    "antigravity": {
+      "file": "antigravity.svg",
+      "viewBox": "0 0 24 24",
+      "label": "Antigravity"
+    },
+    "gemini": {
+      "file": "gemini.svg",
+      "viewBox": "0 0 24 24",
+      "label": "Google Gemini"
+    },
+    "claude": {
+      "file": "claude.svg",
+      "viewBox": "0 0 24 24",
+      "label": "Claude"
+    },
+    "openai": {
+      "file": "openai.svg",
+      "viewBox": "0 0 24 24",
+      "label": "OpenAI"
+    }
+  },
+  "modelFiles": {
+    "gemini-helium": "gemini",
+    "gemini-hydrogen": "gemini",
+    "gemini-neon": "gemini",
+    "gemini-carbon": "gemini",
+    "gemini-argon": "gemini",
+    "gemini-flash": "gemini",
+    "gemini-flash-lite": "gemini",
+    "gemini-pro": "gemini",
+    "gemini-image": "gemini",
+    "orchestrator": "gemini",
+    "claude-opus": "claude",
+    "claude-sonnet": "claude",
+    "gpt": "openai",
+    "gpt-oss": "openai"
+  },
+  "modelMap": {
+    "gemini": "gemini",
+    "gemini-helium": "gemini",
+    "gemini-4-hydrogen": "gemini",
+    "gemini-4-hydrogen-sonar": "gemini",
+    "gemini-4-neon": "gemini",
+    "gemini-4-carbon": "gemini",
+    "gemini-4-argon": "gemini",
+    "gemini-3.8-flash": "gemini",
+    "gemini-3.8-flash-tiered": "gemini",
+    "gemini-3.7-flash": "gemini",
+    "gemini-3.6-flash": "gemini",
+    "gemini-3.5-flash": "gemini",
+    "gemini-3.5-flash-lite": "gemini",
+    "gemini-3.1-flash-lite": "gemini",
+    "gemini-3.1-pro-preview": "gemini",
+    "gemini-3.1-pro": "gemini",
+    "gemini-3-flash": "gemini",
+    "gemini-2.5-flash": "gemini",
+    "gemini-2.5-flash-thinking": "gemini",
+    "gemini-2.5-flash-lite": "gemini",
+    "gemini-3.1-flash-image": "gemini",
+    "gemini-nano-banana-3": "gemini",
+    "gemini-pro-orchestrator-neon": "gemini",
+    "claude": "claude",
+    "claude-opus-5-5": "claude",
+    "claude-opus-4-6": "claude",
+    "claude-opus-4-5": "claude",
+    "claude-sonnet-5-5": "claude",
+    "claude-sonnet-4-6": "claude",
+    "claude-sonnet-4-5": "claude",
+    "gpt": "openai",
+    "gpt-5.5": "openai",
+    "gpt-5.6-sol": "openai",
+    "gpt-5.6-terra": "openai",
+    "gpt-5.6-luna": "openai",
+    "gpt-5.4": "openai",
+    "gpt-5.2": "openai",
+    "gpt-oss-120b": "openai",
+    "gpt-oss-20b": "openai"
+  }
+}

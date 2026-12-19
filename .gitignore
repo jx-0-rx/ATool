@@ -1,0 +1,6 @@
+# Credenciales, sesiones y respaldos locales
+.env
+*.log
+*.bak
+opencode.json
+opencode.jsonc
