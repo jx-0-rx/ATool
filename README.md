@@ -4,9 +4,9 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-22c55e.svg" alt="License: MIT"></a>
-  <img src="https://img.shields.io/badge/OpenCode-V2%202.6.x-111827.svg" alt="OpenCode V2 2.6.x">
-  <img src="https://img.shields.io/badge/platform-Windows%20%7C%20PowerShell-2563eb.svg" alt="Platform: Windows / PowerShell">
-  <img src="https://img.shields.io/badge/agy-%3E%3D1.5-4285F4.svg" alt="Antigravity CLI >= 1.5">
+  <a href="https://opencode.ai/"><img src="https://img.shields.io/badge/OpenCode-V2%202.6.x-111827.svg" alt="OpenCode V2 2.6.x"></a>
+  <a href="https://www.microsoft.com/software-download/windows11"><img src="https://img.shields.io/badge/platform-Windows%20%7C%20PowerShell-2563eb.svg" alt="Platform: Windows / PowerShell"></a>
+  <a href="https://antigravity.google/download/"><img src="https://img.shields.io/badge/agy-%3E%3D1.5-4285F4.svg" alt="Antigravity CLI >= 1.5"></a>
   <img src="https://img.shields.io/badge/status-experimental-f59e0b.svg" alt="Status: experimental">
 </p>
 
