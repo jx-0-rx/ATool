@@ -1,0 +1,38 @@
+# Contributing to ATool
+
+Thanks for considering a contribution. ATool is an unofficial local integration for Google Antigravity in OpenCode V2.
+
+## Reporting issues
+
+- Use the issue templates and include your Windows/PowerShell version, OpenCode version, `agy` version, transport mode (Direct or ACP), model/variant, and redacted diagnostics (`check.ps1`, `/agy-status`).
+- Never paste credentials, OAuth tokens, session keys, or full config files containing secrets.
+- For security-sensitive reports, follow [SECURITY.md](SECURITY.md) instead of opening a public issue.
+
+## Making changes
+
+1. Keep the project in English (code, comments, docs, UI strings and commit messages).
+2. Preserve the existing architecture: `app/provider/` is the OpenCode provider package (source in `provider.ts` / `direct.ts`, bundled to `provider.mjs`); `app/src/` is the companion plugin loaded with `companionOnly: true`.
+3. Keep user-facing behavior honest and document limitations (plan-dependent model access, internal endpoints, equivalent not billed cost).
+4. Do not add dependencies or third-party Antigravity plugins unless discussed in an issue first.
+
+### Rebuilding the provider bundle
+
+If you change `app/provider/provider.ts` or `app/provider/direct.ts`, rebuild the bundle with:
+
+```powershell
+npx --yes esbuild app/provider/provider.ts --bundle --format=esm --platform=node --target=node24 --outfile=app/provider/provider.mjs
+```
+
+### Validation
+
+The `Validate` GitHub Actions workflow checks PowerShell syntax, JSON files, SVGs and required files on every push and pull request. You can run equivalent checks locally with PowerShell:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\check.ps1
+```
+
+## Pull requests
+
+- Keep changes focused and describe what you tested (OpenCode version, `agy` version, transport, model).
+- Update `README.md` / `CHANGELOG.md` when behavior or commands change.
+- By contributing, you agree that your contributions are licensed under the MIT License.

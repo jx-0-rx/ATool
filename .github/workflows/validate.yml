@@ -1,0 +1,83 @@
+name: Validate
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Validate PowerShell scripts
+        shell: pwsh
+        run: |
+          $failed = $false
+          foreach ($file in @('install.ps1', 'uninstall.ps1', 'check.ps1')) {
+            $tokens = $null
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD $file), [ref]$tokens, [ref]$errors) | Out-Null
+            if ($errors.Count -gt 0) {
+              $errors | ForEach-Object { Write-Host "::error file=$file::$($_.Message)" }
+              $failed = $true
+            } else {
+              Write-Host "OK $file"
+            }
+          }
+          if ($failed) { exit 1 }
+
+      - name: Validate JSON, SVG and required files
+        shell: pwsh
+        run: |
+          $required = @(
+            'README.md',
+            'LICENSE',
+            'SECURITY.md',
+            'CHANGELOG.md',
+            'CONTRIBUTING.md',
+            'install.ps1',
+            'uninstall.ps1',
+            'check.ps1',
+            'app/package.json',
+            'app/provider/provider.mjs',
+            'app/provider/provider.ts',
+            'app/provider/direct.ts',
+            'app/src/index.ts',
+            'app/src/tui.ts',
+            'app/assets/icons/sprite.svg',
+            'docs/index.html',
+            'docs/banner.svg',
+            'docs/architecture.svg',
+            'docs/tui.svg',
+            'docs/icons.svg',
+            'docs/social-preview.png'
+          )
+          foreach ($path in $required) {
+            if (-not (Test-Path $path)) {
+              Write-Host "::error::Missing required file: $path"
+              exit 1
+            }
+          }
+
+          Get-ChildItem -Recurse -File -Filter *.json | ForEach-Object {
+            try {
+              Get-Content $_.FullName -Raw | ConvertFrom-Json | Out-Null
+              Write-Host "OK JSON $($_.FullName)"
+            } catch {
+              Write-Host "::error file=$($_.FullName)::Invalid JSON: $($_.Exception.Message)"
+              exit 1
+            }
+          }
+
+          $svgCount = 0
+          Get-ChildItem app/assets/icons -Recurse -Filter *.svg | ForEach-Object {
+            [xml](Get-Content $_.FullName -Raw) | Out-Null
+            $svgCount++
+          }
+          foreach ($svg in @('docs/banner.svg', 'docs/architecture.svg', 'docs/tui.svg', 'docs/icons.svg', 'docs/favicon.svg')) {
+            [xml](Get-Content $svg -Raw) | Out-Null
+          }
+          Write-Host "OK SVG files: $svgCount icon files + docs"

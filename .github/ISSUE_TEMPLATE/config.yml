@@ -1,0 +1,10 @@
+contact_links:
+  - name: Website and visual overview
+    url: https://jx-0-rx.github.io/ATool/
+    about: Features, TUI commands, architecture and icons.
+  - name: Interactive icon preview
+    url: https://jx-0-rx.github.io/ATool/icons-preview.html
+    about: Preview the SVG icon shapes on light and dark backgrounds.
+  - name: Security policy
+    url: https://github.com/jx-0-rx/ATool/security/policy
+    about: Please report vulnerabilities privately instead of opening a public issue.

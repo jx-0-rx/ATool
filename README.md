@@ -8,7 +8,8 @@
   <a href="https://www.microsoft.com/software-download/windows11"><img src="https://img.shields.io/badge/platform-Windows%20%7C%20PowerShell-2563eb.svg" alt="Platform: Windows / PowerShell"></a>
   <a href="https://antigravity.google/download/"><img src="https://img.shields.io/badge/agy-%3E%3D1.5-4285F4.svg" alt="Antigravity CLI >= 1.5"></a>
   <a href="https://jx-0-rx.github.io/ATool/"><img src="https://img.shields.io/badge/docs-website-0ea5e9.svg" alt="Website"></a>
-  <a href="https://github.com/jx-0-rx/ATool/releases/latest"><img src="https://img.shields.io/github/v/release/jx-0-rx/ATool?label=release&color=2563eb" alt="Latest release"></a>
+  <a href="https://github.com/jx-0-rx/ATool/releases/latest"><img src="https://img.shields.io/badge/release-v0.1.0-2563eb.svg" alt="Latest release: v0.1.0"></a>
+  <a href="https://github.com/jx-0-rx/ATool/actions/workflows/validate.yml"><img src="https://github.com/jx-0-rx/ATool/actions/workflows/validate.yml/badge.svg" alt="Validate"></a>
   <img src="https://img.shields.io/badge/status-experimental-f59e0b.svg" alt="Status: experimental">
 </p>
 
@@ -185,6 +186,10 @@ powershell -ExecutionPolicy Bypass -File .\uninstall.ps1
 ```
 
 Removes the provider and plugin from `opencode.json` (with backup), deletes `%USERPROFILE%\.config\opencode\antigravity-local` and the session/bridge files. It does not touch your `agy` session or the Antigravity app.
+
+## Contributing
+
+Issues and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines, [SECURITY.md](SECURITY.md) for private vulnerability reporting, and [CHANGELOG.md](CHANGELOG.md) for release history.
 
 ## License
 
