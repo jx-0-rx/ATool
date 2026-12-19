@@ -7,12 +7,14 @@
   <a href="https://opencode.ai/"><img src="https://img.shields.io/badge/OpenCode-V2%202.6.x-111827.svg" alt="OpenCode V2 2.6.x"></a>
   <a href="https://www.microsoft.com/software-download/windows11"><img src="https://img.shields.io/badge/platform-Windows%20%7C%20PowerShell-2563eb.svg" alt="Platform: Windows / PowerShell"></a>
   <a href="https://antigravity.google/download/"><img src="https://img.shields.io/badge/agy-%3E%3D1.5-4285F4.svg" alt="Antigravity CLI >= 1.5"></a>
+  <a href="https://jx-0-rx.github.io/ATool/"><img src="https://img.shields.io/badge/docs-website-0ea5e9.svg" alt="Website"></a>
+  <a href="https://github.com/jx-0-rx/ATool/releases/latest"><img src="https://img.shields.io/github/v/release/jx-0-rx/ATool?label=release&color=2563eb" alt="Latest release"></a>
   <img src="https://img.shields.io/badge/status-experimental-f59e0b.svg" alt="Status: experimental">
 </p>
 
 ATool is a local **Google Antigravity** integration for **OpenCode V2**. It adds a native `antigravity` provider and a companion plugin that reuse your existing `agy` session, expose discovered models and reasoning variants in OpenCode, and can run each turn in **Direct** mode (OpenCode owns the harness) or **ACP** mode (`agy acp` as fallback).
 
-It is an unofficial community project, not affiliated with Google or OpenCode.
+It is an unofficial community project, not affiliated with Google or OpenCode. Website and visual overview: **[jx-0-rx.github.io/ATool](https://jx-0-rx.github.io/ATool/)**.
 
 ## Highlights
 
@@ -57,7 +59,7 @@ It is an unofficial community project, not affiliated with Google or OpenCode.
 
 ## Installation
 
-Clone or download this repository, then run from the repository root in PowerShell:
+Clone or download this repository, then run from the repository root in PowerShell. Prefer a packaged download? Grab `ATool.zip` from the [latest release](https://github.com/jx-0-rx/ATool/releases/latest) and extract it before running the installer.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\install.ps1
@@ -99,6 +101,10 @@ In the TUI:
 | `/agy-status` | Antigravity: provider status | Active transport, model count, `agy` binary path and last provider error. |
 | `/agy-reload` (alias `/agy-models`) | Antigravity: reload model catalog | Re-discovers models from `agy acp` and refreshes limits, modalities and variant IDs. |
 
+<p align="center">
+  <img src="docs/tui.svg" alt="ATool command palette and slash commands preview" width="100%">
+</p>
+
 Login: if `agy` has no session, use `/connect` → **Antigravity** → **Sign in with Google (Antigravity)**, or run `agy login` directly.
 
 ### Equivalent API cost
@@ -113,7 +119,7 @@ The cost is an **API equivalent** using public list prices (Gemini, Claude, GPT-
   <img src="docs/icons.svg" alt="Monochrome SVG icon shapes for Antigravity, Gemini, Claude and OpenAI" width="100%">
 </p>
 
-The repository includes a `24×24` monochrome `currentColor` SVG sprite and individual files for the Antigravity provider and model families under [`app/assets/icons/`](app/assets/icons/README.md). Open [`app/assets/icons/preview.html`](app/assets/icons/preview.html) in a browser to preview them on light and dark backgrounds.
+The repository includes a `24×24` monochrome `currentColor` SVG sprite and individual files for the Antigravity provider and model families under [`app/assets/icons/`](app/assets/icons/README.md). Open [`app/assets/icons/preview.html`](app/assets/icons/preview.html) in a browser, or use the [hosted interactive preview](https://jx-0-rx.github.io/ATool/icons-preview.html), to preview them on light and dark backgrounds.
 
 The shapes are derived from the original provider logos; brand logos remain trademarks of their respective owners and are not covered by the MIT license.
 
