@@ -11,7 +11,6 @@
   <a href="https://antigravity.google/download/"><img src="https://img.shields.io/badge/agy-%3E%3D1.5-4285F4.svg" alt="Antigravity CLI >= 1.5"></a>
   <a href="https://jx-0-rx.github.io/ATool/"><img src="https://img.shields.io/badge/docs-website-0ea5e9.svg" alt="Website"></a>
   <a href="https://github.com/jx-0-rx/ATool/releases/latest"><img src="https://img.shields.io/badge/release-v0.2.0-2563eb.svg" alt="Latest release: v0.2.0"></a>
-  <a href="https://github.com/jx-0-rx/ATool/actions/workflows/validate.yml"><img src="https://github.com/jx-0-rx/ATool/actions/workflows/validate.yml/badge.svg" alt="Validate"></a>
   <img src="https://img.shields.io/badge/status-experimental-f59e0b.svg" alt="Status: experimental">
 </p>
 
