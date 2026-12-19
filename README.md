@@ -58,7 +58,7 @@ opencode run -m "antigravity/gemini-helium#medium" "your prompt"
 opencode run -m "antigravity/gemini-4-hydrogen#xhigh" "your prompt"
 ```
 
-- In the TUI: `/models` to choose a model/variant, `/agy-mode` to toggle **Direct / ACP**, `/agy-usage` to view quota, usage/cache, and **equivalent API cost** (per-turn breakdown, applied official rate, and running total), and `/agy-stats` to see details of the latest turns (tokens, cache, reasoning, and cost). OpenCode also receives the official `model.cost`, so `step_finish.cost` shows the native cost with long-context tiers. The cost is an equivalent based on official pricing (Gemini, Claude, GPT-OSS/GPT), not what the subscription charges; models without an official rate are shown as `no rate`.
+- In the TUI: `/models` to choose a model/variant, `/agy-mode` to toggle **Direct / ACP** (or `/agy-mode direct` / `/agy-mode acp` directly), `/agy-usage` to view quota, usage/cache, and **equivalent API cost** (per-turn breakdown, applied official rate, and running total), `/agy-stats` to see session-only details of the latest turns (tokens, cache, reasoning, and cost), `/agy-status` to view provider status, and `/agy-reload` to re-discover models and refresh limits/modalities. All commands are also in the `Ctrl+P` palette under the **Antigravity** group. OpenCode also receives the official `model.cost`, so `step_finish.cost` shows the native cost with long-context tiers. The cost is an equivalent based on official pricing (Gemini, Claude, GPT-OSS/GPT), not what the subscription charges; models without an official rate are shown as `no rate`.
 - Login (if `agy` has no session): `/connect` → **Antigravity** → **Sign in with Google (Antigravity)**, or directly `agy login`.
 - Diagnostics:
   ```powershell
@@ -82,3 +82,7 @@ Removes the provider and plugin from `opencode.json` (with backup), deletes `%US
 ## Note
 
 ATool includes no personal data or credentials: the Google session is managed by `agy` in the system keychain.
+
+## License
+
+[MIT](LICENSE)

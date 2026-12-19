@@ -79,9 +79,18 @@ function tariffLine(entry: any): string | undefined {
   return `Rate ${label}: ${formatRate(entry.rateInputPerMillion)}/1M input, ${formatRate(entry.rateCacheReadPerMillion)}/1M cache read, ${formatRate(entry.rateCacheWritePerMillion)}/1M cache write, ${formatRate(entry.rateOutputPerMillion)}/1M output${source}`
 }
 
-export function buildUsageMessage(usage: any): string {
-  const groups: any[] = Array.isArray(usage?.groups) ? usage.groups : []
-  const sessions: any[] = Array.isArray(usage?.sessions) ? usage.sessions : []
+export interface UsageMessageOptions {
+  /** Include weekly quota groups (default true). */
+  readonly includeQuota?: boolean
+  /** Include per-session usage and cost details (default true). */
+  readonly includeSessions?: boolean
+}
+
+export function buildUsageMessage(usage: any, options: UsageMessageOptions = {}): string {
+  const includeQuota = options.includeQuota !== false
+  const includeSessions = options.includeSessions !== false
+  const groups: any[] = includeQuota && Array.isArray(usage?.groups) ? usage.groups : []
+  const sessions: any[] = includeSessions && Array.isArray(usage?.sessions) ? usage.sessions : []
   const lines: string[] = []
 
   if (groups.length > 0) {
