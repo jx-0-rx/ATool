@@ -8,6 +8,7 @@ import {
   resolveCurrentVersion,
   wasUpdateNotified,
 } from "./update.ts"
+import { resolveTuiOptions, TUI_COMMAND_DEFAULTS, type TuiCommandKey } from "./tui-options.ts"
 
 function transportLabel(transport: string): string {
   return transport === "direct" ? "Direct (OpenCode harness)" : "ACP (agy acp, fallback)"
@@ -30,7 +31,9 @@ function currentVersionLabel(): string {
 export default Plugin.define({
   id: "antigravity-local.tui",
   setup(context) {
+    const tuiOptions = resolveTuiOptions((context.options as any)?.tui)
     const notifyAvailableUpdate = async () => {
+      if (!tuiOptions.enabled || !tuiOptions.updateNotifications) return
       if (process.env.ATOOL_DISABLE_UPDATE_CHECK === "1") return
       try {
         const result = await checkForUpdateCached()
@@ -263,81 +266,88 @@ export default Plugin.define({
       }
     }
 
-    context.keymap.layer(() => ({
-      mode: "global",
-      priority: 10,
-      commands: [
-        {
-          id: "antigravity.mode",
-          title: "Antigravity: switch mode (Direct / ACP)",
-          description:
-            "Switch between Direct (OpenCode harness) and ACP (`agy acp`) execution. Accepts `/agy-mode direct` or `/agy-mode acp`.",
-          group: "Antigravity",
-          bind: "<leader>d",
-          palette: true,
-          slash: { name: "agy-mode", aliases: ["antigravity-mode"], arguments: true },
-          run: (input) => switchMode(input),
-        },
-        {
-          id: "antigravity.usage",
-          title: "Antigravity: view quota, context and cache",
-          description:
-            "Show weekly Antigravity quota plus per-session context, cache, tokens and equivalent API cost.",
-          group: "Antigravity",
-          bind: "<leader>v",
-          palette: true,
-          slash: { name: "agy-usage", aliases: ["antigravity-usage"] },
-          run: () => showUsage("Antigravity - quota and usage"),
-        },
-        {
-          id: "antigravity.stats",
-          title: "Antigravity: session usage and cache",
-          description: "Show recent turn usage, cache and equivalent API cost for recorded sessions.",
-          group: "Antigravity",
-          bind: "<leader>shift+v",
-          palette: true,
-          slash: { name: "agy-stats", aliases: ["antigravity-stats"] },
-          run: () =>
-            showUsage(
-              "Antigravity - session usage and cache",
-              { includeQuota: false },
-              "No session usage recorded yet. Run a turn through the Antigravity provider first.",
-            ),
-        },
-        {
-          id: "antigravity.status",
-          title: "Antigravity: provider status",
-          description: "Show the active transport, model count, agy binary and last provider error.",
-          group: "Antigravity",
-          bind: "<leader>shift+s",
-          palette: true,
-          slash: { name: "agy-status", aliases: ["antigravity-status"] },
-          run: () => showStatus(),
-        },
-        {
-          id: "antigravity.reload",
-          title: "Antigravity: reload model catalog",
-          description:
-            "Re-discover models from `agy acp` and refresh limits, modalities and variant IDs from the Antigravity agent.",
-          group: "Antigravity",
-          bind: "<leader>shift+r",
-          palette: true,
-          slash: { name: "agy-reload", aliases: ["antigravity-reload", "agy-models"] },
-          run: () => reloadModels(),
-        },
-        {
-          id: "antigravity.update",
-          title: "Antigravity: check for ATool updates",
-          description:
-            "Check GitHub for a newer ATool release and install it after confirmation. Accepts `check` or `install`.",
-          group: "Antigravity",
-          bind: "<leader>shift+u",
-          palette: true,
-          slash: { name: "agy-update", aliases: ["antigravity-update"], arguments: true },
-          run: (input) => runUpdate(input),
-        },
-      ],
-    }))
+    const tuiCommand = (
+      key: TuiCommandKey,
+      base: {
+        readonly title: string
+        readonly description: string
+        readonly group: string
+        readonly slash?: { readonly name: string; readonly aliases?: string[]; readonly arguments?: true }
+        readonly run: (input?: string) => void | false | Promise<void>
+      },
+    ) => {
+      const settings = tuiOptions.commands[key]
+      if (!settings.enabled) return undefined
+      const { slash, ...rest } = base
+      return {
+        ...rest,
+        id: TUI_COMMAND_DEFAULTS[key].id,
+        bind: settings.bind,
+        ...(settings.palette ? { palette: true as const } : {}),
+        ...(settings.slash && slash ? { slash } : {}),
+      }
+    }
+    const tuiCommands = [
+      tuiCommand("mode", {
+        title: "Antigravity: switch mode (Direct / ACP)",
+        description:
+          "Switch between Direct (OpenCode harness) and ACP (`agy acp`) execution. Accepts `/agy-mode direct` or `/agy-mode acp`.",
+        group: "Antigravity",
+        slash: { name: "agy-mode", aliases: ["antigravity-mode"], arguments: true },
+        run: (input?: string) => switchMode(input),
+      }),
+      tuiCommand("usage", {
+        title: "Antigravity: view quota, context and cache",
+        description:
+          "Show weekly Antigravity quota plus per-session context, cache, tokens and equivalent API cost.",
+        group: "Antigravity",
+        slash: { name: "agy-usage", aliases: ["antigravity-usage"] },
+        run: () => showUsage("Antigravity - quota and usage"),
+      }),
+      tuiCommand("stats", {
+        title: "Antigravity: session usage and cache",
+        description: "Show recent turn usage, cache and equivalent API cost for recorded sessions.",
+        group: "Antigravity",
+        slash: { name: "agy-stats", aliases: ["antigravity-stats"] },
+        run: () =>
+          showUsage(
+            "Antigravity - session usage and cache",
+            { includeQuota: false },
+            "No session usage recorded yet. Run a turn through the Antigravity provider first.",
+          ),
+      }),
+      tuiCommand("status", {
+        title: "Antigravity: provider status",
+        description: "Show the active transport, model count, agy binary and last provider error.",
+        group: "Antigravity",
+        slash: { name: "agy-status", aliases: ["antigravity-status"] },
+        run: () => showStatus(),
+      }),
+      tuiCommand("reload", {
+        title: "Antigravity: reload model catalog",
+        description:
+          "Re-discover models from `agy acp` and refresh limits, modalities and variant IDs from the Antigravity agent.",
+        group: "Antigravity",
+        slash: { name: "agy-reload", aliases: ["antigravity-reload", "agy-models"] },
+        run: () => reloadModels(),
+      }),
+      tuiCommand("update", {
+        title: "Antigravity: check for ATool updates",
+        description:
+          "Check GitHub for a newer ATool release and install it after confirmation. Accepts `check` or `install`.",
+        group: "Antigravity",
+        slash: { name: "agy-update", aliases: ["antigravity-update"], arguments: true },
+        run: (input?: string) => runUpdate(input),
+      }),
+    ].filter((command): command is NonNullable<typeof command> => Boolean(command))
+
+    if (tuiOptions.enabled && tuiCommands.length > 0) {
+      context.keymap.layer(() => ({
+        mode: "global",
+        priority: 10,
+        commands: tuiCommands,
+      }))
+    }
 
     void notifyAvailableUpdate()
   },

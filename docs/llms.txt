@@ -87,6 +87,7 @@ Default leader shortcuts use the TUI leader key (`ctrl+x` by default).
 - `/agy-status` (`<leader>shift+s`) - provider status, transport, model count, `agy` path and last error
 - `/agy-reload` (`<leader>shift+r`) - re-discover models and refresh limits/modalities/variants (runs `agy acp`, takes a few seconds)
 - `/agy-update [check|install]` (`<leader>shift+u`) - check GitHub for an ATool update and install it after confirmation; verifies the release SHA-256 checksum, runs the bundled installer and needs a reload/restart afterwards
+- TUI entries are optional via the companion plugin `tui` option: `false` hides all ATool commands, shortcuts, slash commands and update toast; an object supports `enabled`, `palette`, `slash`, `shortcuts` (`true`/`false`/per-command map with optional `"*"`), `updateNotifications` and `commands` overrides. RPC methods still work when TUI entries are hidden.
 
 Model entries expose OpenCode's `canonical` provider ID (`google`, `anthropic`, `openai`) so Remote/mobile clients draw the maker SVG logo for the custom `antigravity` provider.
 
@@ -99,6 +100,7 @@ Model entries expose OpenCode's `canonical` provider ID (`google`, `anthropic`, 
 - Images and PDFs are sent inline in Direct mode. Remote media URLs in prompt media or tool-result files are downloaded and inlined with a 15 MiB limit, 15-second timeout, redirect re-validation and private/loopback address blocking.
 - ATool is a runtime plugin: normal OpenCode updates do not need a new ATool build unless OpenCode's plugin or AI SDK hook contracts change.
 - ATool updates itself through `/agy-update` or the `antigravity-local/checkUpdate` and `installUpdate` RPCs: it checks the GitHub latest release, verifies the `ATool-<tag>.sha256` checksum, downloads the platform archive, validates its version and runs the bundled installer with config backups (restoring on failure). Restart OpenCode or reload afterwards. Updates are never installed silently; the TUI only shows a cached daily toast when a newer release exists (opt out with `ATOOL_DISABLE_UPDATE_CHECK=1`). `ATOOL_RELEASE_API_URL` overrides the HTTPS feed (loopback HTTP allowed for local tests); `GITHUB_TOKEN`/`GH_TOKEN` raise GitHub API limits.
+- The companion plugin `tui` option hides ATool TUI entries (`"tui": false`), removes them from the palette/slash menus (`palette`/`slash`), or sets per-command direct shortcuts (`shortcuts`, `commands`) and startup toast visibility (`updateNotifications`). Hidden TUI entries do not disable RPC or the provider.
 
 ## Limitations and safety
 

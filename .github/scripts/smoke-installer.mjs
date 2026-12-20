@@ -43,7 +43,15 @@ try {
   },
   "plugins": [
     "opencode-antigravity-auth@1.0.0",
-    { "package": "opencode-antigravity-local" },
+    {
+      "package": "opencode-antigravity-local",
+      "options": {
+        "tui": {
+          "palette": false,
+          "shortcuts": { "*": false, "mode": "<leader>m" }
+        }
+      }
+    },
     { "package": "some-other-plugin" },
   ],
 }
@@ -67,15 +75,25 @@ try {
   assert.deepEqual(config.plugins[0], { package: "some-other-plugin" })
   assert.equal(config.plugins[1].options.transport, "acp")
   assert.equal(config.plugins[1].options.companionOnly, true)
+  assert.deepEqual(
+    config.plugins[1].options.tui,
+    { palette: false, shortcuts: { "*": false, mode: "<leader>m" } },
+    "custom tui options preserved across install",
+  )
   assert.ok(
     fs.readdirSync(configDir).some((name) => name.startsWith("opencode.jsonc.atool-") && name.endsWith(".bak")),
     "timestamped backup created",
   )
 
-  // Update preserves the existing transport.
+  // Update preserves the existing transport and custom plugin options.
   run(["install", "--config-dir", configDir, "--no-reload"])
   const updated = JSON.parse(fs.readFileSync(configPath, "utf8"))
   assert.equal(updated.plugins[1].options.transport, "acp", "existing transport preserved")
+  assert.deepEqual(
+    updated.plugins[1].options.tui,
+    { palette: false, shortcuts: { "*": false, mode: "<leader>m" } },
+    "custom tui options preserved across update",
+  )
 
   // Check exits successfully even without opencode/agy installed.
   const check = run(["check", "--config-dir", configDir])
