@@ -89,6 +89,13 @@ Default leader shortcuts use the TUI leader key (`ctrl+x` by default).
 
 Model entries expose OpenCode's `canonical` provider ID (`google`, `anthropic`, `openai`) so Remote/mobile clients draw the maker SVG logo for the custom `antigravity` provider.
 
+## Reasoning visibility and updates
+
+- In Direct mode, Antigravity supplies the model (including its thinking tokens) while OpenCode owns the agent loop, system prompt, tools, compaction and context. `agy acp` only runs the agent loop in ACP mode; `agy` CLI is still used for catalog discovery, login and quota checks.
+- OpenCode 2.6.5 hides reasoning blocks by default in the TUI. Set `"session": { "thinking": "show" }` in `~/.config/opencode/cli.json` to show them by default, bind the `session.toggle.thinking` action under `keybinds` in `cli.json`, or run `opencode run --thinking` (add `--format json` to emit `reasoning` part events).
+- Session titles for `antigravity` are derived locally from the user's first request without spending a model turn.
+- ATool is a runtime plugin: normal OpenCode updates do not need a new ATool build unless OpenCode's plugin or AI SDK hook contracts change. ATool does not auto-update; re-run the installer from a newer release to update.
+
 ## Limitations and safety
 
 - Linux credential access depends on `secret-tool`/`libsecret-tools` and `agy`'s Linux keyring format; `ANTIGRAVITY_CREDENTIAL_JSON` is available as a fallback.
