@@ -8,14 +8,14 @@ ATool is a local Google Antigravity integration for OpenCode V2 (provider + comp
 
 - `install.mjs` — cross-platform Node.js 18+ installer CLI (`install`, `uninstall`, `check`).
 - `install.ps1` / `uninstall.ps1` / `check.ps1` and `install.sh` / `uninstall.sh` / `check.sh` — thin OS wrappers around `install.mjs`.
-- `app/provider/` — OpenCode provider package (`provider.ts` / `direct.ts` source, bundled to `provider.mjs`).
-- `app/src/` — companion plugin (`companionOnly: true`) plus TUI keymap layer.
+- `app/provider/` - Direct/ACP runtime bundle (`provider.ts` / `direct.ts` source, bundled to `provider.mjs`; exports `model()` for legacy configs and `getDirectManager()` for the plugin).
+- `app/src/` - companion plugin plus TUI keymap layer. Registers `aisdk:antigravity-local` SDK/language hooks, dynamic catalog, permissions, title hook, login and RPC/TUI.
 - `app/assets/icons/` — monochrome SVG icon shapes derived from original provider logos.
 - `docs/` — GitHub Pages site, SVG diagrams, online installers and machine-readable agent docs.
 
 ## Installing ATool (for end users)
 
-Requirements: Node.js 18+, OpenCode V2 (tested 2.6.4), and `agy` CLI >= 1.5 on `PATH` signed in (`agy login`).
+Requirements: Node.js 18+, OpenCode V2 (tested 2.6.5), and `agy` CLI >= 1.5 on `PATH` signed in (`agy login`).
 
 Windows PowerShell:
 
@@ -48,5 +48,6 @@ npx --yes esbuild app/provider/provider.ts --bundle --format=esm --platform=node
 
 - Validate with the checks in `.github/workflows/validate.yml` (PowerShell parser, Node syntax, Bash syntax, JSON/XML/SVG validation, installer smoke tests on Ubuntu/Windows/macOS).
 - Keep the model catalog dynamic: do not hardcode model lists or limits in the provider.
+- Direct errors must stay typed through the AI SDK route so OpenCode can retry, compact and trim media; keep quota/auth failures as friendly clean-finish text with no auto-retry.
 - Never commit credentials, tokens, `opencode.json` files or backup files (`*.bak`).
 - Update `README.md` / `CHANGELOG.md` when behavior, commands or assets change.

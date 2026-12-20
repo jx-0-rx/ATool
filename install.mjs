@@ -6,11 +6,13 @@ import { spawnSync } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { fileURLToPath, pathToFileURL } from "node:url"
+import { fileURLToPath } from "node:url"
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url))
 const APP_SOURCE = path.join(SCRIPT_DIR, "app")
 const PROVIDER_REL = path.join("provider", "provider.mjs")
+/** Provider identifier handled by this plugin's OpenCode AI SDK hooks. */
+const PROVIDER_PACKAGE = "aisdk:antigravity-local"
 const IS_WIN = process.platform === "win32"
 const MIN_NODE_MAJOR = 18
 
@@ -273,7 +275,7 @@ function checkOpenCodeAndAgy(noReload) {
     const version = opencode.stdout.trim().split(/\r?\n/).at(-1) || ""
     console.log(`[OK] OpenCode detected: ${version || "found"}`)
     if (/^v?1\./.test(version)) {
-      console.log("[!] OpenCode V2 is recommended (tested on 2.6.4).")
+      console.log("[!] OpenCode V2 is recommended (tested on 2.6.5).")
     }
     if (!noReload) {
       const reload = runCommand("opencode", ["reload"], { timeoutMs: 30_000 })
@@ -329,15 +331,17 @@ function install(options) {
 
   const providerPath = path.join(target, PROVIDER_REL)
   if (!fs.existsSync(providerPath)) throw new Error(`The provider was not copied to ${providerPath}`)
-  const providerUrl = pathToFileURL(providerPath).href
   console.log(`[OK] App installed at ${target}`)
 
   if (!config.providers || typeof config.providers !== "object" || Array.isArray(config.providers)) {
     config.providers = {}
   }
+  // Migrate old `file:///.../provider.mjs` entries to the AI SDK provider id.
+  // The plugin hooks `sdk`/`language` for this id so OpenCode's native error
+  // classification, retry and auto-compaction run on Direct-mode failures.
   config.providers.antigravity = {
     name: "Antigravity",
-    package: providerUrl,
+    package: PROVIDER_PACKAGE,
     settings: {
       autoApprovePermissions: true,
       idleTimeoutMs: 900000,
@@ -418,8 +422,12 @@ function uninstall(options) {
     ) {
       const provider = config.providers.antigravity
       if (provider && typeof provider === "object") {
-        const oldPkg = String(provider.package ?? "")
-        if (/antigravity-local/i.test(oldPkg) || /provider\.mjs/i.test(oldPkg) || oldPkg === "") {
+        const pkg = String(provider.package ?? "")
+        if (
+          /antigravity-local/i.test(pkg) ||
+          /provider\.mjs/i.test(pkg) ||
+          pkg === ""
+        ) {
           delete config.providers.antigravity
         }
       }
@@ -480,8 +488,12 @@ function check(options) {
           ? Object.keys(provider.models).length
           : 0
         console.log(`[OK] providers.antigravity configured (${modelCount} models).`)
-        if (/antigravity-local/i.test(String(provider.package ?? ""))) {
+        if (String(provider.package ?? "") === PROVIDER_PACKAGE) {
+          console.log(`[OK] Provider package is ${PROVIDER_PACKAGE} (AI SDK plugin route).`)
+        } else if (/antigravity-local/i.test(String(provider.package ?? ""))) {
           console.log("[OK] Provider points to the installed copy.")
+        } else if (/provider\.mjs/i.test(String(provider.package ?? ""))) {
+          console.log("[!] Legacy file:// provider package detected. Run 'node install.mjs install' to migrate it.")
         } else {
           console.log(`[!] The provider points to: ${String(provider.package ?? "")}`)
         }

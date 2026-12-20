@@ -11,7 +11,7 @@ Thanks for considering a contribution. ATool is an unofficial local integration 
 ## Making changes
 
 1. Keep the project in English (code, comments, docs, UI strings and commit messages).
-2. Preserve the existing architecture: `app/provider/` is the OpenCode provider package (source in `provider.ts` / `direct.ts`, bundled to `provider.mjs`); `app/src/` is the companion plugin loaded with `companionOnly: true`.
+2. Preserve the existing architecture: `app/provider/` holds the Direct/ACP runtime bundle (source in `provider.ts` / `direct.ts`, bundled to `provider.mjs`); `app/src/` is the companion plugin. The provider package id is `aisdk:antigravity-local`, resolved by the plugin's AI SDK hooks (`src/direct-language-model.ts` adapts Direct to LanguageModelV3 and dispatches ACP per request).
 3. Keep user-facing behavior honest and document limitations (plan-dependent model access, internal endpoints, equivalent not billed cost).
 4. Do not add dependencies or third-party Antigravity plugins unless discussed in an issue first.
 

@@ -16,13 +16,96 @@ export function normalizeTransport(value: unknown): AntigravityTransport | undef
 }
 
 export function defaultConfigPath(): string {
-  return path.join(os.homedir(), ".config", "opencode", "opencode.json")
+  const configuredDir = process.env.OPENCODE_CONFIG_DIR?.trim() || process.env.ATOOL_CONFIG_DIR?.trim()
+  const dir = configuredDir ? path.resolve(configuredDir) : path.join(os.homedir(), ".config", "opencode")
+  const json = path.join(dir, "opencode.json")
+  if (!fs.existsSync(json)) {
+    const jsonc = path.join(dir, "opencode.jsonc")
+    if (fs.existsSync(jsonc)) return jsonc
+  }
+  return json
+}
+
+/** Strip // and /* comments plus trailing commas so OpenCode JSONC configs can be read. */
+function stripJsonc(text: string): string {
+  let withoutComments = ""
+  let inString = false
+  let escape = false
+  let lineComment = false
+  let blockComment = false
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]!
+    const next = i + 1 < text.length ? text[i + 1]! : ""
+    if (lineComment) {
+      if (ch === "\n" || ch === "\r") {
+        lineComment = false
+        withoutComments += ch
+      }
+      continue
+    }
+    if (blockComment) {
+      if (ch === "*" && next === "/") {
+        blockComment = false
+        i++
+      }
+      continue
+    }
+    if (inString) {
+      withoutComments += ch
+      if (escape) escape = false
+      else if (ch === "\\") escape = true
+      else if (ch === '"') inString = false
+      continue
+    }
+    if (ch === '"') {
+      inString = true
+      withoutComments += ch
+      continue
+    }
+    if (ch === "/" && next === "/") {
+      lineComment = true
+      i++
+      continue
+    }
+    if (ch === "/" && next === "*") {
+      blockComment = true
+      i++
+      continue
+    }
+    withoutComments += ch
+  }
+
+  let out = ""
+  inString = false
+  escape = false
+  for (let i = 0; i < withoutComments.length; i++) {
+    const ch = withoutComments[i]!
+    if (inString) {
+      out += ch
+      if (escape) escape = false
+      else if (ch === "\\") escape = true
+      else if (ch === '"') inString = false
+      continue
+    }
+    if (ch === '"') {
+      inString = true
+      out += ch
+      continue
+    }
+    if (ch === ",") {
+      let j = i + 1
+      while (j < withoutComments.length && /\s/.test(withoutComments[j]!)) j++
+      if (withoutComments[j] === "}" || withoutComments[j] === "]") continue
+    }
+    out += ch
+  }
+  return out
 }
 
 function parseConfigText(raw: string): any {
   const text = raw.replace(/^\uFEFF/, "")
   if (!text.trim()) return {}
-  return JSON.parse(text)
+  return JSON.parse(stripJsonc(text))
 }
 
 export function readConfigFile(configPath: string = defaultConfigPath()): any {

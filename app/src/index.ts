@@ -6,10 +6,12 @@ import { buildAgyEnv, resolveAgyBinary, type AntigravityModel } from "./acp.ts"
 import { AntigravityBridge, MODEL_PACKAGE, PROVIDER_ID, type BridgeOptions } from "./bridge.ts"
 import { startPermissionBridge, type PermissionBridgeHandle } from "./permission-bridge.ts"
 import { AntigravityRpc } from "./rpc.ts"
-import { normalizeTransport, readTransport, writeTransport } from "./mode.ts"
+import { normalizeTransport, readTransport, resolveTransport, writeTransport } from "./mode.ts"
 import { canonicalProviderForFamily, resolveModelMeta } from "./model-meta.ts"
 import { toOpenCodeCost } from "./pricing.ts"
 import { readProviderStats, runAgyUsage } from "./usage.ts"
+import { createAntigravityLanguageModel } from "./direct-language-model.ts"
+import { getDirectManager } from "../provider/provider.mjs"
 
 function findInPath(names: readonly string[]): string | undefined {
   const pathValue = process.env.PATH ?? process.env.Path ?? ""
@@ -73,11 +75,14 @@ function buildLoginCommand(baseDir: string, agyBinary: string): string[] {
 
 interface ExtendedBridgeOptions extends BridgeOptions {
   /**
-   * When true, the plugin does NOT register the provider or the model runtime:
-   * it acts only as a companion to the native provider declared in `providers`
-   * (permissions, title hook, quota RPC, and TUI).
+   * When true, the provider entry is declared in `opencode.json` and the
+   * plugin acts as its companion: it syncs the dynamic catalog and registers
+   * the shared AI SDK runtime, permissions, title hook, login and RPC/TUI.
+   * When false, the plugin also registers the provider entry itself.
    */
   readonly companionOnly?: boolean
+  /** Transport fallback when the config file cannot be read (tests and ad-hoc configs). */
+  readonly transport?: string
 }
 
 function buildModelEntries(models: readonly AntigravityModel[], generation: string): any[] {
@@ -99,7 +104,10 @@ function buildModelEntries(models: readonly AntigravityModel[], generation: stri
         input: [...meta.inputModalities],
         output: [...meta.outputModalities],
       },
-      variants: model.variants.map((variant) => ({ id: variant })),
+      variants: model.variants.map((variant) => ({
+        id: variant,
+        settings: { reasoningEffort: variant },
+      })),
       time: { released: 0 },
       cost: toOpenCodeCost(model.id) ?? [],
       status: "active",
@@ -138,6 +146,27 @@ export default Plugin.define({
 
     let permissionBridge: PermissionBridgeHandle | undefined
 
+    const createLanguageModel = (model: any) => {
+      const modelID = String(model?.modelID ?? model?.id)
+      // Must match OpenCode's AISDK optionKey/metadataKey (canonical ?? providerID).
+      const canonical =
+        typeof model?.canonical === "string" && model.canonical ? model.canonical : PROVIDER_ID
+      const settings = model?.settings && typeof model.settings === "object" ? model.settings : {}
+      const variant =
+        typeof settings.reasoningEffort === "string" && settings.reasoningEffort
+          ? settings.reasoningEffort
+          : undefined
+      const fallbackTransport = typeof settings.transport === "string" ? settings.transport : options.transport
+      return createAntigravityLanguageModel({
+        modelID,
+        manager: getDirectManager(),
+        canonical,
+        ...(variant ? { variant } : {}),
+        createAcpModel: () => bridge.createLanguageModel(modelID),
+        transport: () => resolveTransport(fallbackTransport),
+      })
+    }
+
     if (companionOnly) {
       permissionBridge = await startPermissionBridge(ctx)
     } else {
@@ -153,45 +182,34 @@ export default Plugin.define({
           models: buildModelEntries(bridge.getModels(), bridge.modelGeneration) as any,
         })
       })
-
-      // Model runtime: `aisdk:antigravity-local` identifier hooked to our LanguageModelV3
-      await ctx.aisdk.hook(
-        "sdk",
-        (input) => {
-          input.sdk = {
-            languageModel: (id: string) => bridge.createLanguageModel(id),
-          }
-        },
-        { providerID: PROVIDER_ID as any },
-      )
-
-      await ctx.aisdk.hook(
-        "language",
-        (input) => {
-          const id = String((input.model as any).modelID ?? input.model.id)
-          input.language = bridge.createLanguageModel(id)
-        },
-        { providerID: PROVIDER_ID as any },
-      )
-
-      // Pure ACP: we do not send the system prompt or OpenCode tools to Antigravity.
-      // Antigravity keeps its own agent loop, tools, and session.
-      await ctx.session.hook(
-        "context",
-        (input) => {
-          if ((input.model as any).providerID !== PROVIDER_ID) return
-          input.system = []
-          input.tools = {}
-        },
-        { providerID: PROVIDER_ID as any } as any,
-      )
-
     }
 
+    // Model runtime: `aisdk:antigravity-local` is resolved by these hooks.
+    // They must also be registered in companion mode, where the provider itself
+    // is declared in opencode.json. Direct and ACP are selected per request.
+    await ctx.aisdk.hook(
+      "sdk",
+      (input) => {
+        input.sdk = {
+          languageModel: (id: string) =>
+            createLanguageModel({ ...(input.model as any), id, modelID: id }),
+        }
+      },
+      { providerID: PROVIDER_ID as any },
+    )
+
+    await ctx.aisdk.hook(
+      "language",
+      (input) => {
+        input.language = createLanguageModel(input.model)
+      },
+      { providerID: PROVIDER_ID as any },
+    )
+
     if (companionOnly) {
-      // Dynamic catalog for the native provider: the models announced by `agy acp`
-      // take precedence over any static list in opencode.json. When the catalog
-      // is refreshed, this transform runs again and adds/updates/removes
+      // Dynamic catalog for the provider declared in opencode.json: the models
+      // announced by `agy acp` take precedence over any static list. When the
+      // catalog is refreshed, this transform runs again and adds/updates/removes
       // models and reasoning variants.
       await ctx.model.transform((models: any) => {
         const catalog = bridge.getModels()

@@ -163,7 +163,7 @@
     <div class="hero-copy">
       <div>
         <h1>Use your Antigravity models inside OpenCode V2.</h1>
-        <p class="lead">ATool is a local native provider and companion plugin: Direct mode keeps OpenCode’s harness, ACP mode falls back to <code>agy acp</code>, and the model catalog, quota and equivalent API cost stay visible in the TUI.</p>
+        <p class="lead">ATool is a local AI SDK provider runtime and companion plugin: Direct mode keeps OpenCode's harness with typed retries, compaction and media recovery, ACP mode falls back to <code>agy acp</code>, and the model catalog, quota and equivalent API cost stay visible in the TUI.</p>
         <div class="actions">
           <a class="btn primary" href="#install">Install</a>
           <a class="btn" href="https://github.com/jx-0-rx/ATool/releases/latest" target="_blank" rel="noreferrer">Download latest release</a>
@@ -186,7 +186,7 @@
       <article class="card feature">
         <div class="ico">↔</div>
         <h3>Direct + ACP modes</h3>
-        <p>Direct keeps system prompt, tools/MCP, plans, compaction and usage in OpenCode. ACP is available as a fallback through <code>agy acp</code>.</p>
+        <p>Direct keeps system prompt, tools/MCP, plans, compaction, retries and usage in OpenCode, with cache affinity shared across child/forked sessions. ACP is available as a fallback through <code>agy acp</code>.</p>
       </article>
       <article class="card feature">
         <div class="ico">◎</div>
@@ -230,14 +230,14 @@
     <div class="two-col">
       <div class="card">
         <h3 style="margin:0 0 4px">Quick start</h3>
-        <p style="margin:0;color:var(--muted-2);font-size:14px">Prerequisites: Node.js 18+, OpenCode V2 (tested 2.6.4), Antigravity CLI <code>agy &gt;= 1.5</code> on PATH, signed in with <code>agy login</code>. On Linux, install <code>secret-tool</code> (<code>libsecret-tools</code>) or set <code>ANTIGRAVITY_CREDENTIAL_JSON</code>.</p>
+        <p style="margin:0;color:var(--muted-2);font-size:14px">Prerequisites: Node.js 18+, OpenCode V2 (tested 2.6.5), Antigravity CLI <code>agy &gt;= 1.5</code> on PATH, signed in with <code>agy login</code>. On Linux, install <code>secret-tool</code> (<code>libsecret-tools</code>) or set <code>ANTIGRAVITY_CREDENTIAL_JSON</code>.</p>
         <div class="code-wrap">
           <button class="copy-btn" type="button" data-copy="install-code">Copy</button>
           <pre id="install-code">git clone https://github.com/jx-0-rx/ATool.git
 cd ATool
 node install.mjs install</pre>
         </div>
-        <p style="margin:12px 0 0;color:var(--muted);font-size:13px">The cross-platform installer backs up <code>opencode.json</code>/<code>opencode.jsonc</code>, copies the app to <code>~/.config/opencode/antigravity-local</code>, configures the provider/plugin and reloads OpenCode. Wrappers: <code>install.ps1</code> (Windows), <code>install.sh</code> (Linux/macOS).</p>
+        <p style="margin:12px 0 0;color:var(--muted);font-size:13px">The cross-platform installer backs up <code>opencode.json</code>/<code>opencode.jsonc</code>, copies the app to <code>~/.config/opencode/antigravity-local</code>, configures the <code>aisdk:antigravity-local</code> provider/plugin (migrating older <code>file://</code> provider entries) and reloads OpenCode. Wrappers: <code>install.ps1</code> (Windows), <code>install.sh</code> (Linux/macOS).</p>
       </div>
       <div class="card">
         <h3 style="margin:0 0 4px">Verify</h3>
