@@ -2,6 +2,21 @@
 
 All notable changes to ATool are documented in this file.
 
+## [0.3.1] - 2026-12-19
+
+### Fixed
+
+- Session titles for the `antigravity` provider now derive from the user's actual topic instead of OpenCode's title meta-prompt text (`Here is the first message of the conversation...`). The local title hook unwraps initial `<message>` prompts and regeneration `<conversation>` prompts, skips injected `Used tool:` and subagent preamble lines, and still avoids spending a model turn.
+
+### Added
+
+- Integration coverage against real OpenCode 2.6.5 confirming Direct-mode reasoning parts are published and stored (`--thinking`), and that the local title hook produces the user topic with a single model request and no extra title turn.
+- README and machine-readable docs on reasoning visibility (`session.thinking`, `session.toggle.thinking`, `--thinking`), local titles, and update compatibility for runtime plugins.
+
+### Changed
+
+- Documented that OpenCode 2.6.5 hides reasoning blocks by default in the TUI and how to show them.
+
 ## [0.3.0] - 2026-12-19
 
 ### Added

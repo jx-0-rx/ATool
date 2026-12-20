@@ -10,7 +10,7 @@
   <a href="https://www.apple.com/macos/"><img src="https://img.shields.io/badge/platform-macOS-111827.svg" alt="Platform: macOS"></a>
   <a href="https://antigravity.google/download/"><img src="https://img.shields.io/badge/agy-%3E%3D1.5-4285F4.svg" alt="Antigravity CLI >= 1.5"></a>
   <a href="https://jx-0-rx.github.io/ATool/"><img src="https://img.shields.io/badge/docs-website-0ea5e9.svg" alt="Website"></a>
-  <a href="https://github.com/jx-0-rx/ATool/releases/latest"><img src="https://img.shields.io/badge/release-v0.3.0-2563eb.svg" alt="Latest release: v0.3.0"></a>
+  <a href="https://github.com/jx-0-rx/ATool/releases/latest"><img src="https://img.shields.io/badge/release-v0.3.1-2563eb.svg" alt="Latest release: v0.3.1"></a>
   <img src="https://img.shields.io/badge/status-experimental-f59e0b.svg" alt="Status: experimental">
 </p>
 
@@ -28,6 +28,7 @@ It is an unofficial community project, not affiliated with Google or OpenCode. W
   - **Direct** (default): OpenCode keeps its system prompt, tools/MCP, plan mode, compaction, context and usage accounting. Antigravity only supplies the model through Cloud Code.
   - **ACP** (fallback): `agy acp` runs its own agent loop, tools and session; ATool bridges permissions and streams updates.
 - **Quota and cost visibility**: `/agy-usage` and `/agy-stats` show weekly quota, context/cache usage, tokens, reasoning, per-turn breakdown and cumulative **equivalent API cost** based on official list prices.
+- **Local titles and reasoning passthrough**: session titles are derived locally from the user's request without spending a model turn, and Direct-mode thought summaries are forwarded as OpenCode reasoning parts with signatures preserved.
 - **TUI integration**: five commands in the `Ctrl+P` palette under **Antigravity**, with default leader shortcuts and matching slash commands.
 - **Local-first credentials**: reuses the existing `agy` credential from the OS keychain; ATool does not write tokens to project files.
 
@@ -62,6 +63,10 @@ It is an unofficial community project, not affiliated with Google or OpenCode. W
 - **Antigravity CLI** `agy` **>= 1.5.x** on `PATH`, signed in (`agy login --status`).
   - On Linux, `agy` credential access uses `secret-tool` from `libsecret-tools` (for example `sudo apt install libsecret-tools` on Debian/Ubuntu). Alternatively set `ANTIGRAVITY_CREDENTIAL_JSON`.
 - No administrator rights required.
+
+### Updates and compatibility
+
+ATool is loaded by OpenCode as a runtime plugin and AI SDK provider, so a normal OpenCode update does not require a new ATool build as long as OpenCode's plugin and AI SDK hook contracts remain compatible (validated with OpenCode `2.6.5`). OpenCode V2 plugin APIs are still evolving; a future breaking hook change may require an updated ATool release. ATool is installed locally and does not auto-update: re-run the installer from a newer release (or update a clone and run `node install.mjs install`), then reload OpenCode.
 
 ## Installation
 
@@ -146,6 +151,22 @@ In the CLI model picker, models used recently appear under **Recent** and are in
 
 Login: if `agy` has no session, use `/connect` → **Antigravity** → **Sign in with Google (Antigravity)**, or run `agy login` directly.
 
+### Reasoning, thoughts and titles
+
+In Direct mode the Antigravity model still produces its own thinking tokens; ATool forwards the thought summaries returned by Cloud Code (`thought: true` parts) as OpenCode reasoning parts with their signatures preserved, so OpenCode can display them and replay them across tool steps. OpenCode owns the agent loop, system prompt, tools and context; `agy acp` only runs Antigravity's agent loop when ACP mode is selected, while the `agy` CLI is still used for catalog discovery, login and quota checks.
+
+OpenCode `2.6.5` hides reasoning blocks by default in the TUI. To show them by default, add this to `~/.config/opencode/cli.json`:
+
+```json
+{
+  "session": { "thinking": "show" }
+}
+```
+
+You can also toggle thinking blocks at runtime with the `session.toggle.thinking` TUI action (no default binding; assign a key under `keybinds` in `~/.config/opencode/cli.json`, for example `"session.toggle.thinking": "<leader>t"`). In the CLI, pass `--thinking` to `opencode run`; with `--format json` it then emits `reasoning` part events.
+
+Session titles for `antigravity` models are derived locally by the companion plugin from the user's first request (unwrapping OpenCode's title meta-prompt, including regeneration prompts), without spending a model turn.
+
 ### Equivalent API cost
 
 OpenCode receives the official `model.cost`, so `step_finish.cost` shows the native cost with long-context tiers. `/agy-usage` and `/agy-stats` add a per-turn breakdown (uncached input, cache read/write, output including reasoning), the applied rate and the cumulative total.
@@ -223,6 +244,8 @@ opencode api post "/api/rpc/antigravity-local/usage?location[directory]=." --dat
 | No models listed | Run `agy login --status`, then `opencode reload`, then `/agy-reload`. |
 | Model disabled or missing | Model availability depends on your Antigravity plan and appears in `fetchAvailableModels`. |
 | TUI commands missing | Ensure the companion plugin is enabled (`companionOnly: true`) and run `opencode reload`. |
+| Reasoning/thinking blocks not visible | OpenCode 2.6.5 hides them by default in the TUI; set `"session": { "thinking": "show" }` in `~/.config/opencode/cli.json`, bind the `session.toggle.thinking` action in `cli.json`, or run the CLI with `--thinking`. |
+| Session title shows `Here is the first message...` | Fixed in `0.3.1` for newly generated titles; existing stored titles can be renamed in the TUI. |
 | Provider errors | Run `node install.mjs check` (or `check.ps1`/`check.sh`) and `/agy-status`; switch to ACP with `/agy-mode acp` to compare. |
 
 ## Uninstall

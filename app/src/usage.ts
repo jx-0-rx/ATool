@@ -652,11 +652,81 @@ export function buildNativeUsage(raw?: AcpPromptUsage, contextUsed?: number): Na
   return usage
 }
 
-function cleanTitleText(value: string): string {
+const TITLE_MAX_LENGTH = 60
+
+function collapseTitleText(value: string): string {
+  return value.replace(/\s+/g, " ").trim()
+}
+
+function unwrapTitleTag(value: string, tag: "message" | "conversation"): string | undefined {
+  const open = new RegExp(`<${tag}(?:\\s[^>]*)?>`, "i").exec(value)
+  if (!open) return undefined
+  const start = open.index + open[0].length
+  const close = value.toLowerCase().lastIndexOf(`</${tag}>`)
+  if (close < start) return undefined
+  return value.slice(start, close)
+}
+
+function stripTitlePromptSuffix(value: string): string {
   return value
-    .replace(/<\/?message[^>]*>/gi, " ")
-    .replace(/\s+/g, " ")
+    .replace(/\n\s*Current title:[\s\S]*$/i, "")
+    .replace(/\n\s*Reply with only (?:a different title|the title)\.?\s*$/i, "")
     .trim()
+}
+
+function originalRequestFromConversation(inner: string): string {
+  let text = inner.replace(/\r\n?/g, "\n").trim()
+  const originalHeader = /^Original request:[ \t]*\n?/i
+  if (originalHeader.test(text)) {
+    text = text.replace(originalHeader, "")
+    const recent = /\n\s*Recent conversation:[ \t]*\n/i.exec(text)
+    if (recent) text = text.slice(0, recent.index)
+    return text.trim()
+  }
+  const recent = /\n\s*Recent conversation:[ \t]*\n/i.exec(text)
+  if (recent) text = text.slice(0, recent.index)
+  const userLine = /^User:[ \t]*(.+)$/im.exec(text)
+  return (userLine ? userLine[1] : text).trim()
+}
+
+/**
+ * OpenCode wraps title input in a meta-prompt (`Here is the first message...`
+ * or `Here is the conversation so far...`). Extract the user's actual topic so
+ * the local title hook does not title sessions after the wrapper text.
+ */
+function extractTitleTopic(raw: string): string {
+  const text = raw.trim()
+  if (/^Here is the first message of the conversation:/i.test(text)) {
+    const inner = unwrapTitleTag(text, "message")
+    if (inner !== undefined) return inner
+    return stripTitlePromptSuffix(text.replace(/^Here is the first message of the conversation:\s*/i, ""))
+  }
+  if (/^Here is the conversation so far:/i.test(text)) {
+    const inner = unwrapTitleTag(text, "conversation")
+    const body =
+      inner ?? stripTitlePromptSuffix(text.replace(/^Here is the conversation so far:\s*/i, ""))
+    return originalRequestFromConversation(body)
+  }
+  const message = unwrapTitleTag(text, "message")
+  if (message !== undefined) return message
+  const conversation = unwrapTitleTag(text, "conversation")
+  if (conversation !== undefined) return originalRequestFromConversation(conversation)
+  return text
+}
+
+function titleFromTopic(topic: string, fallback: string): string {
+  const lines = topic
+    .replace(/\r\n?/g, "\n")
+    .split("\n")
+    .map((line) => collapseTitleText(line))
+    .filter(Boolean)
+    .filter((line) => !/^Used tool:/i.test(line))
+    .filter((line) => !/^You are a subagent spawned by another session\.?$/i.test(line))
+  const text = collapseTitleText(lines.join(" ") || fallback)
+  if (!text) return ""
+  return text.length > TITLE_MAX_LENGTH
+    ? `${text.slice(0, TITLE_MAX_LENGTH - 3).trimEnd()}...`
+    : text
 }
 
 /**
@@ -665,13 +735,19 @@ function cleanTitleText(value: string): string {
  */
 export function deriveTitleFromMessages(messages: readonly any[]): string | undefined {
   for (const msg of messages) {
-    if (msg?.role !== "user" || !Array.isArray(msg.content)) continue
-    for (const part of msg.content) {
-      if (part?.type !== "text" || typeof part.text !== "string") continue
-      const text = cleanTitleText(part.text)
-      if (!text) continue
-      return text.length > 60 ? `${text.slice(0, 57).trimEnd()}...` : text
-    }
+    if (msg?.role !== "user") continue
+    const rawParts: string[] = Array.isArray(msg.content)
+      ? msg.content.flatMap((part: any) =>
+          part?.type === "text" && typeof part.text === "string" ? [part.text] : [],
+        )
+      : typeof msg.content === "string"
+        ? [msg.content]
+        : []
+    const raw = rawParts.join(" ").trim()
+    if (!raw) continue
+    const topic = extractTitleTopic(raw)
+    const title = titleFromTopic(topic, raw)
+    if (title) return title
   }
   return undefined
 }
