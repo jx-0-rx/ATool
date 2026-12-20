@@ -350,6 +350,7 @@ function install(options) {
   }
 
   let existingTransport = normalizeTransport(options.transport) ?? "direct"
+  let existingPluginOptions
   const keptPlugins = []
   const plugins = Array.isArray(config.plugins) ? config.plugins : []
   for (const entry of plugins) {
@@ -357,6 +358,16 @@ function install(options) {
     if (pkg && isRemovablePluginOnInstall(pkg)) {
       const candidate = readTransport(entry)
       if (candidate && !options.transport) existingTransport = candidate
+      if (
+        /antigravity-local/i.test(normalizePackage(pkg)) &&
+        entry &&
+        typeof entry === "object" &&
+        entry.options &&
+        typeof entry.options === "object" &&
+        !Array.isArray(entry.options)
+      ) {
+        existingPluginOptions = { ...entry.options }
+      }
       continue
     }
     keptPlugins.push(entry)
@@ -365,9 +376,13 @@ function install(options) {
   keptPlugins.push({
     package: targetPosix,
     options: {
+      ...(existingPluginOptions ?? {}),
       companionOnly: true,
-      models: "all",
-      idleTimeoutMs: 900000,
+      models: typeof existingPluginOptions?.models === "string" ? existingPluginOptions.models : "all",
+      idleTimeoutMs:
+        typeof existingPluginOptions?.idleTimeoutMs === "number"
+          ? existingPluginOptions.idleTimeoutMs
+          : 900000,
       transport: existingTransport,
     },
   })

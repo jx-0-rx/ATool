@@ -2,6 +2,17 @@
 
 All notable changes to ATool are documented in this file.
 
+## [0.4.1] - 2026-12-19
+
+### Added
+
+- Optional companion plugin `tui` configuration: `"tui": false` hides every ATool TUI command, shortcut, palette entry, slash command and startup update toast; object form supports `enabled`, `palette`, `slash`, `shortcuts` (default/custom/disabled, including `"*": false` and per-command values), `updateNotifications` and per-command `commands` overrides. Provider, hooks, login and RPC stay active when TUI entries are hidden.
+- Unit coverage for TUI option resolution and installer smoke coverage confirming custom `tui` options survive install and update.
+
+### Changed
+
+- `install.mjs` now preserves existing companion plugin options (such as custom `tui`, `models`, `command` or `idleTimeoutMs`) while updating `transport` and required fields; previously only `transport` was carried across updates.
+
 ## [0.4.0] - 2026-12-19
 
 ### Added

@@ -10,7 +10,7 @@
   <a href="https://www.apple.com/macos/"><img src="https://img.shields.io/badge/platform-macOS-111827.svg" alt="Platform: macOS"></a>
   <a href="https://antigravity.google/download/"><img src="https://img.shields.io/badge/agy-%3E%3D1.5-4285F4.svg" alt="Antigravity CLI >= 1.5"></a>
   <a href="https://jx-0-rx.github.io/ATool/"><img src="https://img.shields.io/badge/docs-website-0ea5e9.svg" alt="Website"></a>
-  <a href="https://github.com/jx-0-rx/ATool/releases/latest"><img src="https://img.shields.io/badge/release-v0.4.0-2563eb.svg" alt="Latest release: v0.4.0"></a>
+  <a href="https://github.com/jx-0-rx/ATool/releases/latest"><img src="https://img.shields.io/badge/release-v0.4.1-2563eb.svg" alt="Latest release: v0.4.1"></a>
   <img src="https://img.shields.io/badge/status-experimental-f59e0b.svg" alt="Status: experimental">
 </p>
 
@@ -153,6 +153,49 @@ In the TUI:
 | `/agy-update [check\|install]` | `<leader>shift+u` | Antigravity: check for ATool updates | Checks GitHub for a newer ATool release, verifies its SHA-256 checksum and installs it after confirmation. |
 
 The default leader key is `ctrl+x`. `/agy-stats` only reads local session statistics and `/agy-usage` caches the weekly quota for 60 seconds (prefetched after the plugin loads; older entries are returned immediately and refreshed in the background), so both open quickly; `/agy-reload` re-runs `agy acp` discovery and takes a few seconds while showing a progress toast. `/agy-update` runs the bundled installer with `--no-reload` after verifying the release checksum; restart OpenCode or run `opencode reload` afterwards to load the new version.
+
+### Hiding ATool TUI entries and custom shortcuts
+
+ATool TUI commands, shortcuts and update toasts are optional. Configure them through the companion plugin's `tui` option in `opencode.json`; the installer and updater preserve this option across updates:
+
+- `"tui": false` (or `"tui": { "enabled": false }`) hides every ATool TUI command, keybind, palette entry, slash command and startup update toast. The provider, hooks, login and RPC remain active.
+- `"palette": false` removes ATool entries from the `Ctrl+P` command palette.
+- `"slash": false` removes `/agy-*` commands from prompt slash completion.
+- `"shortcuts": true` (default) keeps the leader shortcuts, `"shortcuts": false` disables all automatic bindings, or an object maps command names (or IDs such as `antigravity.mode`) and `"*"` (for all unspecified commands) to a keybind string or `false`/`null`.
+- `"commands"` maps a command name to `false` (disable it) or to `{ "enabled", "palette", "slash", "bind" }` for per-command overrides.
+- `"updateNotifications": false` keeps commands available while skipping the startup update toast.
+
+Command names are `mode`, `usage`, `stats`, `status`, `reload` and `update` (IDs `antigravity.mode`, `antigravity.usage`, `antigravity.stats`, `antigravity.status`, `antigravity.reload`, `antigravity.update`). RPC methods remain available even when TUI entries are hidden.
+
+For example, remove ATool from the menus and keep only custom direct shortcuts:
+
+```json
+{
+  "plugins": [
+    {
+      "package": "C:/Users/<you>/.config/opencode/antigravity-local",
+      "options": {
+        "companionOnly": true,
+        "models": "all",
+        "idleTimeoutMs": 900000,
+        "transport": "direct",
+        "tui": {
+          "palette": false,
+          "slash": false,
+          "shortcuts": {
+            "*": false,
+            "mode": "<leader>m",
+            "usage": "<leader>g",
+            "status": "<leader>s"
+          }
+        }
+      }
+    }
+  ]
+}
+```
+
+To hide everything, use `"tui": false`. To disable only one command, use `"tui": { "commands": { "usage": false } }`. OpenCode also exposes the plugin commands as stable keybind IDs (`antigravity.mode`, etc.) in `cli.json`.
 
 In the CLI model picker, models used recently appear under **Recent** and are intentionally removed from their provider group so they are not listed twice. The full model names stay visible in the CLI/API; OpenCode Remote/mobile deliberately uses compact names in list rows (for example `Gemini Neon` → `Neon`, `Claude Opus 5.5` → `Opus 5.5`).
 

@@ -81,6 +81,7 @@ node install.mjs uninstall --config-dir /path/to/opencode --no-reload
 - Wrappers: `install.ps1` / `uninstall.ps1` / `check.ps1` (Windows) and `install.sh` / `uninstall.sh` / `check.sh` (Linux/macOS) all delegate to `install.mjs`.
 - Online overrides: `ATOOL_ARCHIVE_URL`, `ATOOL_CONFIG_DIR`, `ATOOL_NO_RELOAD=1`.
 - In-app updater: `/agy-update [check|install]` in the TUI, or RPC `checkUpdate` / `installUpdate`; environment `ATOOL_DISABLE_UPDATE_CHECK=1` (disable TUI startup check), `ATOOL_RELEASE_API_URL` (custom HTTPS release feed), `GITHUB_TOKEN` / `GH_TOKEN` (GitHub API rate limits).
+- TUI visibility: the companion plugin `tui` option accepts `false` (hide all ATool commands, shortcuts, slash commands and update toast), or an object with `enabled`, `palette`, `slash`, `shortcuts`, `updateNotifications` and per-command `commands` overrides. RPC and provider features are unaffected.
 - Config directory precedence: `--config-dir`, `OPENCODE_CONFIG_DIR`, `ATOOL_CONFIG_DIR`, `~/.config/opencode`.
 
 ## 5. Report limitations honestly
