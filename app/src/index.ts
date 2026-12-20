@@ -7,7 +7,7 @@ import { AntigravityBridge, MODEL_PACKAGE, PROVIDER_ID, type BridgeOptions } fro
 import { startPermissionBridge, type PermissionBridgeHandle } from "./permission-bridge.ts"
 import { AntigravityRpc } from "./rpc.ts"
 import { normalizeTransport, readTransport, writeTransport } from "./mode.ts"
-import { resolveModelMeta } from "./model-meta.ts"
+import { canonicalProviderForFamily, resolveModelMeta } from "./model-meta.ts"
 import { toOpenCodeCost } from "./pricing.ts"
 import { readProviderStats, runAgyUsage } from "./usage.ts"
 
@@ -83,10 +83,12 @@ interface ExtendedBridgeOptions extends BridgeOptions {
 function buildModelEntries(models: readonly AntigravityModel[], generation: string): any[] {
   return models.map((model) => {
     const meta = resolveModelMeta(model.id, { modelInfo: model })
+    const canonical = canonicalProviderForFamily(meta.family)
     return {
       id: model.id,
       modelID: model.id,
       providerID: PROVIDER_ID,
+      ...(canonical ? { canonical } : {}),
       type: "chat",
       family: model.family || model.id,
       name: model.name,
@@ -200,7 +202,10 @@ export default Plugin.define({
         for (const entry of catalog) {
           models.update(PROVIDER_ID, entry.id, (model: any) => {
             const meta = resolveModelMeta(entry.id, { modelInfo: entry })
+            const canonical = canonicalProviderForFamily(meta.family)
             model.name = entry.name || entry.id
+            if (canonical) model.canonical = canonical
+            else delete model.canonical
             model.family = entry.family || entry.id
             model.capabilities = {
               ...(model.capabilities ?? {}),
@@ -284,10 +289,14 @@ export default Plugin.define({
     // RPC for the TUI and for debugging
     const binary = resolveAgyBinary({ command: options.command })
     await ctx.rpc.register(AntigravityRpc, {
-      usage: async () => ({
-        groups: await runAgyUsage(binary, { env: buildAgyEnv() }),
-        sessions: readProviderStats() as any,
-      }),
+      usage: async (input: unknown) => {
+        const includeQuota = (input as { includeQuota?: unknown } | undefined)?.includeQuota !== false
+        const groups = includeQuota ? await runAgyUsage(binary, { env: buildAgyEnv() }) : []
+        return {
+          groups,
+          sessions: readProviderStats() as any,
+        }
+      },
       reloadModels: async () => {
         const models = await bridge.refreshCatalog()
         return { modelCount: models.length }
@@ -319,6 +328,16 @@ export default Plugin.define({
       },
     })
 
+    // Warm the quota cache shortly after the plugin loads, off the startup path,
+    // so the first `/agy-usage` opens immediately. Opt out with the env flag.
+    let usageWarmup: ReturnType<typeof setTimeout> | undefined
+    if (process.env.ANTIGRAVITY_DISABLE_USAGE_WARMUP !== "1") {
+      usageWarmup = setTimeout(() => {
+        void runAgyUsage(binary, { env: buildAgyEnv() })
+      }, 750)
+      usageWarmup.unref?.()
+    }
+
     // Server events: cleanup when sessions are deleted/interrupted (provider plugin mode only)
     const abort = new AbortController()
     if (!companionOnly) {
@@ -344,6 +363,7 @@ export default Plugin.define({
 
     return async () => {
       abort.abort()
+      if (usageWarmup) clearTimeout(usageWarmup)
       await permissionBridge?.close().catch(() => {})
       await bridge.dispose()
     }

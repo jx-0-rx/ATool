@@ -2,6 +2,20 @@
 
 All notable changes to ATool are documented in this file.
 
+## [0.2.1] - 2026-12-19
+
+### Fixed
+
+- OpenCode Remote/mobile now shows the model maker's bundled SVG logo (Google, Anthropic or OpenAI) instead of a generic letter placeholder: the companion plugin publishes the `canonical` provider ID on every model entry.
+- `/agy-stats` no longer waits for `agy usage --json`; the RPC accepts `includeQuota: false` and returns local session statistics immediately.
+- `/agy-usage` caches quota results for 60 seconds with stale fallback, shortens the timeout from 20s to 12s, and warms the cache after the plugin loads, so opening the dialog is fast.
+- Model catalog refreshes deduplicate concurrent requests, and `/agy-reload` shows an immediate progress toast while `agy acp` discovery runs.
+
+### Added
+
+- Default leader shortcuts for all five TUI commands: `<leader>d` (mode), `<leader>v` (usage), `<leader>shift+v` (stats), `<leader>shift+s` (status) and `<leader>shift+r` (reload).
+- Documentation explaining OpenCode Remote's compact model labels and the CLI Recent section deduplication.
+
 ## [0.2.0] - 2026-12-19
 
 Cross-platform installer and Linux/macOS support.

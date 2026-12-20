@@ -79,11 +79,15 @@ node install.mjs uninstall
 
 ## TUI commands
 
-- `/agy-mode [direct|acp]` — switch execution mode
-- `/agy-usage` — weekly quota, context, cache and equivalent API cost
-- `/agy-stats` — session-only usage and recent turns
-- `/agy-status` — provider status, transport, model count, `agy` path and last error
-- `/agy-reload` — re-discover models and refresh limits/modalities
+Default leader shortcuts use the TUI leader key (`ctrl+x` by default).
+
+- `/agy-mode [direct|acp]` (`<leader>d`) - switch execution mode
+- `/agy-usage` (`<leader>v`) - weekly quota, context, cache and equivalent API cost; cached for 60 seconds and prefetched
+- `/agy-stats` (`<leader>shift+v`) - session-only usage and recent turns; local file read, no `agy usage` call
+- `/agy-status` (`<leader>shift+s`) - provider status, transport, model count, `agy` path and last error
+- `/agy-reload` (`<leader>shift+r`) - re-discover models and refresh limits/modalities/variants (runs `agy acp`, takes a few seconds)
+
+Model entries expose OpenCode's `canonical` provider ID (`google`, `anthropic`, `openai`) so Remote/mobile clients draw the maker SVG logo for the custom `antigravity` provider.
 
 ## Limitations and safety
 

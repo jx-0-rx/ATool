@@ -126,6 +126,27 @@ export function classifyModelFamily(
   return "unknown"
 }
 
+/**
+ * OpenCode provider ID whose bundled SVG artwork represents this model's
+ * maker. OpenCode exposes it as `Model.Info.canonical`; clients such as
+ * OpenCode Remote/mobile use it to render the provider logo for custom
+ * providers instead of a generic placeholder. It does not affect routing.
+ */
+export function canonicalProviderForFamily(
+  family: ModelFamily,
+): "google" | "anthropic" | "openai" | undefined {
+  switch (family) {
+    case "gemini":
+      return "google"
+    case "claude":
+      return "anthropic"
+    case "gpt":
+      return "openai"
+    default:
+      return undefined
+  }
+}
+
 export function readCatalogMetadata(): Record<string, CatalogModelInfo> {
   try {
     const parsed: any = JSON.parse(fs.readFileSync(modelCatalogFile(), "utf8"))

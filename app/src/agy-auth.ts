@@ -203,7 +203,7 @@ export async function readAntigravityCredential(): Promise<StoredAntigravityCred
       raw = await readLinuxCredential()
     } catch (error) {
       throw new Error(
-        `Could not read the Antigravity credential from secret-tool (${error instanceof Error ? error.message : String(error)}). Sign in with \`agy login\` or set ANTIGRAVITY_CREDENTIAL_JSON.`,
+        `Could not read the Antigravity credential from secret-tool (${error instanceof Error ? error.message : String(error)}). Install libsecret-tools (secret-tool) and sign in with \`agy login\`, or set ANTIGRAVITY_CREDENTIAL_JSON.`,
       )
     }
   }
