@@ -1,6 +1,6 @@
 # ATool
 
-> Local Google Antigravity integration for OpenCode V2: a native provider and companion plugin with Direct and ACP modes, dynamic model catalog, quota visibility and equivalent API cost tracking. Works on Windows, Linux and macOS.
+> Local Google Antigravity integration for OpenCode V2: an AI SDK provider runtime and companion plugin with Direct and ACP modes, typed error recovery, dynamic model catalog, quota visibility and equivalent API cost tracking. Works on Windows, Linux and macOS.
 
 ATool is an unofficial community project, not affiliated with Google or OpenCode.
 
@@ -23,7 +23,7 @@ ATool is an unofficial community project, not affiliated with Google or OpenCode
 
 - Windows, Linux or macOS
 - Node.js 18 or newer (used by the installer and the Google login helper)
-- OpenCode V2 (tested with 2.6.4)
+- OpenCode V2 (tested with 2.6.5)
 - Antigravity CLI `agy` >= 1.5.x on `PATH`, signed in (`agy login --status` returns success)
 - On Linux, `secret-tool` from `libsecret-tools` is used to read the `agy` credential (or set `ANTIGRAVITY_CREDENTIAL_JSON`)
 - No administrator rights required

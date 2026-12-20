@@ -2,6 +2,29 @@
 
 All notable changes to ATool are documented in this file.
 
+## [0.3.0] - 2026-12-19
+
+### Added
+
+- OpenCode 2.6.5 AI SDK runtime route: the `antigravity` provider now uses `package: "aisdk:antigravity-local"` with plugin `aisdk.hook("sdk"/"language")` registrations. The same runtime selects **Direct** or **ACP** per request, so `/agy-mode` still switches without restarting OpenCode.
+- Direct-mode failures are mapped into OpenCode-native typed errors (`ContextOverflow`, `PayloadTooLarge`, `MediaLimit`, retryable `Provider`, `Network`, `RateLimit`, etc.), enabling OpenCode's automatic retry policy, overflow compaction, media trimming, reasoning-signature recovery and 2.6.5 empty-response continuation.
+- Cache affinity: Cloud Code's `sessionId` now uses OpenCode's session affinity (shared by child/forked sessions) for prompt-cache routing, while recorded stats and provider session mapping keep the real session ID.
+- Integration tests against real OpenCode 2.6.5 and fake Cloud Code/fake `agy` cover 5xx retry, friendly quota behavior without retries, context-overflow compaction, media/payload trimming, empty-response continuation and ACP fallback.
+
+### Changed
+
+- Provider registration switched from the legacy `file:///.../provider/provider.mjs` package to `aisdk:antigravity-local`. `install.mjs` migrates existing provider entries automatically and keeps the existing `.atool.bak` backups for rollback; `check` reports legacy `file://` entries.
+- `provider.mjs` is now also imported by the companion plugin for the shared Direct runtime and exports `getDirectManager`; the legacy `model()` export remains for old configurations.
+- Provider contract cleanup: `provider.model()` emits the 2.6.5 capabilities shape (`tools`, `reasoning`, `cache`, `temperature`) and no longer returns the legacy per-model `cost` array; catalog `model.cost` remains OpenCode's cost source with long-context tiers.
+- Typed provider metadata keys follow OpenCode's canonical provider mapping (`google`, `anthropic`, `openai`) so thought signatures replay correctly across tool steps.
+- Transport config resolution now honors `OPENCODE_CONFIG_DIR`, `ATOOL_CONFIG_DIR` and `opencode.jsonc` when reading or persisting `/agy-mode`.
+- Updated dependencies to `@opencode/ai` / `@opencode/plugin` 2.6.5 and documented OpenCode 2.6.5 as the tested version.
+
+### Fixed
+
+- Direct-mode context overflow, oversized payloads, media-limit errors, transient server failures and network errors are no longer opaque thrown errors that bypass OpenCode recovery; quota/rate-limit/authentication failures keep their clean friendly text finish without automatic retries.
+- `409`/`408` Direct HTTP errors are treated as retryable server failures instead of invalid requests.
+
 ## [0.2.1] - 2026-12-19
 
 ### Fixed

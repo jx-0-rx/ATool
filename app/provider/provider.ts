@@ -15,7 +15,6 @@ import {
 import { buildNativeUsage, recordProviderTurn, type NativeUsage } from "../src/usage.ts"
 import { resolveTransport } from "../src/mode.ts"
 import { resolveCatalogModelInfo, resolveModelMeta } from "../src/model-meta.ts"
-import { toOpenCodeCost } from "../src/pricing.ts"
 import { getDirectManager } from "./direct.ts"
 
 const PROVIDER_ID = "antigravity"
@@ -1249,7 +1248,6 @@ export function model(modelID: string, settings: Record<string, unknown> = {}) {
 
   const modelInfo = resolveCatalogModelInfo(modelID)
   const meta = resolveModelMeta(modelID, { modelInfo })
-  const cost = toOpenCodeCost(modelID) ?? []
   return {
     kind: "language",
     id: modelID,
@@ -1257,9 +1255,14 @@ export function model(modelID: string, settings: Record<string, unknown> = {}) {
     auth: { type: "none" as const },
     api,
     options: undefined,
-    capabilities: { tools: true },
+    capabilities: {
+      tools: { supported: true, choice: ["auto", "none", "required", "tool"] as const },
+      reasoning: { supported: true },
+      cache: { implicit: true as const, affinity: true as const },
+      temperature: true,
+    },
     limits: { context: meta.context, output: meta.output },
     modalities: { input: [...meta.inputModalities], output: [...meta.outputModalities] },
-    cost,
   }
 }
+export { getDirectManager } from "./direct.ts"

@@ -10,17 +10,19 @@
   <a href="https://www.apple.com/macos/"><img src="https://img.shields.io/badge/platform-macOS-111827.svg" alt="Platform: macOS"></a>
   <a href="https://antigravity.google/download/"><img src="https://img.shields.io/badge/agy-%3E%3D1.5-4285F4.svg" alt="Antigravity CLI >= 1.5"></a>
   <a href="https://jx-0-rx.github.io/ATool/"><img src="https://img.shields.io/badge/docs-website-0ea5e9.svg" alt="Website"></a>
-  <a href="https://github.com/jx-0-rx/ATool/releases/latest"><img src="https://img.shields.io/badge/release-v0.2.1-2563eb.svg" alt="Latest release: v0.2.1"></a>
+  <a href="https://github.com/jx-0-rx/ATool/releases/latest"><img src="https://img.shields.io/badge/release-v0.3.0-2563eb.svg" alt="Latest release: v0.3.0"></a>
   <img src="https://img.shields.io/badge/status-experimental-f59e0b.svg" alt="Status: experimental">
 </p>
 
-ATool is a local **Google Antigravity** integration for **OpenCode V2**. It adds a native `antigravity` provider and a companion plugin that reuse your existing `agy` session, expose discovered models and reasoning variants in OpenCode, and can run each turn in **Direct** mode (OpenCode owns the harness) or **ACP** mode (`agy acp` as fallback).
+ATool is a local **Google Antigravity** integration for **OpenCode V2**. It adds an `antigravity` provider backed by OpenCode's AI SDK plugin runtime and a companion plugin that reuse your existing `agy` session, expose discovered models and reasoning variants in OpenCode, and can run each turn in **Direct** mode (OpenCode owns the harness) or **ACP** mode (`agy acp` as fallback).
 
 It is an unofficial community project, not affiliated with Google or OpenCode. Website and visual overview: **[jx-0-rx.github.io/ATool](https://jx-0-rx.github.io/ATool/)**.
 
 ## Highlights
 
-- **Native OpenCode provider** (`app/provider/provider.mjs`): models, limits, modalities, variants and `model.cost` appear as regular OpenCode models under `antigravity/*`.
+- **OpenCode-native provider runtime**: the provider is declared as `aisdk:antigravity-local` and served by the plugin's AI SDK hooks, so models, limits, modalities, variants, canonical icons and `model.cost` appear as regular OpenCode models under `antigravity/*`.
+- **Typed failures and recovery**: Direct-mode Cloud Code errors are classified into OpenCode's native error kinds, so automatic retries, context compaction, media trimming and reasoning-signature recovery work through OpenCode's own session runner. Quota and authentication failures still finish with a clean friendly message and are not retried automatically.
+- **Cache affinity**: Direct requests use OpenCode's session affinity (shared with child and forked sessions) for provider-side prompt cache routing while stats stay scoped to the real session.
 - **Dynamic model catalog**: discovered from `agy acp` and enriched with `v1internal:fetchAvailableModels` (context/output limits, input modalities, thinking levels, provider family and exact variant API IDs).
 - **Two transports**:
   - **Direct** (default): OpenCode keeps its system prompt, tools/MCP, plan mode, compaction, context and usage accounting. Antigravity only supplies the model through Cloud Code.
@@ -37,8 +39,8 @@ It is an unofficial community project, not affiliated with Google or OpenCode. W
 
 | Component | Role |
 | --- | --- |
-| `app/provider/provider.mjs` | OpenCode provider package. Handles Direct SSE/tool/usage translation and the ACP fallback transport. |
-| `app/src/` | Companion plugin (`companionOnly: true`). Syncs the catalog, sets up the Google login method, handles the ACP permission bridge and title hook, and exposes RPC + TUI commands. |
+| `app/provider/provider.mjs` | Direct/ACP runtime bundle. Handles Direct SSE/tool/usage translation, typed errors, cache affinity and the ACP fallback transport. |
+| `app/src/` | Companion plugin. Registers the `aisdk:antigravity-local` SDK/language hooks, syncs the catalog dynamically, sets up the Google login method, handles the ACP permission bridge and title hook, and exposes RPC + TUI commands. |
 | `app/scripts/` | Google sign-in helper using `agy`. |
 | `app/assets/icons/` | Monochrome SVG shapes derived from the original provider icons. |
 
@@ -56,7 +58,7 @@ It is an unofficial community project, not affiliated with Google or OpenCode. W
 
 - **Windows, Linux, or macOS**.
 - **Node.js 18 or newer** (used by the cross-platform installer and the Google login helper).
-- **OpenCode V2** (tested with `2.6.4`).
+- **OpenCode V2** (tested with `2.6.5`).
 - **Antigravity CLI** `agy` **>= 1.5.x** on `PATH`, signed in (`agy login --status`).
   - On Linux, `agy` credential access uses `secret-tool` from `libsecret-tools` (for example `sudo apt install libsecret-tools` on Debian/Ubuntu). Alternatively set `ANTIGRAVITY_CREDENTIAL_JSON`.
 - No administrator rights required.
@@ -103,7 +105,7 @@ The installer:
 
 - backs up `opencode.json` / `opencode.jsonc` (`.atool.bak` and a timestamped copy);
 - copies `app/` to `~/.config/opencode/antigravity-local` (or `$OPENCODE_CONFIG_DIR` / `--config-dir`);
-- configures `providers.antigravity` with `models: {}` (models are discovered dynamically) and the companion plugin using platform-correct `file://` URLs;
+- configures `providers.antigravity` with `package: "aisdk:antigravity-local"` and `models: {}` (models are discovered dynamically) and adds the companion plugin using a platform-correct path; existing `file://.../provider.mjs` provider entries are migrated automatically;
 - keeps the previously chosen transport if present, otherwise uses `direct` (override with `--transport direct|acp`);
 - removes previous Antigravity plugins to avoid duplicates;
 - reloads OpenCode (`--no-reload` to skip).
@@ -164,14 +166,14 @@ The shapes are derived from the original provider logos; brand logos remain trad
 
 ## Configuration and RPC
 
-The provider is configured by `install.ps1` in `%USERPROFILE%\.config\opencode\opencode.json`:
+The provider is configured by `install.mjs` in `%USERPROFILE%\.config\opencode\opencode.json`:
 
 ```json
 {
   "providers": {
     "antigravity": {
       "name": "Antigravity",
-      "package": "file:///C:/Users/<you>/.config/opencode/antigravity-local/provider/provider.mjs",
+      "package": "aisdk:antigravity-local",
       "settings": { "autoApprovePermissions": true, "idleTimeoutMs": 900000 },
       "models": {}
     }
@@ -184,6 +186,8 @@ The provider is configured by `install.ps1` in `%USERPROFILE%\.config\opencode\o
   ]
 }
 ```
+
+Older installations declared `"package": "file:///.../antigravity-local/provider/provider.mjs"`. Re-run `node install.mjs install` to migrate them; the installer preserves a backup for rollback.
 
 RPC methods exposed by the companion plugin (`antigravity-local/{mode,setMode,status,usage,reloadModels}`):
 
@@ -207,7 +211,7 @@ opencode api post "/api/rpc/antigravity-local/usage?location[directory]=." --dat
 - **Plan-dependent model availability**: the model list comes from your Antigravity account. On an Antigravity Starter Quota account only Gemini Helium and Gemini 4 Hydrogen are exposed; Claude/GPT codecs are implemented and tested against a fake Cloud Code server, but not live-validated on a paid plan in this repository's test environment.
 - **Internal endpoints**: Direct mode uses the undocumented Cloud Code endpoints `v1internal:streamGenerateContent` and `v1internal:fetchAvailableModels`. They can change or break without notice. Antigravity ToS compliance has not been audited; use at your own discretion.
 - **Estimated cost**: costs are official-rate API equivalents, not an Antigravity invoice. Cache writes are counted only when the backend reports explicit cache-write fields; otherwise they remain `0` (which can slightly underestimate Claude costs).
-- **Companion plugin required for full UI**: without the companion plugin there is no dynamic catalog or `/agy-*` TUI commands; the provider still works with the default mode (or the mode passed in `settings`).
+- **Companion plugin required for full UI**: without the companion plugin there is no dynamic catalog, AI SDK runtime hook, or `/agy-*` TUI commands; the legacy `provider.mjs` native entrypoint remains available for old `file://` configurations until the installer migrates them.
 
 ## Troubleshooting
 

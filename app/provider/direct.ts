@@ -1,15 +1,5 @@
 import crypto from "node:crypto"
-import {
-  AIError,
-  InvalidProviderOutputError,
-  InvalidRequestError,
-  Media,
-  ProviderInternalError,
-  StreamEvent,
-  TransportError,
-  UnknownProviderError,
-  UnsupportedOperationError,
-} from "@opencode/ai"
+import { AIError, Media, StreamEvent } from "@opencode/ai"
 import { recordProviderTurn, type ProviderTurnStats } from "../src/usage.ts"
 import {
   classifyModelFamily,
@@ -230,7 +220,7 @@ function dataToBase64(data: unknown): string | undefined {
 export const DIRECT_MAX_INLINE_MEDIA_BYTES = 15 * 1024 * 1024
 
 function mediaLimitError(message: string): AIError {
-  return new AIError({ reason: new InvalidRequestError({ message, classification: "media-limit" }) })
+  return new AIError({ reason: new AIError.MediaLimit({ message }) })
 }
 
 function inlineMediaPart(mimeType: string, data: string, context = "media"): Record<string, any> {
@@ -1025,6 +1015,8 @@ export interface DirectRequestArgs {
   readonly variant?: string
   readonly request: any
   readonly sessionID: string
+  /** Cache-affinity key (OpenCode shares a parent's or fork source's affinity). */
+  readonly affinity?: string
   /** Agent catalog entry (limits, modalities, exact per-variant IDs). */
   readonly modelInfo?: CatalogModelInfo
 }
@@ -1172,7 +1164,7 @@ function buildDirectPayload(args: DirectRequestArgs, config: DirectPayloadConfig
         }
       : {}),
     generationConfig,
-    sessionId: directSessionId(args.sessionID),
+    sessionId: directSessionId(args.affinity ?? args.sessionID),
   }
   if (typeof native.cachedContent === "string" && native.cachedContent) inner.cachedContent = native.cachedContent
   if (Array.isArray(native.safetySettings) && native.safetySettings.length > 0) {
@@ -1335,7 +1327,7 @@ export function selectDirectCodec(
 
 export function unsupportedDirectModelError(modelID: string): AIError {
   return new AIError({
-    reason: new UnsupportedOperationError({
+    reason: new AIError.Unsupported({
       message: `Direct mode does not support model "${modelID}" (available families: Gemini, Claude, and GPT/OpenAI from Antigravity). Switch to ACP mode (/agy-mode) or use a supported model.`,
       operation: "streamGenerateContent",
     }),
@@ -1723,17 +1715,17 @@ export class DirectSseSession {
   *finish(): Generator<StreamEventValue> {
     if (this.finishReason === "CONTINUATION") {
       throw new AIError({
-        reason: new InvalidProviderOutputError({
+        reason: new AIError.Provider({
           message: "Gemini requested to continue the response but did not send a continuationToken.",
-          classification: "incomplete-stream",
+          problem: "incomplete-stream",
         }),
       })
     }
     if (this.finishReason && mapDirectFinishReason(this.finishReason, this.hasToolCalls) === "error") {
       throw new AIError({
-        reason: new InvalidProviderOutputError({
+        reason: new AIError.Provider({
           message: `Gemini stopped the response with ${this.finishReason}`,
-          classification: "incomplete-stream",
+          problem: "incomplete-stream",
         }),
       })
     }
@@ -1772,9 +1764,9 @@ export async function* translateDirectSse(
   yield* session.push(payloads)
   if (session.continuationToken) {
     throw new AIError({
-      reason: new InvalidProviderOutputError({
+      reason: new AIError.Provider({
         message: "The Gemini response requires continuation and there is no continuation handler.",
-        classification: "incomplete-stream",
+        problem: "incomplete-stream",
       }),
     })
   }
@@ -1795,39 +1787,70 @@ export function isContextOverflowMessage(message: string): boolean {
 }
 
 export function isPayloadTooLargeMessage(message: string, status?: number): boolean {
-  return status === 413 || /payload too large|request entity too large|body.*too large|request too large/i.test(message ?? "")
+  return (
+    status === 413 ||
+    /payload too large|request entity too large|body.*too large|request too large|request_too_large|\brequest body(?: is)? too large\b/i.test(
+      message ?? "",
+    )
+  )
 }
 
 export function isMediaLimitMessage(message: string): boolean {
-  return /media.*(?:limit|size|too large|exceed)|image.*too large|file.*too large|inline.*too large/i.test(message ?? "")
+  return (
+    /media.*(?:limit|size|too large|exceed)|image.*too large|file.*too large|inline.*too large/i.test(message ?? "") ||
+    /\btoo many (?:images?|pdfs?|videos?|audios?|media files?)\b/i.test(message ?? "") ||
+    /too_many_(?:images|pdfs|videos|audios)/i.test(message ?? "") ||
+    /\b(?:image|pdf|video|audio) count exceeds (?:the )?(?:max(?:imum)?|limit)\b/i.test(message ?? "")
+  )
 }
 
 function invalidRequestClassification(message: string, status?: number): "context-overflow" | "payload-too-large" | "media-limit" | undefined {
-  if (isContextOverflowMessage(message)) return "context-overflow"
-  if (isPayloadTooLargeMessage(message, status)) return "payload-too-large"
+  // Match the core classifier order: media count/size and request-byte limits
+  // are trimmable payload failures; context overflow drives compaction.
   if (isMediaLimitMessage(message)) return "media-limit"
+  if (isPayloadTooLargeMessage(message, status)) return "payload-too-large"
+  if (isContextOverflowMessage(message)) return "context-overflow"
+  return undefined
+}
+
+function classifiedDirectError(
+  classification: ReturnType<typeof invalidRequestClassification>,
+  message: string,
+  rawBody?: string,
+): AIError | undefined {
+  if (classification === "context-overflow") {
+    return new AIError({
+      reason: new AIError.ContextOverflow({ message, ...(rawBody ? { body: rawBody } : {}) }),
+    })
+  }
+  if (classification === "payload-too-large") {
+    return new AIError({
+      reason: new AIError.PayloadTooLarge({ message, ...(rawBody ? { body: rawBody } : {}) }),
+    })
+  }
+  if (classification === "media-limit") {
+    return new AIError({
+      reason: new AIError.MediaLimit({ message, ...(rawBody ? { body: rawBody } : {}) }),
+    })
+  }
   return undefined
 }
 
 export function createDirectHttpAIError(status: number, rawBody: string, detail: string): AIError {
   const message = `Antigravity direct HTTP ${status}: ${detail}`
   const classification = invalidRequestClassification(`${detail} ${rawBody}`, status)
-  if (classification) {
-    return new AIError({
-      reason: new InvalidRequestError({
-        message,
-        body: rawBody,
-        classification,
-      }),
-    })
+  const classified = classifiedDirectError(classification, message, rawBody)
+  if (classified) return classified
+  if (status === 408 || status === 409) {
+    return new AIError({ reason: new AIError.Provider({ message, body: rawBody, problem: "internal" }) })
   }
-  if (status === 400 || status === 404 || status === 409 || status === 422) {
-    return new AIError({ reason: new InvalidRequestError({ message, body: rawBody }) })
+  if (status === 400 || status === 404 || status === 422) {
+    return new AIError({ reason: new AIError.InvalidRequest({ message, body: rawBody }) })
   }
   if (status >= 500) {
-    return new AIError({ reason: new ProviderInternalError({ message, body: rawBody }) })
+    return new AIError({ reason: new AIError.Provider({ message, body: rawBody, problem: "internal" }) })
   }
-  return new AIError({ reason: new UnknownProviderError({ message, body: rawBody }) })
+  return new AIError({ reason: new AIError.Provider({ message, body: rawBody, problem: "unknown" }) })
 }
 
 export function createDirectStreamAIError(apiError: unknown): AIError {
@@ -1840,49 +1863,42 @@ export function createDirectStreamAIError(apiError: unknown): AIError {
         : undefined
   const body = safeJson(apiError)
   const classification = invalidRequestClassification(message, status)
-  if (classification) {
+  const classified = classifiedDirectError(classification, message, body)
+  if (classified) return classified
+  if (status !== undefined && (status === 408 || status === 409 || status >= 500)) {
     return new AIError({
-      reason: new InvalidRequestError({
-        message,
-        ...(body ? { body } : {}),
-        classification,
-      }),
+      reason: new AIError.Provider({ message, ...(body ? { body } : {}), problem: "internal" }),
     })
   }
   if (status !== undefined && status >= 400 && status < 500) {
     return new AIError({
-      reason: new InvalidRequestError({ message, ...(body ? { body } : {}) }),
-    })
-  }
-  if (status !== undefined && status >= 500) {
-    return new AIError({
-      reason: new ProviderInternalError({ message, ...(body ? { body } : {}) }),
+      reason: new AIError.InvalidRequest({ message, ...(body ? { body } : {}) }),
     })
   }
   return new AIError({
-    reason: new InvalidProviderOutputError({
+    reason: new AIError.Provider({
       message,
       ...(body ? { body } : {}),
-      classification: "incomplete-stream",
+      problem: "incomplete-stream",
     }),
   })
 }
 
 export function createDirectTransportAIError(error: unknown, endpoint: string): AIError {
   const message = `Network failure contacting Antigravity: ${error instanceof Error ? error.message : String(error)}`
-  const code =
-    isRecord(error) && typeof error.code === "string"
-      ? error.code
-      : error instanceof Error && (error as NodeJS.ErrnoException).code
-        ? String((error as NodeJS.ErrnoException).code)
-        : undefined
+  const cause = error instanceof Error ? (error as any).cause : undefined
+  const rawCode =
+    (isRecord(error) && typeof error.code === "string" && error.code) ||
+    (isRecord(cause) && typeof cause.code === "string" && cause.code) ||
+    undefined
+  const code = rawCode ?? (isRecord(cause) && typeof cause.name === "string" && cause.name ? "ECONNRESET" : undefined)
   return new AIError({
-    reason: new TransportError({
+    reason: new AIError.Network({
       message,
       transport: "http",
       operation: "request",
       url: endpoint,
-      ...(code ? { code } : {}),
+      ...(code ? { code: String(code) } : {}),
     }),
   })
 }
@@ -1931,10 +1947,10 @@ export async function* parseSseJson(body: ReadableStream<Uint8Array>): AsyncGene
       return JSON.parse(raw)
     } catch (error) {
       throw new AIError({
-        reason: new InvalidProviderOutputError({
+        reason: new AIError.Provider({
           message: `Antigravity returned invalid SSE: ${error instanceof Error ? error.message : String(error)}`,
           body: raw.slice(0, 1000),
-          classification: "incomplete-stream",
+          problem: "incomplete-stream",
         }),
       })
     }
@@ -2086,6 +2102,10 @@ export class DirectManager {
       readHeader(request, "x-antigravity-session-id") ??
       readHeader(request, "x-opencode-session-id") ??
       String(request?.affinity ?? "__default__")
+    const affinity =
+      (typeof request?.affinity === "string" && request.affinity) ||
+      readHeader(request, "x-session-affinity") ||
+      sessionID
     const agent =
       readHeader(request, "x-opencode-agent") ?? readHeader(request, "x-antigravity-agent") ?? "build"
     const kind =
@@ -2104,6 +2124,7 @@ export class DirectManager {
       variant,
       request,
       sessionID,
+      affinity,
       ...(args.modelInfo ? { modelInfo: args.modelInfo } : {}),
     })
     const bodyText = JSON.stringify(built.envelope)
@@ -2159,9 +2180,9 @@ export class DirectManager {
         if (contentType.includes("text/event-stream")) {
           if (!response.body) {
             throw new AIError({
-              reason: new InvalidProviderOutputError({
+              reason: new AIError.Provider({
                 message: "Antigravity direct did not return an SSE body.",
-                classification: "incomplete-stream",
+                problem: "incomplete-stream",
               }),
             })
           }
@@ -2173,10 +2194,10 @@ export class DirectManager {
             parsed = JSON.parse(text)
           } catch {
             throw new AIError({
-              reason: new InvalidProviderOutputError({
+              reason: new AIError.Provider({
                 message: `Antigravity direct returned an unexpected response: ${text.slice(0, 500)}`,
                 body: text.slice(0, 2000),
-                classification: "incomplete-stream",
+                problem: "incomplete-stream",
               }),
             })
           }
@@ -2204,9 +2225,9 @@ export class DirectManager {
         continuations += 1
         if (continuations > MAX_DIRECT_CONTINUATIONS) {
           throw new AIError({
-            reason: new InvalidProviderOutputError({
+            reason: new AIError.Provider({
               message: `Gemini chained more than ${MAX_DIRECT_CONTINUATIONS} continuations for a single response.`,
-              classification: "incomplete-stream",
+              problem: "incomplete-stream",
             }),
           })
         }
@@ -2232,9 +2253,9 @@ export class DirectManager {
       }
       if (error instanceof AIError) throw error
       throw new AIError({
-        reason: new InvalidProviderOutputError({
+        reason: new AIError.Provider({
           message: message || "Unexpected error reading the Antigravity response",
-          classification: "incomplete-stream",
+          problem: "incomplete-stream",
         }),
       })
     }

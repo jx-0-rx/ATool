@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { fileURLToPath, pathToFileURL } from "node:url"
+import { fileURLToPath } from "node:url"
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..")
 const INSTALLER = path.join(ROOT, "install.mjs")
@@ -24,6 +24,7 @@ function run(args) {
 }
 
 try {
+  // Installer tests run without network access; do not invoke OpenCode reload here.
   const configDir = path.join(work, "config")
   fs.mkdirSync(configDir, { recursive: true })
   const configPath = path.join(configDir, "opencode.jsonc")
@@ -31,7 +32,15 @@ try {
     configPath,
     `{
   // existing user config with JSONC comment
-  "providers": { "other": { "name": "Other" } },
+  "providers": {
+    "other": { "name": "Other" },
+    "antigravity": {
+      "name": "Antigravity",
+      "package": "file:///old/antigravity-local/provider/provider.mjs",
+      "settings": { "autoApprovePermissions": true },
+      "models": {}
+    }
+  },
   "plugins": [
     "opencode-antigravity-auth@1.0.0",
     { "package": "opencode-antigravity-local" },
@@ -50,8 +59,8 @@ try {
   assert.equal(config.providers.other.name, "Other", "unrelated provider preserved")
   assert.equal(
     config.providers.antigravity.package,
-    pathToFileURL(path.join(target, "provider", "provider.mjs")).href,
-    "provider package uses file URL",
+    "aisdk:antigravity-local",
+    "legacy file:// provider migrated to the AI SDK provider id",
   )
   assert.deepEqual(config.providers.antigravity.models, {}, "models are dynamic")
   assert.equal(config.plugins.length, 2, "old antigravity plugins removed and other plugin preserved")
@@ -69,7 +78,8 @@ try {
   assert.equal(updated.plugins[1].options.transport, "acp", "existing transport preserved")
 
   // Check exits successfully even without opencode/agy installed.
-  run(["check", "--config-dir", configDir])
+  const check = run(["check", "--config-dir", configDir])
+  assert.match(check.stdout, /AI SDK plugin route/, "check recognizes the AI SDK provider package")
 
   // Uninstall removes the app, provider and companion plugin but keeps unrelated config.
   run(["uninstall", "--config-dir", configDir, "--no-reload"])

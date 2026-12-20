@@ -8,7 +8,7 @@ Run the commands for the current platform and confirm:
 
 ```bash
 node --version                                  # must be v18 or newer
-opencode --version                              # OpenCode V2 (tested 2.6.4)
+opencode --version                              # OpenCode V2 (tested 2.6.5)
 command -v agy                                  # PowerShell: Get-Command agy
 agy login --status                              # signed-in Antigravity session
 ```
@@ -25,7 +25,7 @@ Requirements:
 
 - Windows, Linux or macOS.
 - Node.js 18 or newer (used by the installer and the Google login helper).
-- OpenCode V2 (tested with 2.6.4).
+- OpenCode V2 (tested with 2.6.5).
 - Antigravity CLI `agy` >= 1.5.x on `PATH` and a signed-in session (`agy login --status` exit code 0). If `agy` is missing, tell the user to install it from https://antigravity.google/download/ and sign in with `agy login`.
 - On Linux, `secret-tool` from `libsecret-tools` (Debian/Ubuntu: `sudo apt install libsecret-tools`) is required to read the `agy` credential, or set `ANTIGRAVITY_CREDENTIAL_JSON`.
 
@@ -47,7 +47,7 @@ What it does:
 
 1. Downloads the latest release archive (`ATool.zip` on Windows, `ATool.tar.gz` on Unix).
 2. Extracts it to a temporary folder.
-3. Runs the cross-platform `install.mjs`, which backs up any existing `opencode.json` / `opencode.jsonc`, copies the app to `~/.config/opencode/antigravity-local` (or `$OPENCODE_CONFIG_DIR`), merges `providers.antigravity` (with `models: {}`) and the companion plugin entry, and runs `opencode reload`.
+3. Runs the cross-platform `install.mjs`, which backs up any existing `opencode.json` / `opencode.jsonc`, copies the app to `~/.config/opencode/antigravity-local` (or `$OPENCODE_CONFIG_DIR`), merges `providers.antigravity` (`package: "aisdk:antigravity-local"`, `models: {}`, migrating older `file://` provider entries) and the companion plugin entry, and runs `opencode reload`.
 4. Deletes the temporary folder.
 
 No administrator rights are required. Do not edit unrelated keys in `opencode.json`; the installer preserves them.
