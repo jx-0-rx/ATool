@@ -447,7 +447,8 @@ function uninstall(options) {
     for (const entry of fs.readdirSync(configDir)) {
       if (
         entry === "antigravity-provider-sessions.json" ||
-        /^antigravity-permission-bridge-.*\.json$/.test(entry)
+          entry === "antigravity-update-check.json" ||
+          /^antigravity-permission-bridge-.*\.json$/.test(entry)
       ) {
         fs.rmSync(path.join(configDir, entry), { force: true })
       }

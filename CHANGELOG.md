@@ -2,6 +2,19 @@
 
 All notable changes to ATool are documented in this file.
 
+## [0.4.0] - 2026-12-19
+
+### Added
+
+- Built-in updater available from the TUI (`/agy-update [check|install]`, shortcut `<leader>shift+u`) and RPC (`checkUpdate` / `installUpdate`). It checks the latest GitHub release, shows release notes, requires and verifies the `ATool-<tag>.sha256` checksum asset, downloads the platform archive, validates the extracted version, runs the bundled installer with `--no-reload`, backs up the previous installed files and restores them if installation fails.
+- Cached daily update check in the TUI that shows a toast once per newer release without auto-installing. Opt out with `ATOOL_DISABLE_UPDATE_CHECK=1`; override the feed with `ATOOL_RELEASE_API_URL`; optional `GITHUB_TOKEN`/`GH_TOKEN` raises GitHub API rate limits.
+- Unit tests for version comparison, asset selection, checksum parsing, rate-limit/non-HTTPS errors, update cache/notification state, checksum-mismatch refusal, and an end-to-end download/extract/installer/rollback test against a local release server.
+
+### Changed
+
+- Shared Node/PowerShell binary resolution moved to `src/runtime.ts` for both login and updater.
+- `install.mjs uninstall` also removes `antigravity-update-check.json`.
+
 ## [0.3.2] - 2026-12-19
 
 ### Added
