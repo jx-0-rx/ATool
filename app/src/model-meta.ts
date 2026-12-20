@@ -16,6 +16,8 @@ export interface VariantModelMeta {
   /** Reasoning level reported by fetchAvailableModels (1/2/3/100 or string). */
   readonly thinkingLevel?: string | number
   readonly supportsThinking?: boolean
+  /** Whether the model accepts a sampling temperature, when metadata or config declares it. */
+  readonly supportsTemperature?: boolean
   readonly apiProvider?: string
   readonly modelProvider?: string
 }
@@ -45,6 +47,7 @@ export interface CatalogModelInfo {
   readonly modelProvider?: string
   readonly thinkingLevel?: string | number
   readonly supportsThinking?: boolean
+  readonly supportsTemperature?: boolean
 }
 
 export interface AntigravityModelMeta {
@@ -58,6 +61,7 @@ export interface AntigravityModelMeta {
   readonly apiModelId?: string
   readonly thinkingLevel?: string | number
   readonly supportsThinking?: boolean
+  readonly supportsTemperature?: boolean
   readonly apiProvider?: string
   readonly modelProvider?: string
 }
@@ -257,6 +261,7 @@ export function resolveVariantModelMeta(
       ...(info.modelProvider ? { modelProvider: info.modelProvider } : {}),
       ...(info.thinkingLevel !== undefined ? { thinkingLevel: info.thinkingLevel } : {}),
       ...(typeof info.supportsThinking === "boolean" ? { supportsThinking: info.supportsThinking } : {}),
+      ...(typeof info.supportsTemperature === "boolean" ? { supportsTemperature: info.supportsTemperature } : {}),
     }
   }
   return undefined
@@ -311,6 +316,11 @@ export function resolveModelMeta(
     ...(variantMeta?.apiModelId ?? info?.apiModelId ? { apiModelId: variantMeta?.apiModelId ?? info?.apiModelId } : {}),
     ...(variantMeta?.thinkingLevel !== undefined ? { thinkingLevel: variantMeta.thinkingLevel } : {}),
     ...(typeof variantMeta?.supportsThinking === "boolean" ? { supportsThinking: variantMeta.supportsThinking } : {}),
+    ...(typeof variantMeta?.supportsTemperature === "boolean"
+      ? { supportsTemperature: variantMeta.supportsTemperature }
+      : typeof info?.supportsTemperature === "boolean"
+        ? { supportsTemperature: info.supportsTemperature }
+        : {}),
     ...(variantMeta?.apiProvider ?? info?.apiProvider
       ? { apiProvider: variantMeta?.apiProvider ?? info?.apiProvider }
       : {}),
@@ -318,4 +328,38 @@ export function resolveModelMeta(
       ? { modelProvider: variantMeta?.modelProvider ?? info?.modelProvider }
       : {}),
   }
+}
+
+/**
+ * OpenCode capabilities derived from catalog metadata. Existing fields, such
+ * as a user's per-model `capabilities.temperature` override from opencode.json,
+ * are preserved and take precedence over catalog metadata.
+ */
+export function modelCapabilitiesFor(
+  meta: Pick<AntigravityModelMeta, "inputModalities" | "outputModalities" | "supportsTemperature">,
+  existing?: Readonly<Record<string, any>>,
+): Record<string, any> {
+  const current = existing ?? {}
+  const temperature =
+    current.temperature !== undefined
+      ? current.temperature
+      : typeof meta.supportsTemperature === "boolean"
+        ? meta.supportsTemperature
+        : undefined
+  return {
+    ...current,
+    tools: true,
+    input: [...meta.inputModalities],
+    output: [...meta.outputModalities],
+    ...(temperature === undefined ? {} : { temperature }),
+  }
+}
+
+/** Only advertise a default variant that the model actually offers. */
+export function defaultVariantFor(
+  entry: Pick<CatalogModelInfo, "variants" | "defaultVariant">,
+): string | undefined {
+  const variants = Array.isArray(entry.variants) ? entry.variants : []
+  const preferred = typeof entry.defaultVariant === "string" ? entry.defaultVariant : undefined
+  return preferred && variants.includes(preferred) ? preferred : undefined
 }

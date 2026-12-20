@@ -7,7 +7,12 @@ import { AntigravityBridge, MODEL_PACKAGE, PROVIDER_ID, type BridgeOptions } fro
 import { startPermissionBridge, type PermissionBridgeHandle } from "./permission-bridge.ts"
 import { AntigravityRpc } from "./rpc.ts"
 import { normalizeTransport, readTransport, resolveTransport, writeTransport } from "./mode.ts"
-import { canonicalProviderForFamily, resolveModelMeta } from "./model-meta.ts"
+import {
+  canonicalProviderForFamily,
+  defaultVariantFor,
+  modelCapabilitiesFor,
+  resolveModelMeta,
+} from "./model-meta.ts"
 import { toOpenCodeCost } from "./pricing.ts"
 import { readProviderStats, runAgyUsage } from "./usage.ts"
 import { createAntigravityLanguageModel } from "./direct-language-model.ts"
@@ -89,6 +94,7 @@ function buildModelEntries(models: readonly AntigravityModel[], generation: stri
   return models.map((model) => {
     const meta = resolveModelMeta(model.id, { modelInfo: model })
     const canonical = canonicalProviderForFamily(meta.family)
+    const defaultVariant = defaultVariantFor(model)
     return {
       id: model.id,
       modelID: model.id,
@@ -99,11 +105,8 @@ function buildModelEntries(models: readonly AntigravityModel[], generation: stri
       name: model.name,
       package: MODEL_PACKAGE,
       settings: { antigravityGeneration: generation },
-      capabilities: {
-        tools: true,
-        input: [...meta.inputModalities],
-        output: [...meta.outputModalities],
-      },
+      capabilities: modelCapabilitiesFor(meta),
+      ...(defaultVariant ? { experimental: { defaultVariant } } : {}),
       variants: model.variants.map((variant) => ({
         id: variant,
         settings: { reasoningEffort: variant },
@@ -221,15 +224,18 @@ export default Plugin.define({
           models.update(PROVIDER_ID, entry.id, (model: any) => {
             const meta = resolveModelMeta(entry.id, { modelInfo: entry })
             const canonical = canonicalProviderForFamily(meta.family)
+            const defaultVariant = defaultVariantFor(entry)
             model.name = entry.name || entry.id
             if (canonical) model.canonical = canonical
             else delete model.canonical
             model.family = entry.family || entry.id
-            model.capabilities = {
-              ...(model.capabilities ?? {}),
-              tools: true,
-              input: [...meta.inputModalities],
-              output: [...meta.outputModalities],
+            model.capabilities = modelCapabilitiesFor(meta, model.capabilities)
+            if (defaultVariant) {
+              model.experimental = { ...(model.experimental ?? {}), defaultVariant }
+            } else if (model.experimental?.defaultVariant !== undefined) {
+              const { defaultVariant: _stale, ...rest } = model.experimental
+              if (Object.keys(rest).length > 0) model.experimental = rest
+              else delete model.experimental
             }
             model.limit = { ...(model.limit ?? {}), context: meta.context, output: meta.output }
             model.variants = entry.variants.map((variant) => ({

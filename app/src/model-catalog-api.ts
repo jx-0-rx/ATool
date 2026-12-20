@@ -19,6 +19,7 @@ export interface RawAgentModelDetail {
   readonly supportsVideo?: boolean
   readonly supportsPdf?: boolean
   readonly supportsThinking?: boolean
+  readonly supportsTemperature?: boolean
   readonly thinkingLevel?: string | number
   readonly thinkingBudget?: number
   readonly apiProvider?: string
@@ -185,6 +186,9 @@ export function fieldsFromAgentDetail(
       ? { thinkingLevel: detail.thinkingLevel }
       : {}),
     ...(typeof detail.supportsThinking === "boolean" ? { supportsThinking: detail.supportsThinking } : {}),
+    ...(typeof detail.supportsTemperature === "boolean"
+      ? { supportsTemperature: detail.supportsTemperature }
+      : {}),
     ...(typeof detail.apiProvider === "string" && detail.apiProvider
       ? { apiProvider: detail.apiProvider }
       : {}),
@@ -331,6 +335,9 @@ export function enrichCatalogWithAgentMetadata(
       ...(typeof representative?.supportsThinking === "boolean"
         ? { supportsThinking: representative.supportsThinking }
         : {}),
+      ...(typeof representative?.supportsTemperature === "boolean"
+        ? { supportsTemperature: representative.supportsTemperature }
+        : {}),
       ...(representative?.apiProvider ? { apiProvider: representative.apiProvider } : {}),
       ...(representative?.modelProvider ? { modelProvider: representative.modelProvider } : {}),
     }
@@ -346,6 +353,7 @@ const METADATA_FIELDS = [
   "outputModalities",
   "thinkingLevel",
   "supportsThinking",
+  "supportsTemperature",
   "apiProvider",
   "modelProvider",
 ] as const

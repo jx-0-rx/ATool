@@ -2,6 +2,18 @@
 
 All notable changes to ATool are documented in this file.
 
+## [0.3.2] - 2026-12-19
+
+### Added
+
+- Model entries now expose the catalog's preferred effort as OpenCode `experimental.defaultVariant` and propagate optional `supportsTemperature` metadata into `capabilities.temperature`, while preserving per-model capability overrides from `opencode.json`.
+- Direct language model downloads remote media URLs referenced by prompt media or tool-result files and inlines them before calling Cloud Code, with a 15 MiB limit, 15-second timeout, bounded redirects re-validated per hop, and loopback/private/link-local address blocking.
+- Unit coverage for remote media materialization and SSRF/size guards, audio/video payload lowering, metadata helpers, plus a real OpenCode 2.6.5 integration test for PDF attachments through Direct.
+
+### Changed
+
+- Documented that OpenCode 2.6.5 core rejects audio/video attachments on AI SDK routes (`AUDIO_APIS`/`VIDEO_APIS` do not include `ai-sdk`) even though the Direct codec supports them; images and PDFs work end-to-end.
+
 ## [0.3.1] - 2026-12-19
 
 ### Fixed

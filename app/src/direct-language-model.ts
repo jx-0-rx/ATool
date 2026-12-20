@@ -13,6 +13,7 @@ import {
   resolveModelMeta,
   type CatalogModelInfo,
 } from "./model-meta.ts"
+import { fetchRemoteMedia, type RemoteLookup } from "./remote-media.ts"
 
 const DIRECT_METADATA_KEY = "antigravity"
 
@@ -35,6 +36,12 @@ export interface DirectLanguageModelOptions {
   readonly variant?: string
   /** Injectable for tests; defaults to the catalog file. */
   readonly resolveMissingInfo?: () => CatalogModelInfo | undefined
+  /** Injectable for tests; defaults to global fetch/lookup for remote media. */
+  readonly fetch?: typeof globalThis.fetch
+  readonly remoteMediaLookup?: RemoteLookup
+  readonly allowPrivateRemoteMedia?: boolean
+  readonly remoteMediaMaxBytes?: number
+  readonly remoteMediaTimeoutMs?: number
 }
 
 export interface AntigravityLanguageModelOptions extends DirectLanguageModelOptions {
@@ -329,6 +336,82 @@ function errorReason(error: any): any {
   return isRecord(error?.reason) ? error.reason : undefined
 }
 
+export interface MaterializeRemoteMediaOptions {
+  readonly fetch?: typeof globalThis.fetch
+  readonly lookup?: RemoteLookup
+  readonly signal?: AbortSignal
+  readonly allowPrivate?: boolean
+  readonly maxBytes?: number
+  readonly timeoutMs?: number
+}
+
+function isHttpUrl(value: unknown): value is string {
+  return typeof value === "string" && /^https?:\/\//i.test(value)
+}
+
+function responseMediaType(declared: unknown, fetched: string | undefined): string {
+  if (typeof declared === "string" && declared && declared !== "application/octet-stream") return declared
+  return fetched || "application/octet-stream"
+}
+
+/**
+ * Downloads remote media referenced by the AI SDK prompt (URL file parts and
+ * remote tool-result files) and replaces it with inline bytes/data URLs, which
+ * is what Cloud Code accepts. Prompt media failures surface as APICallError;
+ * tool-result failures keep the original URL so Direct lowers it to a text
+ * placeholder instead of failing the whole turn.
+ */
+export async function materializeRemoteMedia(
+  request: any,
+  options: MaterializeRemoteMediaOptions = {},
+): Promise<any> {
+  const fetchOptions = {
+    ...(options.fetch ? { fetch: options.fetch } : {}),
+    ...(options.lookup ? { lookup: options.lookup } : {}),
+    ...(options.signal ? { signal: options.signal } : {}),
+    ...(options.allowPrivate !== undefined ? { allowPrivate: options.allowPrivate } : {}),
+    ...(options.maxBytes !== undefined ? { maxBytes: options.maxBytes } : {}),
+    ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
+  }
+  for (const message of Array.isArray(request?.messages) ? request.messages : []) {
+    if (!isRecord(message) || !Array.isArray(message.content)) continue
+    for (const part of message.content) {
+      if (!isRecord(part)) continue
+      if (part.type === "media") {
+        const media = part.media
+        const source = media?.source
+        if (!isRecord(media) || !isRecord(source) || source.type !== "url" || !isHttpUrl(source.url)) continue
+        try {
+          const fetched = await fetchRemoteMedia(source.url, fetchOptions)
+          const mediaType = responseMediaType(source.mediaType ?? media.mediaType, fetched.mediaType)
+          media.source = { type: "bytes", data: fetched.data, mediaType }
+          media.mediaType = mediaType
+        } catch (error) {
+          const reason = error instanceof Error ? error.message : String(error)
+          const message = `Could not fetch remote media (${source.url}): ${reason}`
+          throw apiCallError(message, 400, JSON.stringify({ error: { code: "invalid_request", message } }), error)
+        }
+        continue
+      }
+      if (part.type !== "tool-result" || part.result?.type !== "content" || !Array.isArray(part.result.value)) {
+        continue
+      }
+      for (const item of part.result.value) {
+        if (!isRecord(item) || item.type !== "file" || !isHttpUrl(item.uri)) continue
+        try {
+          const fetched = await fetchRemoteMedia(item.uri, fetchOptions)
+          const mediaType = responseMediaType(item.mime, fetched.mediaType)
+          item.mime = mediaType
+          item.uri = `data:${mediaType};base64,${Buffer.from(fetched.data).toString("base64")}`
+        } catch {
+          // Direct lowers unresolved file URLs to a text placeholder.
+        }
+      }
+    }
+  }
+  return request
+}
+
 function apiCallError(message: string, statusCode: number, bodyText: string, cause: unknown): Error {
   const result: any = new Error(message)
   result.name = "AI_APICallError"
@@ -433,9 +516,18 @@ function makeDirectLanguageModel(options: DirectLanguageModelOptions): LanguageM
   async function doStream(callOptions: LanguageModelV3CallOptions) {
     const modelInfo = resolveInfo()
     const metadataKey = metadataKeyFor(modelInfo)
-    const request = buildDirectRequestFromOptions(callOptions)
-    const abortController = new AbortController()
     const upstreamSignal = callOptions.abortSignal
+    const request = await materializeRemoteMedia(buildDirectRequestFromOptions(callOptions), {
+      ...(options.fetch ? { fetch: options.fetch } : {}),
+      ...(options.remoteMediaLookup ? { lookup: options.remoteMediaLookup } : {}),
+      ...(options.allowPrivateRemoteMedia !== undefined
+        ? { allowPrivate: options.allowPrivateRemoteMedia }
+        : {}),
+      ...(options.remoteMediaMaxBytes !== undefined ? { maxBytes: options.remoteMediaMaxBytes } : {}),
+      ...(options.remoteMediaTimeoutMs !== undefined ? { timeoutMs: options.remoteMediaTimeoutMs } : {}),
+      ...(upstreamSignal ? { signal: upstreamSignal } : {}),
+    })
+    const abortController = new AbortController()
     const abort = () => {
       if (!abortController.signal.aborted) abortController.abort()
     }
