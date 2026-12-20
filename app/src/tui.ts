@@ -17,7 +17,8 @@ export default Plugin.define({
     ) => {
       try {
         const client = context.client as any
-        const usage = await client.rpc(AntigravityRpc).usage({})
+        const includeQuota = options.includeQuota !== false
+        const usage = await client.rpc(AntigravityRpc).usage({ includeQuota })
         const message = buildUsageMessage(usage, options)
         if (!message) {
           context.ui.toast.show({
@@ -61,6 +62,11 @@ export default Plugin.define({
 
     const reloadModels = async () => {
       try {
+        context.ui.toast.show({
+          title: "Antigravity",
+          message: "Reloading the model catalog from agy acp...",
+          variant: "info",
+        })
         const client = context.client as any
         const result = await client.rpc(AntigravityRpc).reloadModels({})
         const count = typeof result?.modelCount === "number" ? result.modelCount : 0
@@ -162,6 +168,7 @@ export default Plugin.define({
           description:
             "Switch between Direct (OpenCode harness) and ACP (`agy acp`) execution. Accepts `/agy-mode direct` or `/agy-mode acp`.",
           group: "Antigravity",
+          bind: "<leader>d",
           palette: true,
           slash: { name: "agy-mode", aliases: ["antigravity-mode"], arguments: true },
           run: (input) => switchMode(input),
@@ -172,6 +179,7 @@ export default Plugin.define({
           description:
             "Show weekly Antigravity quota plus per-session context, cache, tokens and equivalent API cost.",
           group: "Antigravity",
+          bind: "<leader>v",
           palette: true,
           slash: { name: "agy-usage", aliases: ["antigravity-usage"] },
           run: () => showUsage("Antigravity - quota and usage"),
@@ -181,6 +189,7 @@ export default Plugin.define({
           title: "Antigravity: session usage and cache",
           description: "Show recent turn usage, cache and equivalent API cost for recorded sessions.",
           group: "Antigravity",
+          bind: "<leader>shift+v",
           palette: true,
           slash: { name: "agy-stats", aliases: ["antigravity-stats"] },
           run: () =>
@@ -195,6 +204,7 @@ export default Plugin.define({
           title: "Antigravity: provider status",
           description: "Show the active transport, model count, agy binary and last provider error.",
           group: "Antigravity",
+          bind: "<leader>shift+s",
           palette: true,
           slash: { name: "agy-status", aliases: ["antigravity-status"] },
           run: () => showStatus(),
@@ -205,6 +215,7 @@ export default Plugin.define({
           description:
             "Re-discover models from `agy acp` and refresh limits, modalities and variant IDs from the Antigravity agent.",
           group: "Antigravity",
+          bind: "<leader>shift+r",
           palette: true,
           slash: { name: "agy-reload", aliases: ["antigravity-reload", "agy-models"] },
           run: () => reloadModels(),

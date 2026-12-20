@@ -6,6 +6,14 @@ const emptyInput = {
   additionalProperties: false,
 } as const
 
+const usageInput = {
+  type: "object",
+  properties: {
+    includeQuota: { type: "boolean" },
+  },
+  additionalProperties: false,
+} as const
+
 const bucketSchema = {
   type: "object",
   properties: {
@@ -139,7 +147,7 @@ export const AntigravityRpc = Rpc.define({
   id: "antigravity-local",
   methods: {
     usage: {
-      input: emptyInput,
+      input: usageInput,
       output: {
         type: "object",
         properties: {

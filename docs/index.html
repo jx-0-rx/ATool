@@ -204,21 +204,22 @@
   <section class="section" id="commands">
     <div class="section-head">
       <h2>TUI integration</h2>
-      <p>Palette commands and slash commands ship together in the companion plugin.</p>
+      <p>Palette commands and slash commands ship together in the companion plugin, with default leader shortcuts.</p>
     </div>
     <img class="media" src="tui.svg" alt="ATool command palette and slash commands preview">
     <div class="table-wrap" style="margin-top:16px">
       <table>
-        <thead><tr><th>Command</th><th>Palette entry</th><th>Purpose</th></tr></thead>
+        <thead><tr><th>Command</th><th>Shortcut</th><th>Palette entry</th><th>Purpose</th></tr></thead>
         <tbody>
-          <tr><td><code>/agy-mode [direct|acp]</code></td><td>Antigravity: switch mode (Direct / ACP)</td><td>Switch transports with a dialog or directly by argument.</td></tr>
-          <tr><td><code>/agy-usage</code></td><td>Antigravity: view quota, context and cache</td><td>Weekly quota plus per-session context, cache, tokens and equivalent API cost.</td></tr>
-          <tr><td><code>/agy-stats</code></td><td>Antigravity: session usage and cache</td><td>Session-only cumulative totals and recent turns.</td></tr>
-          <tr><td><code>/agy-status</code></td><td>Antigravity: provider status</td><td>Active transport, model count, <code>agy</code> path and last error.</td></tr>
-          <tr><td><code>/agy-reload</code></td><td>Antigravity: reload model catalog</td><td>Re-discover models and refresh limits, modalities and variant IDs.</td></tr>
+          <tr><td><code>/agy-mode [direct|acp]</code></td><td><code>&lt;leader&gt;d</code></td><td>Antigravity: switch mode (Direct / ACP)</td><td>Switch transports with a dialog or directly by argument.</td></tr>
+          <tr><td><code>/agy-usage</code></td><td><code>&lt;leader&gt;v</code></td><td>Antigravity: view quota, context and cache</td><td>Weekly quota plus per-session context, cache, tokens and equivalent API cost.</td></tr>
+          <tr><td><code>/agy-stats</code></td><td><code>&lt;leader&gt;shift+v</code></td><td>Antigravity: session usage and cache</td><td>Session-only cumulative totals and recent turns.</td></tr>
+          <tr><td><code>/agy-status</code></td><td><code>&lt;leader&gt;shift+s</code></td><td>Antigravity: provider status</td><td>Active transport, model count, <code>agy</code> path and last error.</td></tr>
+          <tr><td><code>/agy-reload</code></td><td><code>&lt;leader&gt;shift+r</code></td><td>Antigravity: reload model catalog</td><td>Re-discover models and refresh limits, modalities and variant IDs.</td></tr>
         </tbody>
       </table>
     </div>
+    <p style="margin-top:12px;color:var(--muted);font-size:14px">The default leader key is <code>ctrl+x</code>. <code>/agy-stats</code> reads local session stats instantly; <code>/agy-usage</code> caches the weekly quota for 60 seconds and prefetches it after load.</p>
   </section>
 
   <section class="section" id="install">
@@ -302,7 +303,7 @@ node install.mjs check</pre>
   <section class="section" id="icons">
     <div class="section-head">
       <h2>Icons</h2>
-      <p>Monochrome 24×24 SVG shapes derived from the original provider logos.</p>
+      <p>Monochrome 24×24 SVG shapes derived from the original provider logos. Model entries also expose OpenCode's <code>canonical</code> provider ID (<code>google</code>, <code>anthropic</code>, <code>openai</code>) so Remote/mobile clients draw the maker logo for custom providers.</p>
     </div>
     <img class="media" src="icons.svg" alt="Antigravity, Gemini, Claude and OpenAI icon shapes">
     <div class="actions">

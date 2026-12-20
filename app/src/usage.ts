@@ -87,29 +87,76 @@ export function parseUsageJson(raw: string): UsageGroup[] {
   return result
 }
 
+const DEFAULT_USAGE_TIMEOUT_MS = 12_000
+const USAGE_CACHE_TTL_MS = 60_000
+const USAGE_STALE_TTL_MS = 10 * 60_000
+
+interface UsageCacheEntry {
+  readonly at: number
+  readonly groups: UsageGroup[]
+}
+
+const usageCache = new Map<string, UsageCacheEntry>()
+const usageRequests = new Map<string, Promise<UsageGroup[]>>()
+
+export interface RunAgyUsageOptions {
+  readonly env?: NodeJS.ProcessEnv
+  readonly timeoutMs?: number
+  /** How long a successful result is reused. Set to 0 to always run `agy usage`. */
+  readonly cacheTtlMs?: number
+  readonly forceRefresh?: boolean
+}
+
+/** Clears the in-memory quota cache (used by tests and diagnostics). */
+export function clearUsageCache(): void {
+  usageCache.clear()
+  usageRequests.clear()
+}
+
 export function runAgyUsage(
   binary: string,
-  options?: { readonly env?: NodeJS.ProcessEnv; readonly timeoutMs?: number },
+  options?: RunAgyUsageOptions,
 ): Promise<UsageGroup[]> {
-  return new Promise((resolve) => {
+  const now = Date.now()
+  const cached = usageCache.get(binary)
+  const ttl = options?.cacheTtlMs ?? USAGE_CACHE_TTL_MS
+  if (!options?.forceRefresh && cached && ttl > 0 && now - cached.at < ttl) {
+    return Promise.resolve(cached.groups)
+  }
+  const inflight = usageRequests.get(binary)
+  if (inflight) return inflight
+
+  let request: Promise<UsageGroup[]>
+  request = new Promise<UsageGroup[]>((resolve) => {
     execFile(
       binary,
       ["usage", "--json"],
       {
         windowsHide: true,
-        timeout: options?.timeoutMs ?? 20_000,
+        timeout: options?.timeoutMs ?? DEFAULT_USAGE_TIMEOUT_MS,
         maxBuffer: 4 * 1024 * 1024,
         env: options?.env ?? process.env,
       },
       (error, stdout) => {
+        const stale = usageCache.get(binary)
         if (error) {
-          resolve([])
+          resolve(stale && Date.now() - stale.at < USAGE_STALE_TTL_MS ? stale.groups : [])
           return
         }
-        resolve(parseUsageJson(String(stdout ?? "")))
+        const groups = parseUsageJson(String(stdout ?? ""))
+        if (groups.length > 0) {
+          usageCache.set(binary, { at: Date.now(), groups })
+          resolve(groups)
+          return
+        }
+        resolve(stale && Date.now() - stale.at < USAGE_STALE_TTL_MS ? stale.groups : groups)
       },
     )
+  }).finally(() => {
+    if (usageRequests.get(binary) === request) usageRequests.delete(binary)
   })
+  usageRequests.set(binary, request)
+  return request
 }
 
 function asNumber(value: unknown): number | undefined {

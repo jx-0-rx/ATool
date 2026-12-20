@@ -10,7 +10,7 @@
   <a href="https://www.apple.com/macos/"><img src="https://img.shields.io/badge/platform-macOS-111827.svg" alt="Platform: macOS"></a>
   <a href="https://antigravity.google/download/"><img src="https://img.shields.io/badge/agy-%3E%3D1.5-4285F4.svg" alt="Antigravity CLI >= 1.5"></a>
   <a href="https://jx-0-rx.github.io/ATool/"><img src="https://img.shields.io/badge/docs-website-0ea5e9.svg" alt="Website"></a>
-  <a href="https://github.com/jx-0-rx/ATool/releases/latest"><img src="https://img.shields.io/badge/release-v0.2.0-2563eb.svg" alt="Latest release: v0.2.0"></a>
+  <a href="https://github.com/jx-0-rx/ATool/releases/latest"><img src="https://img.shields.io/badge/release-v0.2.1-2563eb.svg" alt="Latest release: v0.2.1"></a>
   <img src="https://img.shields.io/badge/status-experimental-f59e0b.svg" alt="Status: experimental">
 </p>
 
@@ -26,7 +26,7 @@ It is an unofficial community project, not affiliated with Google or OpenCode. W
   - **Direct** (default): OpenCode keeps its system prompt, tools/MCP, plan mode, compaction, context and usage accounting. Antigravity only supplies the model through Cloud Code.
   - **ACP** (fallback): `agy acp` runs its own agent loop, tools and session; ATool bridges permissions and streams updates.
 - **Quota and cost visibility**: `/agy-usage` and `/agy-stats` show weekly quota, context/cache usage, tokens, reasoning, per-turn breakdown and cumulative **equivalent API cost** based on official list prices.
-- **TUI integration**: five commands in the `Ctrl+P` palette under **Antigravity**, plus matching slash commands.
+- **TUI integration**: five commands in the `Ctrl+P` palette under **Antigravity**, with default leader shortcuts and matching slash commands.
 - **Local-first credentials**: reuses the existing `agy` credential from the OS keychain; ATool does not write tokens to project files.
 
 ## How it works
@@ -126,13 +126,17 @@ opencode run -m "antigravity/gemini-4-hydrogen#xhigh" "your prompt"
 
 In the TUI:
 
-| Command | Palette (`Ctrl+P`) | Description |
-| --- | --- | --- |
-| `/agy-mode` | Antigravity: switch mode (Direct / ACP) | Opens the mode selector. `/agy-mode direct` or `/agy-mode acp` switches directly. |
-| `/agy-usage` | Antigravity: view quota, context and cache | Weekly quota plus per-session context, cache, tokens and equivalent API cost. |
-| `/agy-stats` | Antigravity: session usage and cache | Session-only view: cumulative totals and recent turns per session. |
-| `/agy-status` | Antigravity: provider status | Active transport, model count, `agy` binary path and last provider error. |
-| `/agy-reload` (alias `/agy-models`) | Antigravity: reload model catalog | Re-discovers models from `agy acp` and refreshes limits, modalities and variant IDs. |
+| Command | Shortcut | Palette (`Ctrl+P`) | Description |
+| --- | --- | --- | --- |
+| `/agy-mode` | `<leader>d` | Antigravity: switch mode (Direct / ACP) | Opens the mode selector. `/agy-mode direct` or `/agy-mode acp` switches directly. |
+| `/agy-usage` | `<leader>v` | Antigravity: view quota, context and cache | Weekly quota plus per-session context, cache, tokens and equivalent API cost. |
+| `/agy-stats` | `<leader>shift+v` | Antigravity: session usage and cache | Session-only view: cumulative totals and recent turns per session. |
+| `/agy-status` | `<leader>shift+s` | Antigravity: provider status | Active transport, model count, `agy` binary path and last provider error. |
+| `/agy-reload` (alias `/agy-models`) | `<leader>shift+r` | Antigravity: reload model catalog | Re-discovers models from `agy acp` and refreshes limits, modalities and variant IDs. |
+
+The default leader key is `ctrl+x`. `/agy-stats` only reads local session statistics and `/agy-usage` caches the weekly quota for 60 seconds (prefetched after the plugin loads), so both open quickly; `/agy-reload` re-runs `agy acp` discovery and takes a few seconds while showing a progress toast.
+
+In the CLI model picker, models used recently appear under **Recent** and are intentionally removed from their provider group so they are not listed twice. The full model names stay visible in the CLI/API; OpenCode Remote/mobile deliberately uses compact names in list rows (for example `Gemini Neon` → `Neon`, `Claude Opus 5.5` → `Opus 5.5`).
 
 <p align="center">
   <img src="docs/tui.svg" alt="ATool command palette and slash commands preview" width="100%">
@@ -153,6 +157,8 @@ The cost is an **API equivalent** using public list prices (Gemini, Claude, GPT-
 </p>
 
 The repository includes a `24×24` monochrome `currentColor` SVG sprite and individual files for the Antigravity provider and model families under [`app/assets/icons/`](app/assets/icons/README.md). Open [`app/assets/icons/preview.html`](app/assets/icons/preview.html) in a browser, or use the [hosted interactive preview](https://jx-0-rx.github.io/ATool/icons-preview.html), to preview them on light and dark backgrounds.
+
+Model entries also publish OpenCode's `canonical` provider ID (`google`, `anthropic` or `openai`) derived from each model's family. Clients such as OpenCode Remote/mobile use it to draw the maker's bundled SVG logo for custom providers instead of a generic letter placeholder.
 
 The shapes are derived from the original provider logos; brand logos remain trademarks of their respective owners and are not covered by the MIT license.
 
@@ -185,6 +191,8 @@ RPC methods exposed by the companion plugin (`antigravity-local/{mode,setMode,st
 opencode api post "/api/rpc/antigravity-local/status?location[directory]=." --data '{"input":{}}'
 opencode api post "/api/rpc/antigravity-local/mode?location[directory]=." --data '{"input":{}}'
 opencode api post "/api/rpc/antigravity-local/usage?location[directory]=." --data '{"input":{}}'
+# Session statistics only; skips the `agy usage --json` call:
+opencode api post "/api/rpc/antigravity-local/usage?location[directory]=." --data '{"input":{"includeQuota":false}}'
 ```
 
 ## Security and privacy

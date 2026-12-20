@@ -196,6 +196,7 @@ export class AntigravityBridge {
   private readonly sessions = new Map<string, BridgeSession>()
   private readonly acpToSession = new Map<string, string>()
   private catalog: AntigravityModel[] = []
+  private catalogRefresh?: Promise<readonly AntigravityModel[]>
   private proc?: AcpProcess
   private procStarting?: Promise<AcpProcess>
   private disposed = false
@@ -264,6 +265,17 @@ export class AntigravityBridge {
   }
 
   async refreshCatalog(): Promise<readonly AntigravityModel[]> {
+    if (this.catalogRefresh) return this.catalogRefresh
+    const request = this.runCatalogRefresh()
+    this.catalogRefresh = request
+    try {
+      return await request
+    } finally {
+      if (this.catalogRefresh === request) this.catalogRefresh = undefined
+    }
+  }
+
+  private async runCatalogRefresh(): Promise<readonly AntigravityModel[]> {
     try {
       const discovered = await discoverModels({
         cwd: this.cwd,
