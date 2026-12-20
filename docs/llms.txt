@@ -94,10 +94,13 @@ Model entries expose OpenCode's `canonical` provider ID (`google`, `anthropic`, 
 - In Direct mode, Antigravity supplies the model (including its thinking tokens) while OpenCode owns the agent loop, system prompt, tools, compaction and context. `agy acp` only runs the agent loop in ACP mode; `agy` CLI is still used for catalog discovery, login and quota checks.
 - OpenCode 2.6.5 hides reasoning blocks by default in the TUI. Set `"session": { "thinking": "show" }` in `~/.config/opencode/cli.json` to show them by default, bind the `session.toggle.thinking` action under `keybinds` in `cli.json`, or run `opencode run --thinking` (add `--format json` to emit `reasoning` part events).
 - Session titles for `antigravity` are derived locally from the user's first request without spending a model turn.
+- Model entries expose the catalog's default effort as `experimental.defaultVariant` and preserve per-model `capabilities.temperature` overrides; catalog `supportsTemperature` metadata is propagated when present.
+- Images and PDFs are sent inline in Direct mode. Remote media URLs in prompt media or tool-result files are downloaded and inlined with a 15 MiB limit, 15-second timeout, redirect re-validation and private/loopback address blocking.
 - ATool is a runtime plugin: normal OpenCode updates do not need a new ATool build unless OpenCode's plugin or AI SDK hook contracts change. ATool does not auto-update; re-run the installer from a newer release to update.
 
 ## Limitations and safety
 
+- OpenCode 2.6.5 core only allows audio/video attachments on `generate-content`, `interactions` and `responses` APIs, not the AI SDK plugin route (`ai-sdk`); audio/video attachments are rejected by OpenCode before reaching ATool even though the Direct codec lowers them correctly.
 - Linux credential access depends on `secret-tool`/`libsecret-tools` and `agy`'s Linux keyring format; `ANTIGRAVITY_CREDENTIAL_JSON` is available as a fallback.
 - Model availability depends on the Antigravity plan; Claude/GPT codecs are implemented and tested against a fake Cloud Code server, not live-validated on a paid plan here.
 - Reuses the existing `agy` OAuth credential from the OS keychain; ATool does not write tokens to project files.

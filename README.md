@@ -10,7 +10,7 @@
   <a href="https://www.apple.com/macos/"><img src="https://img.shields.io/badge/platform-macOS-111827.svg" alt="Platform: macOS"></a>
   <a href="https://antigravity.google/download/"><img src="https://img.shields.io/badge/agy-%3E%3D1.5-4285F4.svg" alt="Antigravity CLI >= 1.5"></a>
   <a href="https://jx-0-rx.github.io/ATool/"><img src="https://img.shields.io/badge/docs-website-0ea5e9.svg" alt="Website"></a>
-  <a href="https://github.com/jx-0-rx/ATool/releases/latest"><img src="https://img.shields.io/badge/release-v0.3.1-2563eb.svg" alt="Latest release: v0.3.1"></a>
+  <a href="https://github.com/jx-0-rx/ATool/releases/latest"><img src="https://img.shields.io/badge/release-v0.3.2-2563eb.svg" alt="Latest release: v0.3.2"></a>
   <img src="https://img.shields.io/badge/status-experimental-f59e0b.svg" alt="Status: experimental">
 </p>
 
@@ -20,7 +20,8 @@ It is an unofficial community project, not affiliated with Google or OpenCode. W
 
 ## Highlights
 
-- **OpenCode-native provider runtime**: the provider is declared as `aisdk:antigravity-local` and served by the plugin's AI SDK hooks, so models, limits, modalities, variants, canonical icons and `model.cost` appear as regular OpenCode models under `antigravity/*`.
+- **OpenCode-native provider runtime**: the provider is declared as `aisdk:antigravity-local` and served by the plugin's AI SDK hooks, so models, limits, modalities, the catalog's default reasoning variant, variants, canonical icons and `model.cost` appear as regular OpenCode models under `antigravity/*`.
+- **Media handling**: images and PDF attachments are sent inline to Cloud Code; remote media URLs referenced by prompts or tool results are downloaded with SSRF, size, timeout and redirect guards before inlining.
 - **Typed failures and recovery**: Direct-mode Cloud Code errors are classified into OpenCode's native error kinds, so automatic retries, context compaction, media trimming and reasoning-signature recovery work through OpenCode's own session runner. Quota and authentication failures still finish with a clean friendly message and are not retried automatically.
 - **Cache affinity**: Direct requests use OpenCode's session affinity (shared with child and forked sessions) for provider-side prompt cache routing while stats stay scoped to the real session.
 - **Dynamic model catalog**: discovered from `agy acp` and enriched with `v1internal:fetchAvailableModels` (context/output limits, input modalities, thinking levels, provider family and exact variant API IDs).
@@ -167,6 +168,12 @@ You can also toggle thinking blocks at runtime with the `session.toggle.thinking
 
 Session titles for `antigravity` models are derived locally by the companion plugin from the user's first request (unwrapping OpenCode's title meta-prompt, including regeneration prompts), without spending a model turn.
 
+### Model metadata and attachments
+
+Model entries expose the catalog's preferred effort as OpenCode's `experimental.defaultVariant` (typically `medium`) and publish `capabilities.temperature` from the catalog's `supportsTemperature` metadata when present. Per-model overrides in `opencode.json` are preserved (for example `providers.antigravity.models["gemini-helium"].capabilities.temperature: false`).
+
+Images and PDFs are sent to Cloud Code as inline data. Remote media URLs referenced by prompt media or tool-result files are downloaded and inlined with a 15-second timeout, a 15 MiB limit, redirect re-validation and loopback/private-network blocking. Audio and video are lowered to inline data by the Direct codec, but OpenCode `2.6.5` core only permits audio/video attachments on the `generate-content`, `interactions` and `responses` APIs, not the AI SDK plugin route (`ai-sdk`); it therefore rejects audio/video attachments before ATool receives them.
+
 ### Equivalent API cost
 
 OpenCode receives the official `model.cost`, so `step_finish.cost` shows the native cost with long-context tiers. `/agy-usage` and `/agy-stats` add a per-turn breakdown (uncached input, cache read/write, output including reasoning), the applied rate and the cumulative total.
@@ -231,6 +238,7 @@ opencode api post "/api/rpc/antigravity-local/usage?location[directory]=." --dat
 - **Cross-platform installer, platform-dependent credentials:** the installer and core provider/plugin work on Windows, Linux and macOS (CI smoke-tests installation on all three). Linux credential access depends on `secret-tool`/`libsecret-tools` and `agy`'s Linux keyring format is less battle-tested than Windows; macOS uses Keychain (`security`). `ANTIGRAVITY_CREDENTIAL_JSON` remains available as an override everywhere.
 - **Plan-dependent model availability**: the model list comes from your Antigravity account. On an Antigravity Starter Quota account only Gemini Helium and Gemini 4 Hydrogen are exposed; Claude/GPT codecs are implemented and tested against a fake Cloud Code server, but not live-validated on a paid plan in this repository's test environment.
 - **Internal endpoints**: Direct mode uses the undocumented Cloud Code endpoints `v1internal:streamGenerateContent` and `v1internal:fetchAvailableModels`. They can change or break without notice. Antigravity ToS compliance has not been audited; use at your own discretion.
+- **Audio/video attachments on OpenCode 2.6.5**: OpenCode core only allows audio/video input media on the `generate-content`, `interactions` and `responses` APIs, and the AI SDK plugin route is named `ai-sdk`; OpenCode therefore rejects audio/video attachments before calling ATool even though the Direct codec lowers them correctly and unit tests cover them. Images and PDFs work in real OpenCode sessions. Remote media downloads are limited to 15 MiB / 15 seconds and block loopback and private network targets.
 - **Estimated cost**: costs are official-rate API equivalents, not an Antigravity invoice. Cache writes are counted only when the backend reports explicit cache-write fields; otherwise they remain `0` (which can slightly underestimate Claude costs).
 - **Companion plugin required for full UI**: without the companion plugin there is no dynamic catalog, AI SDK runtime hook, or `/agy-*` TUI commands; the legacy `provider.mjs` native entrypoint remains available for old `file://` configurations until the installer migrates them.
 
