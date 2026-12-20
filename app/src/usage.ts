@@ -89,7 +89,7 @@ export function parseUsageJson(raw: string): UsageGroup[] {
 
 const DEFAULT_USAGE_TIMEOUT_MS = 12_000
 const USAGE_CACHE_TTL_MS = 60_000
-const USAGE_STALE_TTL_MS = 10 * 60_000
+const USAGE_STALE_TTL_MS = 30 * 60_000
 
 interface UsageCacheEntry {
   readonly at: number
@@ -102,7 +102,7 @@ const usageRequests = new Map<string, Promise<UsageGroup[]>>()
 export interface RunAgyUsageOptions {
   readonly env?: NodeJS.ProcessEnv
   readonly timeoutMs?: number
-  /** How long a successful result is reused. Set to 0 to always run `agy usage`. */
+  /** How long a fresh result is reused before a background refresh starts. Set to 0 to refresh every call. */
   readonly cacheTtlMs?: number
   readonly forceRefresh?: boolean
 }
@@ -113,16 +113,7 @@ export function clearUsageCache(): void {
   usageRequests.clear()
 }
 
-export function runAgyUsage(
-  binary: string,
-  options?: RunAgyUsageOptions,
-): Promise<UsageGroup[]> {
-  const now = Date.now()
-  const cached = usageCache.get(binary)
-  const ttl = options?.cacheTtlMs ?? USAGE_CACHE_TTL_MS
-  if (!options?.forceRefresh && cached && ttl > 0 && now - cached.at < ttl) {
-    return Promise.resolve(cached.groups)
-  }
+function startUsageRequest(binary: string, options?: RunAgyUsageOptions): Promise<UsageGroup[]> {
   const inflight = usageRequests.get(binary)
   if (inflight) return inflight
 
@@ -157,6 +148,26 @@ export function runAgyUsage(
   })
   usageRequests.set(binary, request)
   return request
+}
+
+export function runAgyUsage(
+  binary: string,
+  options?: RunAgyUsageOptions,
+): Promise<UsageGroup[]> {
+  const now = Date.now()
+  const cached = usageCache.get(binary)
+  const ttl = options?.cacheTtlMs ?? USAGE_CACHE_TTL_MS
+  if (!options?.forceRefresh && cached) {
+    const age = now - cached.at
+    if (ttl > 0 && age < ttl) return Promise.resolve(cached.groups)
+    if (age < USAGE_STALE_TTL_MS) {
+      // Stale-while-revalidate: return the cached quota immediately and refresh
+      // in the background so the next open has fresh data without blocking.
+      void startUsageRequest(binary, options)
+      return Promise.resolve(cached.groups)
+    }
+  }
+  return startUsageRequest(binary, options)
 }
 
 function asNumber(value: unknown): number | undefined {
