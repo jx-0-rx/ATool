@@ -66,7 +66,7 @@ opencode api post "/api/rpc/antigravity-local/mode?location[directory]=." --data
 
 Or run `/agy-status` in the TUI. From a repository clone or manually extracted archive, `node install.mjs check` (or `check.ps1` / `check.sh`) prints local diagnostics.
 
-Expected: `opencode models` lists `antigravity/*` models (availability depends on the Antigravity plan). TUI commands available: `/agy-mode`, `/agy-usage`, `/agy-stats`, `/agy-status`, `/agy-reload`.
+Expected: `opencode models` lists `antigravity/*` models (availability depends on the Antigravity plan). TUI commands available: `/agy-mode`, `/agy-usage`, `/agy-stats`, `/agy-status`, `/agy-reload`, `/agy-update`.
 
 ## 4. CLI and automation overrides
 
@@ -80,6 +80,7 @@ node install.mjs uninstall --config-dir /path/to/opencode --no-reload
 
 - Wrappers: `install.ps1` / `uninstall.ps1` / `check.ps1` (Windows) and `install.sh` / `uninstall.sh` / `check.sh` (Linux/macOS) all delegate to `install.mjs`.
 - Online overrides: `ATOOL_ARCHIVE_URL`, `ATOOL_CONFIG_DIR`, `ATOOL_NO_RELOAD=1`.
+- In-app updater: `/agy-update [check|install]` in the TUI, or RPC `checkUpdate` / `installUpdate`; environment `ATOOL_DISABLE_UPDATE_CHECK=1` (disable TUI startup check), `ATOOL_RELEASE_API_URL` (custom HTTPS release feed), `GITHUB_TOKEN` / `GH_TOKEN` (GitHub API rate limits).
 - Config directory precedence: `--config-dir`, `OPENCODE_CONFIG_DIR`, `ATOOL_CONFIG_DIR`, `~/.config/opencode`.
 
 ## 5. Report limitations honestly

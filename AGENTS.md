@@ -9,7 +9,7 @@ ATool is a local Google Antigravity integration for OpenCode V2 (provider + comp
 - `install.mjs` — cross-platform Node.js 18+ installer CLI (`install`, `uninstall`, `check`).
 - `install.ps1` / `uninstall.ps1` / `check.ps1` and `install.sh` / `uninstall.sh` / `check.sh` — thin OS wrappers around `install.mjs`.
 - `app/provider/` - Direct/ACP runtime bundle (`provider.ts` / `direct.ts` source, bundled to `provider.mjs`; exports `model()` for legacy configs and `getDirectManager()` for the plugin).
-- `app/src/` - companion plugin plus TUI keymap layer. Registers `aisdk:antigravity-local` SDK/language hooks, dynamic catalog, permissions, title hook, login and RPC/TUI.
+- `app/src/` - companion plugin plus TUI keymap layer. Registers `aisdk:antigravity-local` SDK/language hooks, dynamic catalog, permissions, title hook, login, updater and RPC/TUI.
 - `app/assets/icons/` — monochrome SVG icon shapes derived from original provider logos.
 - `docs/` — GitHub Pages site, SVG diagrams, online installers and machine-readable agent docs.
 

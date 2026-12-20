@@ -61,7 +61,7 @@ opencode run -m "antigravity/gemini-helium" "Reply with OK"
 opencode api post "/api/rpc/antigravity-local/status?location[directory]=." --data '{"input":{}}'
 ```
 
-Expected: `antigravity/*` models are listed (which models appear depends on the Antigravity plan) and TUI commands `/agy-mode`, `/agy-usage`, `/agy-stats`, `/agy-status`, `/agy-reload` are available. From a repository clone or extracted archive, `node install.mjs check` (or `check.ps1` / `check.sh`) adds local diagnostics.
+Expected: `antigravity/*` models are listed (which models appear depends on the Antigravity plan) and TUI commands `/agy-mode`, `/agy-usage`, `/agy-stats`, `/agy-status`, `/agy-reload`, `/agy-update` are available. From a repository clone or extracted archive, `node install.mjs check` (or `check.ps1` / `check.sh`) adds local diagnostics.
 
 ## Uninstall
 
@@ -86,6 +86,7 @@ Default leader shortcuts use the TUI leader key (`ctrl+x` by default).
 - `/agy-stats` (`<leader>shift+v`) - session-only usage and recent turns; local file read, no `agy usage` call
 - `/agy-status` (`<leader>shift+s`) - provider status, transport, model count, `agy` path and last error
 - `/agy-reload` (`<leader>shift+r`) - re-discover models and refresh limits/modalities/variants (runs `agy acp`, takes a few seconds)
+- `/agy-update [check|install]` (`<leader>shift+u`) - check GitHub for an ATool update and install it after confirmation; verifies the release SHA-256 checksum, runs the bundled installer and needs a reload/restart afterwards
 
 Model entries expose OpenCode's `canonical` provider ID (`google`, `anthropic`, `openai`) so Remote/mobile clients draw the maker SVG logo for the custom `antigravity` provider.
 
@@ -96,7 +97,8 @@ Model entries expose OpenCode's `canonical` provider ID (`google`, `anthropic`, 
 - Session titles for `antigravity` are derived locally from the user's first request without spending a model turn.
 - Model entries expose the catalog's default effort as `experimental.defaultVariant` and preserve per-model `capabilities.temperature` overrides; catalog `supportsTemperature` metadata is propagated when present.
 - Images and PDFs are sent inline in Direct mode. Remote media URLs in prompt media or tool-result files are downloaded and inlined with a 15 MiB limit, 15-second timeout, redirect re-validation and private/loopback address blocking.
-- ATool is a runtime plugin: normal OpenCode updates do not need a new ATool build unless OpenCode's plugin or AI SDK hook contracts change. ATool does not auto-update; re-run the installer from a newer release to update.
+- ATool is a runtime plugin: normal OpenCode updates do not need a new ATool build unless OpenCode's plugin or AI SDK hook contracts change.
+- ATool updates itself through `/agy-update` or the `antigravity-local/checkUpdate` and `installUpdate` RPCs: it checks the GitHub latest release, verifies the `ATool-<tag>.sha256` checksum, downloads the platform archive, validates its version and runs the bundled installer with config backups (restoring on failure). Restart OpenCode or reload afterwards. Updates are never installed silently; the TUI only shows a cached daily toast when a newer release exists (opt out with `ATOOL_DISABLE_UPDATE_CHECK=1`). `ATOOL_RELEASE_API_URL` overrides the HTTPS feed (loopback HTTP allowed for local tests); `GITHUB_TOKEN`/`GH_TOKEN` raise GitHub API limits.
 
 ## Limitations and safety
 

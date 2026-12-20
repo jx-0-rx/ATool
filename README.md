@@ -10,7 +10,7 @@
   <a href="https://www.apple.com/macos/"><img src="https://img.shields.io/badge/platform-macOS-111827.svg" alt="Platform: macOS"></a>
   <a href="https://antigravity.google/download/"><img src="https://img.shields.io/badge/agy-%3E%3D1.5-4285F4.svg" alt="Antigravity CLI >= 1.5"></a>
   <a href="https://jx-0-rx.github.io/ATool/"><img src="https://img.shields.io/badge/docs-website-0ea5e9.svg" alt="Website"></a>
-  <a href="https://github.com/jx-0-rx/ATool/releases/latest"><img src="https://img.shields.io/badge/release-v0.3.2-2563eb.svg" alt="Latest release: v0.3.2"></a>
+  <a href="https://github.com/jx-0-rx/ATool/releases/latest"><img src="https://img.shields.io/badge/release-v0.4.0-2563eb.svg" alt="Latest release: v0.4.0"></a>
   <img src="https://img.shields.io/badge/status-experimental-f59e0b.svg" alt="Status: experimental">
 </p>
 
@@ -30,7 +30,8 @@ It is an unofficial community project, not affiliated with Google or OpenCode. W
   - **ACP** (fallback): `agy acp` runs its own agent loop, tools and session; ATool bridges permissions and streams updates.
 - **Quota and cost visibility**: `/agy-usage` and `/agy-stats` show weekly quota, context/cache usage, tokens, reasoning, per-turn breakdown and cumulative **equivalent API cost** based on official list prices.
 - **Local titles and reasoning passthrough**: session titles are derived locally from the user's request without spending a model turn, and Direct-mode thought summaries are forwarded as OpenCode reasoning parts with signatures preserved.
-- **TUI integration**: five commands in the `Ctrl+P` palette under **Antigravity**, with default leader shortcuts and matching slash commands.
+- **TUI integration**: six commands in the `Ctrl+P` palette under **Antigravity**, with default leader shortcuts and matching slash commands.
+- **Built-in updater**: `/agy-update` checks the latest GitHub release, shows notes, verifies the SHA-256 checksum, runs the bundled installer with config backups and prompts for a restart. A cached daily startup check shows a toast when a newer release is available (no silent installs).
 - **Local-first credentials**: reuses the existing `agy` credential from the OS keychain; ATool does not write tokens to project files.
 
 ## How it works
@@ -67,7 +68,15 @@ It is an unofficial community project, not affiliated with Google or OpenCode. W
 
 ### Updates and compatibility
 
-ATool is loaded by OpenCode as a runtime plugin and AI SDK provider, so a normal OpenCode update does not require a new ATool build as long as OpenCode's plugin and AI SDK hook contracts remain compatible (validated with OpenCode `2.6.5`). OpenCode V2 plugin APIs are still evolving; a future breaking hook change may require an updated ATool release. ATool is installed locally and does not auto-update: re-run the installer from a newer release (or update a clone and run `node install.mjs install`), then reload OpenCode.
+ATool is loaded by OpenCode as a runtime plugin and AI SDK provider, so a normal OpenCode update does not require a new ATool build as long as OpenCode's plugin and AI SDK hook contracts remain compatible (validated with OpenCode `2.6.5`). OpenCode V2 plugin APIs are still evolving; a future breaking hook change may require an updated ATool release.
+
+ATool includes a built-in updater:
+
+- **Check and install from the TUI**: `/agy-update` checks GitHub, shows release notes and installs after confirmation. `/agy-update check` only reports; `/agy-update install` skips the confirmation dialog.
+- **Integrity and rollback**: the updater downloads the platform archive (`ATool.zip` on Windows, `ATool.tar.gz` on Unix), requires and verifies the release's `ATool-<tag>.sha256` checksum asset, validates the extracted version, runs the bundled `install.mjs install --config-dir <dir> --no-reload` (which backs up `opencode.json`), and restores the previous installed files if installation fails.
+- **Restart required**: updated files load after restarting OpenCode or running `opencode reload`; the updater does not restart the service itself.
+- **Startup notification**: the TUI runs a cached daily update check and shows a toast once when a newer release exists. It never installs automatically. Set `ATOOL_DISABLE_UPDATE_CHECK=1` to opt out.
+- **Environment**: `ATOOL_RELEASE_API_URL` overrides the release feed (HTTPS required, loopback HTTP allowed for local testing); `GITHUB_TOKEN` or `GH_TOKEN` can raise GitHub API rate limits. The updater needs Node.js 18+ on `PATH` (falls back to standard install locations) to execute the bundled installer.
 
 ## Installation
 
@@ -141,8 +150,9 @@ In the TUI:
 | `/agy-stats` | `<leader>shift+v` | Antigravity: session usage and cache | Session-only view: cumulative totals and recent turns per session. |
 | `/agy-status` | `<leader>shift+s` | Antigravity: provider status | Active transport, model count, `agy` binary path and last provider error. |
 | `/agy-reload` (alias `/agy-models`) | `<leader>shift+r` | Antigravity: reload model catalog | Re-discovers models from `agy acp` and refreshes limits, modalities and variant IDs. |
+| `/agy-update [check\|install]` | `<leader>shift+u` | Antigravity: check for ATool updates | Checks GitHub for a newer ATool release, verifies its SHA-256 checksum and installs it after confirmation. |
 
-The default leader key is `ctrl+x`. `/agy-stats` only reads local session statistics and `/agy-usage` caches the weekly quota for 60 seconds (prefetched after the plugin loads; older entries are returned immediately and refreshed in the background), so both open quickly; `/agy-reload` re-runs `agy acp` discovery and takes a few seconds while showing a progress toast.
+The default leader key is `ctrl+x`. `/agy-stats` only reads local session statistics and `/agy-usage` caches the weekly quota for 60 seconds (prefetched after the plugin loads; older entries are returned immediately and refreshed in the background), so both open quickly; `/agy-reload` re-runs `agy acp` discovery and takes a few seconds while showing a progress toast. `/agy-update` runs the bundled installer with `--no-reload` after verifying the release checksum; restart OpenCode or run `opencode reload` afterwards to load the new version.
 
 In the CLI model picker, models used recently appear under **Recent** and are intentionally removed from their provider group so they are not listed twice. The full model names stay visible in the CLI/API; OpenCode Remote/mobile deliberately uses compact names in list rows (for example `Gemini Neon` → `Neon`, `Claude Opus 5.5` → `Opus 5.5`).
 
@@ -225,6 +235,9 @@ opencode api post "/api/rpc/antigravity-local/mode?location[directory]=." --data
 opencode api post "/api/rpc/antigravity-local/usage?location[directory]=." --data '{"input":{}}'
 # Session statistics only; skips the `agy usage --json` call:
 opencode api post "/api/rpc/antigravity-local/usage?location[directory]=." --data '{"input":{"includeQuota":false}}'
+# ATool updater (check first, then install if an update is available):
+opencode api post "/api/rpc/antigravity-local/checkUpdate?location[directory]=." --data '{"input":{}}'
+opencode api post "/api/rpc/antigravity-local/installUpdate?location[directory]=." --data '{"input":{}}'
 ```
 
 ## Security and privacy
@@ -240,6 +253,7 @@ opencode api post "/api/rpc/antigravity-local/usage?location[directory]=." --dat
 - **Internal endpoints**: Direct mode uses the undocumented Cloud Code endpoints `v1internal:streamGenerateContent` and `v1internal:fetchAvailableModels`. They can change or break without notice. Antigravity ToS compliance has not been audited; use at your own discretion.
 - **Audio/video attachments on OpenCode 2.6.5**: OpenCode core only allows audio/video input media on the `generate-content`, `interactions` and `responses` APIs, and the AI SDK plugin route is named `ai-sdk`; OpenCode therefore rejects audio/video attachments before calling ATool even though the Direct codec lowers them correctly and unit tests cover them. Images and PDFs work in real OpenCode sessions. Remote media downloads are limited to 15 MiB / 15 seconds and block loopback and private network targets.
 - **Estimated cost**: costs are official-rate API equivalents, not an Antigravity invoice. Cache writes are counted only when the backend reports explicit cache-write fields; otherwise they remain `0` (which can slightly underestimate Claude costs).
+- **Updater**: installs only releases published on GitHub that include the matching `ATool-<tag>.sha256` checksum asset and require extraction via built-in Windows `tar`/PowerShell or Unix `tar`/`unzip` plus Node.js 18+ for the installer; it never installs silently and requires an OpenCode reload/restart after updating. Custom release feeds via `ATOOL_RELEASE_API_URL` are trusted as configured (checksum verification binds the archive to that feed's checksum asset).
 - **Companion plugin required for full UI**: without the companion plugin there is no dynamic catalog, AI SDK runtime hook, or `/agy-*` TUI commands; the legacy `provider.mjs` native entrypoint remains available for old `file://` configurations until the installer migrates them.
 
 ## Troubleshooting

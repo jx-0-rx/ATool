@@ -71,6 +71,8 @@ jobs:
             'app/src/index.ts',
             'app/src/direct-language-model.ts',
             'app/src/tui.ts',
+            'app/src/update.ts',
+            'app/src/runtime.ts',
             'app/assets/icons/sprite.svg',
             'docs/index.html',
             'docs/banner.svg',

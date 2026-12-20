@@ -214,6 +214,43 @@ export const AntigravityRpc = Rpc.define({
         additionalProperties: false,
       },
     },
+    checkUpdate: {
+      input: emptyInput,
+      output: {
+        type: "object",
+        properties: {
+          currentVersion: { type: "string" },
+          latestVersion: { type: "string" },
+          updateAvailable: { type: "boolean" },
+          releaseName: { type: "string" },
+          releaseUrl: { type: "string" },
+          publishedAt: { type: "string" },
+          notes: { type: "string" },
+          archiveName: { type: "string" },
+        },
+        required: ["currentVersion", "latestVersion", "updateAvailable"],
+        additionalProperties: false,
+      },
+    },
+    installUpdate: {
+      input: emptyInput,
+      output: {
+        type: "object",
+        properties: {
+          updated: { type: "boolean" },
+          currentVersion: { type: "string" },
+          latestVersion: { type: "string" },
+          installedVersion: { type: "string" },
+          reloadRequired: { type: "boolean" },
+          releaseName: { type: "string" },
+          releaseUrl: { type: "string" },
+          notes: { type: "string" },
+          archiveName: { type: "string" },
+        },
+        required: ["updated", "currentVersion", "latestVersion", "installedVersion", "reloadRequired"],
+        additionalProperties: false,
+      },
+    },
   },
   events: {},
 })

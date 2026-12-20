@@ -2,14 +2,118 @@ import { Plugin } from "@opencode/plugin/tui"
 import { normalizeTransport, type AntigravityTransport } from "./mode.ts"
 import { AntigravityRpc } from "./rpc.ts"
 import { buildUsageMessage, type UsageMessageOptions } from "./usage-format.ts"
+import {
+  checkForUpdateCached,
+  markUpdateNotified,
+  resolveCurrentVersion,
+  wasUpdateNotified,
+} from "./update.ts"
 
 function transportLabel(transport: string): string {
   return transport === "direct" ? "Direct (OpenCode harness)" : "ACP (agy acp, fallback)"
 }
 
+function updateNotes(notes: string | undefined): string {
+  const text = typeof notes === "string" ? notes.trim() : ""
+  if (!text) return ""
+  return text.length > 1200 ? `${text.slice(0, 1197)}...` : text
+}
+
+function currentVersionLabel(): string {
+  try {
+    return resolveCurrentVersion()
+  } catch {
+    return "?"
+  }
+}
+
 export default Plugin.define({
   id: "antigravity-local.tui",
   setup(context) {
+    const notifyAvailableUpdate = async () => {
+      if (process.env.ATOOL_DISABLE_UPDATE_CHECK === "1") return
+      try {
+        const result = await checkForUpdateCached()
+        if (!result.updateAvailable || wasUpdateNotified(result.latestVersion)) return
+        markUpdateNotified(result.latestVersion)
+        context.ui.toast.show({
+          title: "Antigravity",
+          message: `ATool v${result.latestVersion} is available (current v${result.currentVersion}). Run /agy-update to install.`,
+          variant: "info",
+          duration: 8000,
+        })
+      } catch {}
+    }
+
+    const runUpdate = async (input?: string) => {
+      const raw = typeof input === "string" ? input.trim().toLowerCase() : ""
+      if (raw && raw !== "check" && raw !== "install") {
+        context.ui.toast.show({
+          title: "Antigravity",
+          message: `Unknown update option "${raw}". Use /agy-update, /agy-update check or /agy-update install.`,
+          variant: "warning",
+        })
+        return
+      }
+      try {
+        const client = context.client as any
+        const check = await client.rpc(AntigravityRpc).checkUpdate({})
+        const current = String(check?.currentVersion ?? currentVersionLabel())
+        const latest = String(check?.latestVersion ?? current)
+        if (!check?.updateAvailable) {
+          context.ui.toast.show({
+            title: "Antigravity",
+            message: `ATool is up to date (v${current}).`,
+            variant: "success",
+          })
+          return
+        }
+        const lines = [`ATool v${latest} is available (current v${current}).`]
+        if (check.releaseName) lines.push(String(check.releaseName))
+        if (check.releaseUrl) lines.push(String(check.releaseUrl))
+        const notes = updateNotes(check.notes)
+        if (notes) lines.push("", notes)
+        if (raw === "check") {
+          lines.push("", "Run /agy-update or /agy-update install to update.")
+          await context.ui.dialog.alert({ title: "Antigravity - ATool update", message: lines.join("\n") })
+          return
+        }
+        if (raw !== "install") {
+          const confirmed = await context.ui.dialog.confirm({
+            title: "Antigravity - ATool update available",
+            message: `${lines.join("\n")}\n\nThe update is verified against its SHA-256 checksum and OpenCode will need to be reloaded afterwards.`,
+            label: { confirm: "Update ATool", cancel: "Later" },
+          })
+          if (!confirmed) return
+        }
+        context.ui.toast.show({
+          title: "Antigravity",
+          message: `Downloading and installing ATool v${latest}...`,
+          variant: "info",
+        })
+        const result = await client.rpc(AntigravityRpc).installUpdate({})
+        if (!result?.updated) {
+          context.ui.toast.show({
+            title: "Antigravity",
+            message: `ATool is already up to date (v${result?.installedVersion ?? current}).`,
+            variant: "info",
+          })
+          return
+        }
+        context.ui.toast.show({
+          title: "Antigravity",
+          message: `ATool updated to v${result.installedVersion}. Restart OpenCode (or run "opencode reload") to apply it.`,
+          variant: "success",
+          duration: 10000,
+        })
+      } catch (error) {
+        context.ui.toast.show({
+          title: "Antigravity",
+          message: `Could not update ATool: ${error instanceof Error ? error.message : String(error)}`,
+          variant: "error",
+        })
+      }
+    }
     const showUsage = async (
       title: string,
       options: UsageMessageOptions = {},
@@ -44,6 +148,7 @@ export default Plugin.define({
         const status = await client.rpc(AntigravityRpc).status({})
         const active: AntigravityTransport = status?.transport === "acp" ? "acp" : "direct"
         const lines = [
+          `ATool: v${currentVersionLabel()}`,
           `Transport: ${transportLabel(active)}`,
           `Connected: ${status?.connected ? "yes" : "no"}`,
           `Models: ${typeof status?.modelCount === "number" ? status.modelCount : "?"}`,
@@ -220,7 +325,20 @@ export default Plugin.define({
           slash: { name: "agy-reload", aliases: ["antigravity-reload", "agy-models"] },
           run: () => reloadModels(),
         },
+        {
+          id: "antigravity.update",
+          title: "Antigravity: check for ATool updates",
+          description:
+            "Check GitHub for a newer ATool release and install it after confirmation. Accepts `check` or `install`.",
+          group: "Antigravity",
+          bind: "<leader>shift+u",
+          palette: true,
+          slash: { name: "agy-update", aliases: ["antigravity-update"], arguments: true },
+          run: (input) => runUpdate(input),
+        },
       ],
     }))
+
+    void notifyAvailableUpdate()
   },
 })

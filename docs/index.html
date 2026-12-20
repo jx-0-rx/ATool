@@ -216,10 +216,11 @@
           <tr><td><code>/agy-stats</code></td><td><code>&lt;leader&gt;shift+v</code></td><td>Antigravity: session usage and cache</td><td>Session-only cumulative totals and recent turns.</td></tr>
           <tr><td><code>/agy-status</code></td><td><code>&lt;leader&gt;shift+s</code></td><td>Antigravity: provider status</td><td>Active transport, model count, <code>agy</code> path and last error.</td></tr>
           <tr><td><code>/agy-reload</code></td><td><code>&lt;leader&gt;shift+r</code></td><td>Antigravity: reload model catalog</td><td>Re-discover models and refresh limits, modalities and variant IDs.</td></tr>
+          <tr><td><code>/agy-update [check|install]</code></td><td><code>&lt;leader&gt;shift+u</code></td><td>Antigravity: check for ATool updates</td><td>Check GitHub for a newer release, verify its SHA-256 checksum and install it after confirmation.</td></tr>
         </tbody>
       </table>
     </div>
-    <p style="margin-top:12px;color:var(--muted);font-size:14px">The default leader key is <code>ctrl+x</code>. <code>/agy-stats</code> reads local session stats instantly; <code>/agy-usage</code> caches the weekly quota for 60 seconds and prefetches it after load.</p>
+    <p style="margin-top:12px;color:var(--muted);font-size:14px">The default leader key is <code>ctrl+x</code>. <code>/agy-stats</code> reads local session stats instantly; <code>/agy-usage</code> caches the weekly quota for 60 seconds and prefetches it after load. <code>/agy-update</code> installs with the bundled installer and asks you to reload or restart OpenCode; a cached daily check also shows a toast when a newer release exists.</p>
   </section>
 
   <section class="section" id="install">
