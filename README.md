@@ -134,7 +134,7 @@ In the TUI:
 | `/agy-status` | `<leader>shift+s` | Antigravity: provider status | Active transport, model count, `agy` binary path and last provider error. |
 | `/agy-reload` (alias `/agy-models`) | `<leader>shift+r` | Antigravity: reload model catalog | Re-discovers models from `agy acp` and refreshes limits, modalities and variant IDs. |
 
-The default leader key is `ctrl+x`. `/agy-stats` only reads local session statistics and `/agy-usage` caches the weekly quota for 60 seconds (prefetched after the plugin loads), so both open quickly; `/agy-reload` re-runs `agy acp` discovery and takes a few seconds while showing a progress toast.
+The default leader key is `ctrl+x`. `/agy-stats` only reads local session statistics and `/agy-usage` caches the weekly quota for 60 seconds (prefetched after the plugin loads; older entries are returned immediately and refreshed in the background), so both open quickly; `/agy-reload` re-runs `agy acp` discovery and takes a few seconds while showing a progress toast.
 
 In the CLI model picker, models used recently appear under **Recent** and are intentionally removed from their provider group so they are not listed twice. The full model names stay visible in the CLI/API; OpenCode Remote/mobile deliberately uses compact names in list rows (for example `Gemini Neon` → `Neon`, `Claude Opus 5.5` → `Opus 5.5`).
 

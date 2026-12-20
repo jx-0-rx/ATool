@@ -45938,7 +45938,7 @@ function calculateApiCost(modelID, usage, options4) {
 
 // src/usage.ts
 var PROVIDER_STATS_FILE = process.env.ANTIGRAVITY_PROVIDER_STATS_FILE?.trim() || path3.join(os2.homedir(), ".config", "opencode", "antigravity-provider-stats.json");
-var USAGE_STALE_TTL_MS = 10 * 6e4;
+var USAGE_STALE_TTL_MS = 30 * 6e4;
 var COST_NUMBER_FIELDS = [
   "costUsd",
   "costInputUsd",

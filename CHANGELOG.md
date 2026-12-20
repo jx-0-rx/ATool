@@ -8,7 +8,7 @@ All notable changes to ATool are documented in this file.
 
 - OpenCode Remote/mobile now shows the model maker's bundled SVG logo (Google, Anthropic or OpenAI) instead of a generic letter placeholder: the companion plugin publishes the `canonical` provider ID on every model entry.
 - `/agy-stats` no longer waits for `agy usage --json`; the RPC accepts `includeQuota: false` and returns local session statistics immediately.
-- `/agy-usage` caches quota results for 60 seconds with stale fallback, shortens the timeout from 20s to 12s, and warms the cache after the plugin loads, so opening the dialog is fast.
+- `/agy-usage` caches quota results for 60 seconds (prefetched after load; stale entries are returned immediately and refreshed in the background up to 30 minutes), shortens the timeout from 20s to 12s, and falls back to the last successful snapshot on errors.
 - Model catalog refreshes deduplicate concurrent requests, and `/agy-reload` shows an immediate progress toast while `agy acp` discovery runs.
 
 ### Added
