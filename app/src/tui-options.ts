@@ -1,19 +1,40 @@
-export const TUI_COMMAND_KEYS = ["mode", "usage", "stats", "status", "reload", "update"] as const
+export const TUI_COMMAND_KEYS = [
+  "mode",
+  "task",
+  "toggle",
+  "import",
+  "sync",
+  "usage",
+  "stats",
+  "status",
+  "reload",
+  "update",
+  "sidebar",
+  "ui",
+] as const
 export type TuiCommandKey = (typeof TUI_COMMAND_KEYS)[number]
 
 export interface TuiCommandDefaults {
   readonly key: TuiCommandKey
   readonly id: string
   readonly defaultBind: string
+  /** Whether the command is shown in the Ctrl+P palette by default. */
+  readonly defaultPalette?: boolean
 }
 
 export const TUI_COMMAND_DEFAULTS: Readonly<Record<TuiCommandKey, TuiCommandDefaults>> = {
-  mode: { key: "mode", id: "antigravity.mode", defaultBind: "<leader>d" },
-  usage: { key: "usage", id: "antigravity.usage", defaultBind: "<leader>v" },
-  stats: { key: "stats", id: "antigravity.stats", defaultBind: "<leader>shift+v" },
-  status: { key: "status", id: "antigravity.status", defaultBind: "<leader>shift+s" },
-  reload: { key: "reload", id: "antigravity.reload", defaultBind: "<leader>shift+r" },
-  update: { key: "update", id: "antigravity.update", defaultBind: "<leader>shift+u" },
+  mode: { key: "mode", id: "antigravity.mode", defaultBind: "<leader>d", defaultPalette: true },
+  task: { key: "task", id: "antigravity.task", defaultBind: "<leader>shift+t", defaultPalette: true },
+  toggle: { key: "toggle", id: "antigravity.toggle", defaultBind: "tab", defaultPalette: false },
+  import: { key: "import", id: "antigravity.import", defaultBind: "<leader>shift+i", defaultPalette: true },
+  sync: { key: "sync", id: "antigravity.sync", defaultBind: "<leader>shift+y", defaultPalette: true },
+  usage: { key: "usage", id: "antigravity.usage", defaultBind: "<leader>v", defaultPalette: true },
+  stats: { key: "stats", id: "antigravity.stats", defaultBind: "<leader>shift+v", defaultPalette: true },
+  status: { key: "status", id: "antigravity.status", defaultBind: "<leader>shift+s", defaultPalette: true },
+  reload: { key: "reload", id: "antigravity.reload", defaultBind: "<leader>shift+r", defaultPalette: true },
+  update: { key: "update", id: "antigravity.update", defaultBind: "<leader>shift+u", defaultPalette: true },
+  sidebar: { key: "sidebar", id: "antigravity.sidebar", defaultBind: "<leader>shift+l", defaultPalette: false },
+  ui: { key: "ui", id: "antigravity.ui", defaultBind: "<leader>shift+g", defaultPalette: true },
 }
 
 export interface TuiCommandSettings {
@@ -107,7 +128,12 @@ function defaultCommandSettings(): Record<TuiCommandKey, TuiCommandSettings> {
   return Object.fromEntries(
     TUI_COMMAND_KEYS.map((key) => [
       key,
-      { enabled: true, palette: true, slash: true, bind: TUI_COMMAND_DEFAULTS[key].defaultBind },
+      {
+        enabled: true,
+        palette: TUI_COMMAND_DEFAULTS[key].defaultPalette !== false,
+        slash: true,
+        bind: TUI_COMMAND_DEFAULTS[key].defaultBind,
+      },
     ]),
   ) as Record<TuiCommandKey, TuiCommandSettings>
 }
@@ -143,7 +169,7 @@ export function resolveTuiOptions(raw: unknown): ResolvedTuiOptions {
     return { enabled: false, updateNotifications: false, commands: disabledCommands() }
   }
 
-  const palette = raw.palette !== false
+  const palette = typeof raw.palette === "boolean" ? raw.palette : undefined
   const slash = raw.slash !== false
   const shortcuts = raw.shortcuts
   const globalShortcutOff = shortcuts === false
@@ -161,10 +187,11 @@ export function resolveTuiOptions(raw: unknown): ResolvedTuiOptions {
         : shortcutBind !== undefined
           ? shortcutBind
           : fallbackBind
+    const paletteDefault = palette ?? (TUI_COMMAND_DEFAULTS[key].defaultPalette !== false)
     const commandEnabled = override?.enabled !== false
     commands[key] = {
       enabled: commandEnabled,
-      palette: commandEnabled && palette && override?.palette !== false,
+      palette: commandEnabled && paletteDefault && override?.palette !== false,
       slash: commandEnabled && slash && override?.slash !== false,
       bind: commandEnabled ? bind : false,
     }

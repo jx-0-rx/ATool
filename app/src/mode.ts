@@ -148,91 +148,103 @@ export function readTransportFromConfig(config: unknown): AntigravityTransport |
   return undefined
 }
 
-export function readTransport(options?: {
+export const TRANSPORT_STATE_FILE = "antigravity-transport.json"
+
+type TransportReadOptions = {
   readonly configPath?: string
+  readonly transportPath?: string
   readonly env?: NodeJS.ProcessEnv
-}): AntigravityTransport {
-  const env = options?.env ?? process.env
-  const fromEnv = normalizeTransport(env?.[TRANSPORT_ENV])
-  if (fromEnv) return fromEnv
-  const config = readConfigFile(options?.configPath ?? defaultConfigPath())
-  return readTransportFromConfig(config) ?? DEFAULT_TRANSPORT
+}
+
+interface PersistedTransportState {
+  readonly transport: AntigravityTransport
+  readonly configTransport: AntigravityTransport | null
+}
+
+export function defaultTransportStatePath(options?: { readonly configPath?: string }): string {
+  const override = process.env.ATOOL_TRANSPORT_FILE?.trim()
+  if (override) return path.resolve(override)
+  const configPath = options?.configPath ?? defaultConfigPath()
+  return path.join(path.dirname(configPath), TRANSPORT_STATE_FILE)
+}
+
+function parseTransportState(raw: unknown): PersistedTransportState | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined
+  const transport = normalizeTransport((raw as Record<string, unknown>).transport)
+  if (!transport) return undefined
+  return {
+    transport,
+    configTransport: normalizeTransport((raw as Record<string, unknown>).configTransport) ?? null,
+  }
+}
+
+function readTransportState(file: string): PersistedTransportState | undefined {
+  try {
+    return parseTransportState(JSON.parse(fs.readFileSync(file, "utf8")))
+  } catch {
+    return undefined
+  }
 }
 
 /**
- * Resolves the active transport. The environment override is meant for tests
- * and diagnostics; `settings.transport` is the value captured when the model
- * was built and is only a fallback when the config file cannot be read.
+ * Resolves the active transport without mutating opencode.json.
+ *
+ * Precedence: environment override > live transport state file (while the
+ * config option it was based on is unchanged) > `plugins[].options.transport`
+ * in opencode.json > caller fallback. Editing `options.transport` in
+ * opencode.json therefore still overrides a stale live state file.
  */
-export function resolveTransport(settingsTransport?: unknown, options?: {
-  readonly configPath?: string
-  readonly env?: NodeJS.ProcessEnv
-}): AntigravityTransport {
+function readConfiguredTransport(options?: TransportReadOptions): AntigravityTransport | undefined {
+  const configPath = options?.configPath ?? defaultConfigPath()
+  const config = readConfigFile(configPath)
+  const fromConfig = readTransportFromConfig(config) ?? null
+  const statePath = options?.transportPath ?? defaultTransportStatePath({ configPath })
+  const state = readTransportState(statePath)
+  if (state) {
+    // While opencode.json is temporarily unreadable (or absent), keep using
+    // the live sidecar instead of briefly falling back to the default mode.
+    if (config === undefined) return state.transport
+    if (state.configTransport === fromConfig) return state.transport
+  }
+  return fromConfig ?? undefined
+}
+
+export function readTransport(options?: TransportReadOptions): AntigravityTransport {
   const env = options?.env ?? process.env
   const fromEnv = normalizeTransport(env?.[TRANSPORT_ENV])
   if (fromEnv) return fromEnv
-  const config = readConfigFile(options?.configPath ?? defaultConfigPath())
-  if (config !== undefined) {
-    const fromConfig = readTransportFromConfig(config)
-    if (fromConfig) return fromConfig
-    return normalizeTransport(settingsTransport) ?? DEFAULT_TRANSPORT
-  }
-  return normalizeTransport(settingsTransport) ?? DEFAULT_TRANSPORT
+  return readConfiguredTransport(options) ?? DEFAULT_TRANSPORT
+}
+
+/**
+ * Resolves the active transport for a request. The environment override is
+ * meant for tests and diagnostics; `settings.transport` is the value captured
+ * when the model was built and is used only when neither the live state nor
+ * the config option selects a transport.
+ */
+export function resolveTransport(settingsTransport?: unknown, options?: TransportReadOptions): AntigravityTransport {
+  const env = options?.env ?? process.env
+  const fromEnv = normalizeTransport(env?.[TRANSPORT_ENV])
+  if (fromEnv) return fromEnv
+  return readConfiguredTransport(options) ?? normalizeTransport(settingsTransport) ?? DEFAULT_TRANSPORT
 }
 
 export interface WriteTransportResult {
   readonly transport: AntigravityTransport
   readonly configPath: string
+  readonly transportPath: string
   readonly changed: boolean
 }
 
-/**
- * Persists the selected transport in opencode.json inside the options of the
- * `antigravity-local` plugin (`plugins[].options.transport`), preserving the
- * rest of the file. `providers.antigravity.settings` is not used because
- * OpenCode's config normalizer rejects reserved keys such as `transport`
- * inside the provider.
- */
-export function writeTransport(
-  transport: AntigravityTransport,
-  options?: { readonly configPath?: string },
-): WriteTransportResult {
-  const normalized = normalizeTransport(transport)
-  if (!normalized) throw new Error(`Invalid transport mode: ${String(transport)}`)
-  const configPath = options?.configPath ?? defaultConfigPath()
-  let config: any = {}
-  try {
-    const raw = fs.readFileSync(configPath, "utf8")
-    config = parseConfigText(raw)
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException)?.code !== "ENOENT") {
-      throw new Error(
-        `Could not read ${configPath} to change the mode: ${error instanceof Error ? error.message : String(error)}`,
-      )
-    }
-  }
-  if (!config || typeof config !== "object" || Array.isArray(config)) config = {}
-  if (!Array.isArray(config.plugins)) config.plugins = []
-  const plugin = findPluginEntry(config)
-  if (!plugin) {
-    throw new Error(
-      `The antigravity-local plugin was not found in the plugins of ${configPath}; cannot save the mode without breaking the OpenCode configuration.`,
-    )
-  }
-  if (!plugin.entry.options || typeof plugin.entry.options !== "object" || Array.isArray(plugin.entry.options)) {
-    plugin.entry.options = {}
-  }
-  const previous = readTransportFromConfig(config)
-  plugin.entry.options.transport = normalized
-  fs.mkdirSync(path.dirname(configPath), { recursive: true })
-  const content = `${JSON.stringify(config, null, 2)}\n`
-  const tempPath = `${configPath}.tmp-${process.pid}-${Date.now()}`
+function writeFileAtomic(file: string, content: string): void {
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  const tempPath = `${file}.tmp-${process.pid}-${Date.now()}`
   try {
     fs.writeFileSync(tempPath, content, "utf8")
     try {
-      fs.renameSync(tempPath, configPath)
+      fs.renameSync(tempPath, file)
     } catch {
-      fs.copyFileSync(tempPath, configPath)
+      fs.copyFileSync(tempPath, file)
       try {
         fs.unlinkSync(tempPath)
       } catch {}
@@ -243,5 +255,46 @@ export function writeTransport(
     } catch {}
     throw error
   }
-  return { transport: normalized, configPath, changed: previous !== normalized }
+}
+
+/**
+ * Persists the selected transport in `antigravity-transport.json` next to
+ * opencode.json instead of rewriting opencode.json. Rewriting opencode.json
+ * makes OpenCode reload config and server plugins, which tears down and
+ * re-registers the provider on every mode switch and causes slow switches
+ * plus model/provider flicker. Requests select the transport per call, so no
+ * provider/model reload is required.
+ *
+ * The current config option is recorded as a baseline so editing
+ * `plugins[].options.transport` in opencode.json still takes effect.
+ */
+export function writeTransport(
+  transport: AntigravityTransport,
+  options?: { readonly configPath?: string; readonly transportPath?: string },
+): WriteTransportResult {
+  const normalized = normalizeTransport(transport)
+  if (!normalized) throw new Error(`Invalid transport mode: ${String(transport)}`)
+  const configPath = options?.configPath ?? defaultConfigPath()
+  const transportPath = options?.transportPath ?? defaultTransportStatePath({ configPath })
+  const configTransport = readTransportFromConfig(readConfigFile(configPath)) ?? null
+  const previous = readTransportState(transportPath)
+  const previousEffective =
+    previous && previous.configTransport === configTransport ? previous.transport : undefined
+  const content = `${JSON.stringify(
+    {
+      version: 1,
+      transport: normalized,
+      configTransport,
+      updatedAt: Date.now(),
+    },
+    null,
+    2,
+  )}\n`
+  writeFileAtomic(transportPath, content)
+  return {
+    transport: normalized,
+    configPath,
+    transportPath,
+    changed: previousEffective !== normalized,
+  }
 }

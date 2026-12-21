@@ -3,7 +3,9 @@ import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { Plugin } from "@opencode/plugin"
 import { buildAgyEnv, resolveAgyBinary, type AntigravityModel } from "./acp.ts"
+import { translateMcpServers } from "./acp-client.ts"
 import { AntigravityBridge, MODEL_PACKAGE, PROVIDER_ID, type BridgeOptions } from "./bridge.ts"
+import { buildRemoteCommands } from "./remote-commands.ts"
 import { startPermissionBridge, type PermissionBridgeHandle } from "./permission-bridge.ts"
 import { AntigravityRpc } from "./rpc.ts"
 import { normalizeTransport, readTransport, resolveTransport, writeTransport } from "./mode.ts"
@@ -14,10 +16,35 @@ import {
   resolveModelMeta,
 } from "./model-meta.ts"
 import { toOpenCodeCost } from "./pricing.ts"
+import {
+  orchestratorPresetsFor,
+  readQuotaBaselines,
+  recordQuotaBaseline,
+  resolveOrchestratorPreset,
+  writeAgyOrchestrator,
+  type OrchestratorPreset,
+} from "./ui-settings.ts"
 import { readProviderStats, runAgyUsage } from "./usage.ts"
 import { createAntigravityLanguageModel } from "./direct-language-model.ts"
 import { resolveNodeBinary, resolvePowerShell } from "./runtime.ts"
-import { checkForUpdate, installLatestUpdate } from "./update.ts"
+import {
+  TASK_TRANSPORT_HEADER,
+  TaskTransportStore,
+  normalizeTaskPlan,
+  taskPlanCurrent,
+  taskPlanShortLabel,
+} from "./task-transport.ts"
+import {
+  appendUpdateLog,
+  checkForUpdate,
+  getUpdateInfo,
+  installLatestUpdate,
+  listReleases,
+  openUpdateLog,
+  readUpdateLog,
+  rollbackUpdate,
+  uninstallAtool,
+} from "./update.ts"
 import { getDirectManager } from "../provider/provider.mjs"
 
 function buildLoginCommand(baseDir: string, agyBinary: string): string[] {
@@ -43,11 +70,70 @@ interface ExtendedBridgeOptions extends BridgeOptions {
   readonly transport?: string
 }
 
+function isOrchestratorModel(modelID: string): boolean {
+  return /^gemini-pro-orchestrator(?:-|$)/i.test(modelID)
+}
+
+function quotaBaselineBuckets(groups: readonly any[]): Array<{ id: string; remaining: number; resetAt?: string }> {
+  const buckets: Array<{ id: string; remaining: number; resetAt?: string }> = []
+  for (const group of Array.isArray(groups) ? groups : []) {
+    for (const bucket of Array.isArray(group?.buckets) ? group.buckets : []) {
+      if (bucket?.disabled) continue
+      if (typeof bucket?.remaining !== "number" || !Number.isFinite(bucket.remaining)) continue
+      const id = String(bucket.id ?? bucket.name ?? "quota")
+      if (!id) continue
+      const resetAt = typeof bucket.resetAt === "string" && bucket.resetAt ? bucket.resetAt : undefined
+      buckets.push({
+        id,
+        remaining: Math.max(0, Math.min(1, bucket.remaining)),
+        ...(resetAt ? { resetAt } : {}),
+      })
+    }
+  }
+  return buckets
+}
+
+/** Waits briefly for quota data so the first request of a session can record its baseline before consuming quota. */
+async function usageGroupsWithin(binary: string, env: NodeJS.ProcessEnv, timeoutMs: number): Promise<any[] | undefined> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    const pending = runAgyUsage(binary, { env })
+    const timeout = new Promise<undefined>((resolve) => {
+      timer = setTimeout(() => resolve(undefined), timeoutMs)
+      timer.unref?.()
+    })
+    return await Promise.race([pending, timeout])
+  } finally {
+    if (timer) clearTimeout(timer)
+  }
+}
+
+/** Switch Model variants for a catalog entry: Orchestrator presets or normal efforts. */
+function modelVariantInfo(
+  model: AntigravityModel,
+  availableIDs: readonly string[],
+): { readonly variants: Array<{ readonly id: string; readonly settings: { readonly reasoningEffort: string } }>; readonly defaultVariant?: string } {
+  const presets = orchestratorPresetsFor(model.id, availableIDs)
+  if (presets.length > 0) {
+    return {
+      variants: presets.map((preset) => ({ id: preset.id, settings: { reasoningEffort: preset.id } })),
+      defaultVariant: presets.some((preset) => preset.id === "balanced") ? "balanced" : presets[0]!.id,
+    }
+  }
+  const defaultVariant = defaultVariantFor(model)
+  return {
+    variants: model.variants.map((variant) => ({ id: variant, settings: { reasoningEffort: variant } })),
+    ...(defaultVariant ? { defaultVariant } : {}),
+  }
+}
+
 function buildModelEntries(models: readonly AntigravityModel[], generation: string): any[] {
+  const availableIDs = models.map((model) => model.id)
   return models.map((model) => {
     const meta = resolveModelMeta(model.id, { modelInfo: model })
     const canonical = canonicalProviderForFamily(meta.family)
-    const defaultVariant = defaultVariantFor(model)
+    const variantInfo = modelVariantInfo(model, availableIDs)
+    const defaultVariant = variantInfo.defaultVariant
     return {
       id: model.id,
       modelID: model.id,
@@ -60,10 +146,7 @@ function buildModelEntries(models: readonly AntigravityModel[], generation: stri
       settings: { antigravityGeneration: generation },
       capabilities: modelCapabilitiesFor(meta),
       ...(defaultVariant ? { experimental: { defaultVariant } } : {}),
-      variants: model.variants.map((variant) => ({
-        id: variant,
-        settings: { reasoningEffort: variant },
-      })),
+      variants: variantInfo.variants,
       time: { released: 0 },
       cost: toOpenCodeCost(model.id) ?? [],
       status: "active",
@@ -81,6 +164,50 @@ export default Plugin.define({
   async setup(ctx) {
     const options = (ctx.options ?? {}) as ExtendedBridgeOptions
     const companionOnly = options.companionOnly === true
+    const taskTransports = new TaskTransportStore()
+    let permissionBridge: PermissionBridgeHandle | undefined
+    let disposeMcpTransform: (() => Promise<void>) | undefined
+    let disposeRemoteCommands: (() => Promise<void>) | undefined
+
+    // Register server-side commands before loading the model catalog so
+    // remote/mobile clients see /agy-direct, /agy-acp, /agy-toggle and
+    // /agy-task-plan as soon as the plugin activates, even while `agy acp`
+    // catalog discovery or Direct model discovery is still in flight.
+    try {
+      if (ctx.command && typeof (ctx.command as any).transform === "function") {
+        const definitions = buildRemoteCommands({
+          getTransport: readTransport,
+          setTransport: writeTransport,
+          taskTransports,
+          log: (action, ok, message) => {
+            appendUpdateLog({ action, ok, message })
+          },
+          report: async (report) => {
+            const sessionApi = (ctx as any)?.session
+            if (typeof sessionApi?.synthetic !== "function") return
+            await sessionApi.synthetic({
+              sessionID: report.sessionID,
+              text: report.text,
+              ...(report.description ? { description: report.description } : {}),
+              ...(report.metadata ? { metadata: report.metadata } : {}),
+              resume: false,
+            })
+          },
+        })
+        const registration = await ctx.command.transform((editor: any) => {
+          for (const definition of definitions) editor.add(definition)
+        })
+        if (typeof (registration as any)?.dispose === "function") {
+          disposeRemoteCommands = () => Promise.resolve((registration as any).dispose()).catch(() => {})
+        }
+      }
+    } catch (error) {
+      console.warn(
+        "[antigravity] Remote commands unavailable:",
+        error instanceof Error ? error.message : String(error),
+      )
+    }
+
     const bridge = new AntigravityBridge({
       ctx,
       options,
@@ -100,7 +227,67 @@ export default Plugin.define({
       void bridge.refreshCatalog().catch(() => {})
     }
 
-    let permissionBridge: PermissionBridgeHandle | undefined
+    // Pass OpenCode's configured MCP servers to ACP sessions. The transform
+    // runs synchronously whenever the location's MCP registry is rebuilt.
+    try {
+      if (ctx.mcp && typeof (ctx.mcp as any).transform === "function") {
+        const registration = await ctx.mcp.transform((editor: any) => {
+          try {
+            const entries = typeof editor?.list === "function" ? editor.list() : []
+            bridge.setMcpServers(translateMcpServers(entries))
+          } catch (error) {
+            console.warn(
+              "[antigravity] Could not translate MCP servers for ACP:",
+              error instanceof Error ? error.message : String(error),
+            )
+          }
+        })
+        if (typeof (registration as any)?.dispose === "function") {
+          disposeMcpTransform = () => Promise.resolve((registration as any).dispose()).catch(() => {})
+        }
+      }
+    } catch (error) {
+      console.warn(
+        "[antigravity] MCP config transform unavailable; ACP sessions start without MCP servers:",
+        error instanceof Error ? error.message : String(error),
+      )
+    }
+    const hookWaitingForBackground = new Set<string>()
+    const lastIdleAdvanceAt = new Map<string, number>()
+    const lastExecutionOutcome = new Map<string, { type: string; at: number }>()
+    const advanceTaskOnIdle = (sessionID: string, source: "hook" | "event") => {
+      lastExecutionOutcome.delete(sessionID)
+      const advanced = taskTransports.advanceSession(sessionID)
+      lastIdleAdvanceAt.set(sessionID, Date.now())
+      if (advanced.changed && advanced.previous && advanced.next) {
+        const message = `Session ${sessionID}: ${taskPlanShortLabel(advanced.previous)} -> ${taskPlanShortLabel(advanced.next)} (${source})`
+        console.log(`[antigravity] task transport: ${message}`)
+        appendUpdateLog({ action: "task-handoff", ok: true, message })
+      }
+    }
+
+    let lastOrchestratorPresetKey = ""
+    const applyOrchestratorPreset = (preset: OrchestratorPreset) => {
+      const key = `${preset.plannerLabel}|${preset.executorLabel}`
+      if (key === lastOrchestratorPresetKey) return
+      lastOrchestratorPresetKey = key
+      try {
+        const result = writeAgyOrchestrator({ planner: preset.plannerLabel, executor: preset.executorLabel })
+        appendUpdateLog({
+          action: "orchestrator",
+          ok: true,
+          message: `Switch Model preset ${preset.id} (${preset.modelID}): planner ${preset.plannerLabel}; executor ${preset.executorLabel}${
+            result.written ? "" : " (Antigravity settings unchanged)"
+          }`,
+        })
+      } catch (error) {
+        appendUpdateLog({
+          action: "orchestrator",
+          ok: false,
+          message: `Could not write Orchestrator preset ${preset.id}: ${error instanceof Error ? error.message : String(error)}`,
+        })
+      }
+    }
 
     const createLanguageModel = (model: any) => {
       const modelID = String(model?.modelID ?? model?.id)
@@ -108,10 +295,13 @@ export default Plugin.define({
       const canonical =
         typeof model?.canonical === "string" && model.canonical ? model.canonical : PROVIDER_ID
       const settings = model?.settings && typeof model.settings === "object" ? model.settings : {}
-      const variant =
+      const rawVariant =
         typeof settings.reasoningEffort === "string" && settings.reasoningEffort
           ? settings.reasoningEffort
           : undefined
+      // Orchestrator variants are Switch Model presets for the planner/executor
+      // pair, not Direct reasoning-effort IDs; never pass them to the API model.
+      const variant = isOrchestratorModel(modelID) ? undefined : rawVariant
       const fallbackTransport = typeof settings.transport === "string" ? settings.transport : options.transport
       return createAntigravityLanguageModel({
         modelID,
@@ -119,7 +309,17 @@ export default Plugin.define({
         canonical,
         ...(variant ? { variant } : {}),
         createAcpModel: () => bridge.createLanguageModel(modelID),
-        transport: () => resolveTransport(fallbackTransport),
+        transport: (callOptions?: any) => {
+          const headers = callOptions?.headers
+          if (headers && typeof headers === "object") {
+            for (const [key, value] of Object.entries(headers)) {
+              if (String(key).toLowerCase() !== TASK_TRANSPORT_HEADER || typeof value !== "string") continue
+              const normalized = normalizeTransport(value)
+              if (normalized) return normalized
+            }
+          }
+          return resolveTransport(fallbackTransport)
+        },
       })
     }
 
@@ -172,12 +372,14 @@ export default Plugin.define({
         if (catalog.length === 0) return
         if (!models.provider.get(PROVIDER_ID)) return
         const desired = new Set(catalog.map((entry) => entry.id))
+        const availableIDs = catalog.map((entry) => entry.id)
         const current: any[] = models.list(PROVIDER_ID)
         for (const entry of catalog) {
           models.update(PROVIDER_ID, entry.id, (model: any) => {
             const meta = resolveModelMeta(entry.id, { modelInfo: entry })
             const canonical = canonicalProviderForFamily(meta.family)
-            const defaultVariant = defaultVariantFor(entry)
+            const variantInfo = modelVariantInfo(entry, availableIDs)
+            const defaultVariant = variantInfo.defaultVariant
             model.name = entry.name || entry.id
             if (canonical) model.canonical = canonical
             else delete model.canonical
@@ -191,10 +393,7 @@ export default Plugin.define({
               else delete model.experimental
             }
             model.limit = { ...(model.limit ?? {}), context: meta.context, output: meta.output }
-            model.variants = entry.variants.map((variant) => ({
-              id: variant,
-              settings: { reasoningEffort: variant },
-            }))
+            model.variants = variantInfo.variants
             model.enabled = true
             model.status = "active"
             const cost = toOpenCodeCost(entry.id)
@@ -213,20 +412,75 @@ export default Plugin.define({
     // to the native provider (and the legacy bridge) via headers. It must also be
     // applied in companionOnly mode: the native provider reads them to map
     // plan mode, context, and auxiliary requests.
+    const baselineSessions = new Set<string>()
     await ctx.session.hook(
       "model.request",
-      (input) => {
+      async (input) => {
         const agent = String((input as any).agent ?? "build")
         const kind = String((input as any).kind ?? "primary")
+        const sessionID = String(input.sessionID)
+        // Capture the quota baseline before the first primary request of a
+        // session so session usage is measured from the session start rather
+        // than from whenever the sidebar first redraws.
+        if (kind === "primary" && sessionID && !baselineSessions.has(sessionID)) {
+          try {
+            const existing = readQuotaBaselines()[sessionID]
+            if (existing && Object.keys(existing).length > 0) {
+              baselineSessions.add(sessionID)
+            } else {
+              const groups = await usageGroupsWithin(binary, buildAgyEnv(), 1500)
+              const buckets = quotaBaselineBuckets(groups ?? [])
+              if (buckets.length > 0) {
+                recordQuotaBaseline(sessionID, buckets)
+                baselineSessions.add(sessionID)
+              }
+            }
+          } catch {}
+        }
+        const taskPlan = taskTransports.resolveForRequest(sessionID, kind)
+        const transport = taskPlan ? taskPlanCurrent(taskPlan) : resolveTransport(options.transport)
+        const inputModelID = String((input.model as any)?.modelID ?? (input.model as any)?.id ?? "")
+        const inputVariant = String((input.model as any)?.variant ?? "")
+        const orchestratorPreset = resolveOrchestratorPreset(inputModelID, inputVariant)
+        if (orchestratorPreset) applyOrchestratorPreset(orchestratorPreset)
         input.headers["x-opencode-agent"] = agent
         input.headers["x-opencode-kind"] = kind
-        input.headers["x-antigravity-session-id"] = String(input.sessionID)
-        input.headers["x-antigravity-variant"] = String((input.model as any).variant ?? "")
+        input.headers["x-antigravity-session-id"] = sessionID
+        input.headers["x-antigravity-variant"] = orchestratorPreset ? "" : inputVariant
         input.headers["x-antigravity-agent"] = agent
         input.headers["x-antigravity-kind"] = kind
+        input.headers[TASK_TRANSPORT_HEADER] = transport
       },
       { providerID: PROVIDER_ID as any },
     )
+
+    // Advances task-scoped transport handoffs (Direct -> ACP, ACP -> Direct or
+    // alternating) only once a session finishes successfully and has no
+    // remaining background work.
+    try {
+      await ctx.session.hook("experimental.idle", (input) => {
+        const sessionID = String(input.sessionID)
+        const background = Array.isArray((input as any).background) ? (input as any).background : []
+        // If this session still owns background work (its own shell or a
+        // subagent), the hook runs again when that work wakes the session.
+        // Descendant-owned jobs are informational and never wake this session,
+        // so they must not block the handoff forever.
+        const waitingOnOwnWork = background.some(
+          (entry: any) => !entry?.sessionID || String(entry.sessionID) === sessionID,
+        )
+        if (waitingOnOwnWork) {
+          hookWaitingForBackground.add(sessionID)
+          return
+        }
+        hookWaitingForBackground.delete(sessionID)
+        advanceTaskOnIdle(sessionID, "hook")
+      })
+    } catch (error) {
+      console.error(
+        "[antigravity] experimental.idle hook is unavailable; using session events as the handoff fallback",
+        error instanceof Error ? error.message : String(error),
+      )
+    }
 
     // OpenCode integration: replaces the "API key" method with Google sign-in
     // using Antigravity's own OAuth (`agy login`).
@@ -278,20 +532,53 @@ export default Plugin.define({
         const models = await bridge.refreshCatalog()
         return { modelCount: models.length }
       },
+      catalog: async () => {
+        const models = bridge.getModels()
+        const availableIDs = models.map((model) => model.id)
+        return {
+          models: models.map((model) => {
+            const variants = modelVariantInfo(model, availableIDs)
+            return {
+              id: model.id,
+              name: model.name,
+              variants: variants.variants.map((variant) => variant.id),
+              ...(variants.defaultVariant ? { defaultVariant: variants.defaultVariant } : {}),
+            }
+          }),
+        }
+      },
       mode: async () => ({ transport: readTransport() }),
       setMode: async (input: unknown) => {
         const transport = normalizeTransport((input as any)?.transport)
         if (!transport) throw new Error(`Invalid transport mode: ${String((input as any)?.transport)}`)
         writeTransport(transport)
-        // The provider configuration changes; reload the catalog/models so
-        // OpenCode and the TUI reflect the active mode without restarting the session.
-        try {
-          await (ctx as any).provider?.reload?.()
-        } catch {}
-        try {
-          await ctx.model.reload?.()
-        } catch {}
+        // Requests resolve the transport per call, so switching modes only
+        // persists the live state. Reloading provider/models here (or rewriting
+        // opencode.json) caused slow switches and model/provider flicker.
         return { transport, modelCount: bridge.getModels().length }
+      },
+      taskMode: async (input: unknown) => {
+        const sessionID =
+          typeof (input as any)?.sessionID === "string" && String((input as any).sessionID).trim()
+            ? String((input as any).sessionID).trim()
+            : undefined
+        return taskTransports.snapshot(readTransport(), sessionID)
+      },
+      setTaskMode: async (input: unknown) => {
+        const sessionID =
+          typeof (input as any)?.sessionID === "string" && String((input as any).sessionID).trim()
+            ? String((input as any).sessionID).trim()
+            : undefined
+        const plan = normalizeTaskPlan((input as any)?.plan)
+        if (!plan) throw new Error(`Invalid task transport plan: ${String((input as any)?.plan)}`)
+        if (sessionID) taskTransports.setSession(sessionID, plan)
+        else taskTransports.setPending(plan)
+        const snapshot = taskTransports.snapshot(readTransport(), sessionID)
+        appendUpdateLog({
+          action: "task",
+          message: `${sessionID ? `session ${sessionID}` : "next task"}: plan=${plan}`,
+        })
+        return snapshot
       },
       status: async () => {
         const lastError = bridge.getLastError()
@@ -304,7 +591,23 @@ export default Plugin.define({
         }
       },
       checkUpdate: async () => checkForUpdate(),
-      installUpdate: async () => installLatestUpdate(),
+      installUpdate: async (input: unknown) => {
+        const tag = typeof (input as any)?.tag === "string" ? String((input as any).tag).trim() : ""
+        const allowDowngrade = (input as any)?.allowDowngrade === true
+        return installLatestUpdate({
+          ...(tag ? { releaseTag: tag, allowDowngrade: true } : {}),
+          ...(allowDowngrade ? { allowDowngrade: true } : {}),
+        })
+      },
+      rollbackUpdate: async () => rollbackUpdate(),
+      uninstallAtool: async () => uninstallAtool(),
+      updateInfo: async () => getUpdateInfo(),
+      releaseNotes: async (input: unknown) => {
+        const rawLimit = Number((input as any)?.limit)
+        return { releases: await listReleases(Number.isFinite(rawLimit) ? { limit: rawLimit } : {}) }
+      },
+      readUpdateLog: async () => readUpdateLog(),
+      openUpdateLog: async () => openUpdateLog(),
     })
 
     // Warm the quota cache shortly after the plugin loads, off the startup path,
@@ -317,24 +620,67 @@ export default Plugin.define({
       usageWarmup.unref?.()
     }
 
-    // Server events: cleanup when sessions are deleted/interrupted (provider plugin mode only)
+    // Server events: cleanup task transport state for deleted sessions, advance
+    // task handoffs on successful session idle as a fallback for environments
+    // where the experimental.idle hook is unavailable, and in provider plugin
+    // mode clear provider bridge sessions on end/deletion.
     const abort = new AbortController()
-    if (!companionOnly) {
-      void (async () => {
-        try {
-          for await (const event of ctx.event.subscribe({
-            types: ["session.deleted", "session.execution.interrupted", "session.execution.failed"],
-            signal: abort.signal,
-          })) {
-            const data: any = (event as any).data ?? {}
-            const sessionID = data.sessionID ?? data.sessionId
-            if (!sessionID) continue
-            if (event.type === "session.deleted") bridge.handleSessionDeleted(String(sessionID))
-            else bridge.handleSessionInterrupted(String(sessionID), String(event.type))
+    void (async () => {
+      try {
+        for await (const event of ctx.event.subscribe({
+          types: [
+            "session.deleted",
+            "session.execution.started",
+            "session.execution.succeeded",
+            "session.execution.failed",
+            "session.execution.interrupted",
+            "session.idle",
+          ],
+          signal: abort.signal,
+        })) {
+          const data: any = (event as any).data ?? {}
+          const sessionID = data.sessionID ?? data.sessionId
+          if (!sessionID) continue
+          const sid = String(sessionID)
+          if (event.type === "session.deleted") {
+            hookWaitingForBackground.delete(sid)
+            lastIdleAdvanceAt.delete(sid)
+            lastExecutionOutcome.delete(sid)
+            baselineSessions.delete(sid)
+            taskTransports.clearSession(sid)
+            if (!companionOnly) bridge.handleSessionDeleted(sid)
+            continue
           }
-        } catch {}
-      })()
-    }
+          if (event.type === "session.execution.started") {
+            hookWaitingForBackground.delete(sid)
+            lastExecutionOutcome.delete(sid)
+            continue
+          }
+          if (event.type === "session.execution.succeeded") {
+            lastExecutionOutcome.set(sid, { type: String(event.type), at: Date.now() })
+            continue
+          }
+          if (event.type === "session.execution.failed" || event.type === "session.execution.interrupted") {
+            lastExecutionOutcome.set(sid, { type: String(event.type), at: Date.now() })
+            if (!companionOnly) bridge.handleSessionInterrupted(sid, String(event.type))
+            continue
+          }
+          if (event.type === "session.idle") {
+            const outcome = lastExecutionOutcome.get(sid)
+            lastExecutionOutcome.delete(sid)
+            // If the hook handled this idle (advancing or deliberately waiting
+            // for session-owned background work), never double-advance here.
+            if (hookWaitingForBackground.delete(sid)) continue
+            if (outcome?.type !== "session.execution.succeeded") continue
+            const created = Number((event as any).created)
+            const eventAt = Number.isFinite(created) ? created : Date.now()
+            const last = lastIdleAdvanceAt.get(sid)
+            if (last !== undefined && Math.abs(eventAt - last) < 5000) continue
+            advanceTaskOnIdle(sid, "event")
+          }
+        }
+      } catch {}
+    })()
 
     console.log(
       `[antigravity] plugin loaded (${bridge.getModels().length} models, mode=${companionOnly ? "companion" : "provider"}, transport=${readTransport()})`,
@@ -343,6 +689,8 @@ export default Plugin.define({
     return async () => {
       abort.abort()
       if (usageWarmup) clearTimeout(usageWarmup)
+      await disposeRemoteCommands?.().catch(() => {})
+      await disposeMcpTransform?.().catch(() => {})
       await permissionBridge?.close().catch(() => {})
       await bridge.dispose()
     }

@@ -14,6 +14,7 @@ import {
   type CatalogModelInfo,
 } from "./model-meta.ts"
 import { fetchRemoteMedia, type RemoteLookup } from "./remote-media.ts"
+import { TASK_TRANSPORT_HEADER } from "./task-transport.ts"
 
 const DIRECT_METADATA_KEY = "antigravity"
 
@@ -46,7 +47,7 @@ export interface DirectLanguageModelOptions {
 
 export interface AntigravityLanguageModelOptions extends DirectLanguageModelOptions {
   readonly createAcpModel: () => LanguageModelV3
-  readonly transport: () => string
+  readonly transport: (callOptions?: LanguageModelV3CallOptions) => string
 }
 
 function isRecord(value: unknown): value is Record<string, any> {
@@ -761,14 +762,28 @@ export function createDirectLanguageModel(options: DirectLanguageModelOptions): 
   return makeDirectLanguageModel(options)
 }
 
+function transportFromHeader(callOptions?: LanguageModelV3CallOptions): "direct" | "acp" | undefined {
+  const headers = callOptions?.headers
+  if (!headers) return undefined
+  for (const [key, value] of Object.entries(headers)) {
+    if (key.toLowerCase() !== TASK_TRANSPORT_HEADER || typeof value !== "string") continue
+    const normalized = value.trim().toLowerCase()
+    if (normalized === "acp") return "acp"
+    if (normalized === "direct" || normalized === "native") return "direct"
+  }
+  return undefined
+}
+
 /**
  * Model wrapper that selects the active transport per call, so switching /agy-mode does not require a reload.
+ * Request-scoped task assignments arrive via the x-antigravity-transport header set by the session hook.
  */
 export function createAntigravityLanguageModel(options: AntigravityLanguageModelOptions): LanguageModelV3 {
   const direct = createDirectLanguageModel(options)
   let acp: LanguageModelV3 | undefined
-  const active = () => {
-    if (options.transport() === "acp") {
+  const active = (callOptions?: LanguageModelV3CallOptions) => {
+    const transport = transportFromHeader(callOptions) ?? options.transport(callOptions)
+    if (transport === "acp") {
       if (!acp) acp = options.createAcpModel()
       return acp
     }
@@ -779,7 +794,7 @@ export function createAntigravityLanguageModel(options: AntigravityLanguageModel
     provider: "antigravity",
     modelId: options.modelID,
     supportedUrls: {},
-    doGenerate: (callOptions) => Promise.resolve(active().doGenerate(callOptions)),
-    doStream: (callOptions) => Promise.resolve(active().doStream(callOptions)),
+    doGenerate: (callOptions) => Promise.resolve(active(callOptions).doGenerate(callOptions)),
+    doStream: (callOptions) => Promise.resolve(active(callOptions).doStream(callOptions)),
   }
 }

@@ -4,12 +4,20 @@ import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
-import { defaultConfigPath } from "./mode.ts"
+import { defaultConfigPath, readConfigFile } from "./mode.ts"
 import { resolveNodeBinary, resolvePowerShell } from "./runtime.ts"
 
 export const DEFAULT_RELEASE_API_URL = "https://api.github.com/repos/jx-0-rx/ATool/releases/latest"
+export const DEFAULT_RELEASE_TAG_API_URL = "https://api.github.com/repos/jx-0-rx/ATool/releases/tags"
+export const DEFAULT_RELEASES_API_URL = "https://api.github.com/repos/jx-0-rx/ATool/releases"
 export const UPDATE_CHECK_CACHE_FILE = "antigravity-update-check.json"
 export const UPDATE_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000
+export const UPDATE_LOG_FILE = "antigravity-update.log"
+export const UPDATE_STATE_FILE = "antigravity-update-state.json"
+export const UPDATE_BACKUP_DIR = "antigravity-local-backups"
+const UPDATE_MAX_LOG_BYTES = 256 * 1024
+const UPDATE_KEEP_LOG_BYTES = 128 * 1024
+const UPDATE_BACKUP_KEEP = 3
 const UPDATE_REQUEST_TIMEOUT_MS = 15_000
 const UPDATE_MAX_ARCHIVE_BYTES = 128 * 1024 * 1024
 const UPDATE_MAX_METADATA_BYTES = 2 * 1024 * 1024
@@ -32,6 +40,7 @@ export interface InstallUpdateResult {
   readonly latestVersion: string
   readonly installedVersion: string
   readonly reloadRequired: boolean
+  readonly previousVersion?: string
   readonly releaseName?: string
   readonly releaseUrl?: string
   readonly notes?: string
@@ -41,6 +50,11 @@ export interface InstallUpdateResult {
 export interface UpdateOptions {
   readonly currentVersion?: string
   readonly releaseApiUrl?: string
+  /** When set (and no explicit releaseApiUrl is given), resolve this tag via the GitHub releases/tags endpoint. */
+  readonly releaseTag?: string
+  /** Allow installing a release older than the current version (downgrade / rollback). */
+  readonly allowDowngrade?: boolean
+  readonly releasesApiUrl?: string
   readonly fetch?: typeof globalThis.fetch
   readonly platform?: NodeJS.Platform
   readonly timeoutMs?: number
@@ -49,11 +63,76 @@ export interface UpdateOptions {
   readonly nodeBinary?: string
   readonly configDir?: string
   readonly installDir?: string
+  readonly logFile?: string
+  readonly stateFile?: string
+  readonly backupDir?: string
 }
 
 export interface UpdateCacheOptions extends UpdateOptions {
   readonly cacheFile?: string
   readonly now?: () => number
+}
+
+export interface ReleaseNote {
+  readonly tag: string
+  readonly version: string
+  readonly name?: string
+  readonly url?: string
+  readonly publishedAt?: string
+  readonly prerelease?: boolean
+  readonly notes?: string
+}
+
+export interface UpdateLogEntry {
+  readonly action: string
+  readonly message: string
+  readonly ok?: boolean
+  readonly version?: string
+  readonly detail?: string
+}
+
+export interface UpdateLogResult {
+  readonly path: string
+  readonly content: string
+}
+
+export interface UpdateState {
+  readonly version: 1
+  readonly currentVersion?: string
+  readonly previousVersion?: string
+  readonly previousBackup?: string
+  readonly updatedAt: number
+}
+
+export interface RollbackUpdateResult {
+  readonly rolledBack: boolean
+  readonly fromVersion: string
+  readonly installedVersion: string
+  readonly reloadRequired: boolean
+}
+
+export interface UninstallAtoolResult {
+  readonly removed: boolean
+  readonly configPath: string
+  readonly cliPath: string
+  readonly installDir: string
+  readonly reloadRequired: boolean
+  readonly removedFiles: readonly string[]
+}
+
+export interface OpenUpdateLogResult {
+  readonly opened: boolean
+  readonly path: string
+}
+
+export interface UpdateInfoResult {
+  readonly currentVersion: string
+  readonly installedVersion?: string
+  readonly previousVersion?: string
+  readonly rollbackAvailable: boolean
+  readonly logPath: string
+  readonly stateFile: string
+  readonly backupDir: string
 }
 
 interface ParsedVersion {
@@ -142,6 +221,145 @@ function envFor(options: UpdateOptions | undefined): NodeJS.ProcessEnv {
   return options?.env ?? process.env
 }
 
+export function resolveUpdateConfigDir(options: UpdateOptions = {}): string {
+  const env = envFor(options)
+  const configuredDir = env.OPENCODE_CONFIG_DIR?.trim() || env.ATOOL_CONFIG_DIR?.trim()
+  return path.resolve(options.configDir ?? (configuredDir || path.join(os.homedir(), ".config", "opencode")))
+}
+
+export function resolveUpdateInstallDir(options: UpdateOptions = {}): string {
+  return path.resolve(options.installDir ?? path.join(resolveUpdateConfigDir(options), "antigravity-local"))
+}
+
+export function resolveUpdateLogFile(options: UpdateOptions = {}): string {
+  if (options.logFile) return path.resolve(options.logFile)
+  const override = envFor(options).ATOOL_UPDATE_LOG_FILE?.trim()
+  if (override) return path.resolve(override)
+  return path.join(resolveUpdateConfigDir(options), UPDATE_LOG_FILE)
+}
+
+export function resolveUpdateStateFile(options: UpdateOptions = {}): string {
+  if (options.stateFile) return path.resolve(options.stateFile)
+  const override = envFor(options).ATOOL_UPDATE_STATE_FILE?.trim()
+  if (override) return path.resolve(override)
+  return path.join(resolveUpdateConfigDir(options), UPDATE_STATE_FILE)
+}
+
+export function resolveUpdateBackupDir(options: UpdateOptions = {}): string {
+  if (options.backupDir) return path.resolve(options.backupDir)
+  const override = envFor(options).ATOOL_UPDATE_BACKUP_DIR?.trim()
+  if (override) return path.resolve(override)
+  return path.join(resolveUpdateConfigDir(options), UPDATE_BACKUP_DIR)
+}
+
+function writeFileAtomic(file: string, content: string): void {
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  const tempPath = `${file}.tmp-${process.pid}-${Date.now()}`
+  try {
+    fs.writeFileSync(tempPath, content, "utf8")
+    try {
+      fs.renameSync(tempPath, file)
+    } catch {
+      fs.copyFileSync(tempPath, file)
+      try {
+        fs.unlinkSync(tempPath)
+      } catch {}
+    }
+  } catch (error) {
+    try {
+      fs.unlinkSync(tempPath)
+    } catch {}
+    throw error
+  }
+}
+
+function sanitizeLogText(value: unknown): string {
+  return String(value ?? "")
+    .replace(/[\r\n\t]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 2000)
+}
+
+export function appendUpdateLog(entry: UpdateLogEntry, options: UpdateOptions = {}): string | undefined {
+  const file = resolveUpdateLogFile(options)
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    try {
+      const size = fs.statSync(file).size
+      if (size > UPDATE_MAX_LOG_BYTES) {
+        const old = fs.readFileSync(file, "utf8")
+        const tail = old.slice(-UPDATE_KEEP_LOG_BYTES)
+        const cut = tail.indexOf("\n")
+        const trimmed = cut >= 0 ? tail.slice(cut + 1) : tail
+        fs.writeFileSync(file, trimmed, "utf8")
+      }
+    } catch {}
+    const status = entry.ok === true ? "OK" : entry.ok === false ? "FAIL" : "INFO"
+    const parts = [new Date().toISOString(), `[${sanitizeLogText(entry.action) || "update"}]`, status]
+    if (entry.version) parts.push(`version=${sanitizeLogText(entry.version)}`)
+    if (entry.message) parts.push(sanitizeLogText(entry.message))
+    if (entry.detail) parts.push(`detail=${sanitizeLogText(entry.detail)}`)
+    fs.appendFileSync(file, `${parts.join(" ")}\n`, "utf8")
+    return file
+  } catch {
+    return undefined
+  }
+}
+
+export function readUpdateLog(options: UpdateOptions & { readonly maxBytes?: number } = {}): UpdateLogResult {
+  const file = resolveUpdateLogFile(options)
+  try {
+    const content = fs.readFileSync(file, "utf8")
+    const max = Math.max(1024, options.maxBytes ?? 128 * 1024)
+    return { path: file, content: content.length > max ? content.slice(-max) : content }
+  } catch {
+    return { path: file, content: "" }
+  }
+}
+
+export function openUpdateLog(options: UpdateOptions = {}): OpenUpdateLogResult {
+  const file = resolveUpdateLogFile(options)
+  try {
+    if (!fs.existsSync(file)) appendUpdateLog({ action: "log", message: "ATool log created" }, options)
+    if (!fs.existsSync(file)) return { opened: false, path: file }
+    const platform = options.platform ?? process.platform
+    const spawn = options.spawn ?? spawnSync
+    const child =
+      platform === "win32"
+        ? spawn("cmd", ["/c", "start", "", file], { windowsHide: true, stdio: "ignore", timeout: 10_000 })
+        : platform === "darwin"
+          ? spawn("open", [file], { stdio: "ignore", timeout: 10_000 })
+          : spawn("xdg-open", [file], { stdio: "ignore", timeout: 10_000 })
+    return { opened: !child.error && (child.status === 0 || child.status === null), path: file }
+  } catch {
+    return { opened: false, path: file }
+  }
+}
+
+export function readUpdateState(options: UpdateOptions = {}): UpdateState | undefined {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(resolveUpdateStateFile(options), "utf8"))
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return undefined
+    const previousVersion = typeof parsed.previousVersion === "string" && parsed.previousVersion.trim() ? parsed.previousVersion.trim() : undefined
+    const previousBackup = typeof parsed.previousBackup === "string" && parsed.previousBackup.trim() ? parsed.previousBackup.trim() : undefined
+    const currentVersion = typeof parsed.currentVersion === "string" && parsed.currentVersion.trim() ? parsed.currentVersion.trim() : undefined
+    return {
+      version: 1,
+      ...(currentVersion ? { currentVersion } : {}),
+      ...(previousVersion ? { previousVersion } : {}),
+      ...(previousBackup ? { previousBackup } : {}),
+      updatedAt: typeof parsed.updatedAt === "number" && Number.isFinite(parsed.updatedAt) ? parsed.updatedAt : Date.now(),
+    }
+  } catch {
+    return undefined
+  }
+}
+
+function writeUpdateState(state: UpdateState, options: UpdateOptions = {}): void {
+  writeFileAtomic(resolveUpdateStateFile(options), `${JSON.stringify(state, null, 2)}\n`)
+}
+
 function isLoopbackHostname(hostname: string): boolean {
   const host = hostname.replace(/^\[|\]$/g, "").toLowerCase()
   return host === "localhost" || host === "127.0.0.1" || host === "::1"
@@ -226,8 +444,11 @@ function responseErrorDetail(status: number, text: string): string {
 
 async function releaseRequest(options: UpdateOptions): Promise<{ release: ResolvedRelease; platform: NodeJS.Platform }> {
   const env = envFor(options)
+  const configuredUrl = options.releaseApiUrl ?? env.ATOOL_RELEASE_API_URL?.trim()
+  const rawTag = typeof options.releaseTag === "string" ? options.releaseTag.trim() : ""
+  const requestedTag = rawTag ? (/^v/i.test(rawTag) ? rawTag : `v${rawTag}`) : ""
   const apiUrl = assertUpdateUrl(
-    options.releaseApiUrl ?? env.ATOOL_RELEASE_API_URL?.trim() ?? DEFAULT_RELEASE_API_URL,
+    configuredUrl ?? (requestedTag ? `${DEFAULT_RELEASE_TAG_API_URL}/${encodeURIComponent(requestedTag)}` : DEFAULT_RELEASE_API_URL),
   )
   const platform = options.platform ?? process.platform
   const response = await fetchCheckedBuffer(apiUrl, options, UPDATE_MAX_METADATA_BYTES)
@@ -488,14 +709,85 @@ function cleanupPath(target: string): void {
   } catch {}
 }
 
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
+function timestampCompact(date = new Date()): string {
+  const pad = (value: number) => String(value).padStart(2, "0")
+  return (
+    `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}-` +
+    `${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`
+  )
+}
+
+function createPersistentBackup(installDir: string, version: string, options: UpdateOptions): string {
+  const root = resolveUpdateBackupDir(options)
+  fs.mkdirSync(root, { recursive: true })
+  const base = `v${version}-${timestampCompact()}`
+  let target = path.join(root, base)
+  let suffix = 1
+  while (fs.existsSync(target)) {
+    target = path.join(root, `${base}-${suffix}`)
+    suffix += 1
+  }
+  try {
+    fs.cpSync(installDir, target, { recursive: true })
+  } catch (error) {
+    cleanupPath(target)
+    throw new Error(`Could not back up the installed ATool files before updating: ${errorMessage(error)}`)
+  }
+  return target
+}
+
+function pruneUpdateBackups(options: UpdateOptions, keep = UPDATE_BACKUP_KEEP): void {
+  const root = resolveUpdateBackupDir(options)
+  let entries: fs.Dirent[]
+  try {
+    entries = fs.readdirSync(root, { withFileTypes: true })
+  } catch {
+    return
+  }
+  const backups: Array<{ dir: string; mtime: number }> = []
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue
+    const dir = path.join(root, entry.name)
+    if (!readPackageVersion(dir)) continue
+    let mtime = 0
+    try {
+      mtime = fs.statSync(dir).mtimeMs
+    } catch {}
+    backups.push({ dir, mtime })
+  }
+  backups.sort((a, b) => b.mtime - a.mtime || b.dir.localeCompare(a.dir))
+  for (const stale of backups.slice(Math.max(0, keep))) cleanupPath(stale.dir)
+}
+
 export async function installLatestUpdate(options: UpdateOptions = {}): Promise<InstallUpdateResult> {
   if (installInFlight) throw new Error("An ATool update is already in progress")
   installInFlight = true
+  let targetVersion: string | undefined
   try {
     const currentVersion = options.currentVersion ?? resolveCurrentVersion()
     const { release } = await releaseRequest({ ...options, currentVersion })
+    targetVersion = release.version
     const check = publicCheckResult(release, currentVersion)
-    if (!check.updateAvailable) {
+    let comparison = 0
+    try {
+      comparison = compareVersions(release.version, currentVersion)
+    } catch {
+      comparison = 0
+    }
+    const allowDifferent = options.allowDowngrade === true || Boolean(options.releaseTag?.trim())
+    const shouldInstall = allowDifferent ? comparison !== 0 : comparison > 0
+    if (!shouldInstall) {
+      appendUpdateLog(
+        {
+          action: "update",
+          message: comparison === 0 ? `Already at v${currentVersion}` : `Already up to date at v${currentVersion}`,
+        },
+        options,
+      )
       return {
         updated: false,
         currentVersion,
@@ -514,16 +806,15 @@ export async function installLatestUpdate(options: UpdateOptions = {}): Promise<
       throw new Error(`Release v${release.version} is missing its SHA-256 checksum asset; refusing an unverified update`)
     }
 
-    const env = envFor(options)
-    const configuredDir = env.OPENCODE_CONFIG_DIR?.trim() || env.ATOOL_CONFIG_DIR?.trim()
-    const configDir = path.resolve(options.configDir ?? (configuredDir || path.join(os.homedir(), ".config", "opencode")))
-    const installDir = path.resolve(options.installDir ?? path.join(configDir, "antigravity-local"))
+    const configDir = resolveUpdateConfigDir({ ...options, currentVersion })
+    const installDir = resolveUpdateInstallDir({ ...options, currentVersion })
     const workDir = fs.mkdtempSync(path.join(os.tmpdir(), "atool-update-"))
-    const backupDir = path.join(workDir, "installed-backup")
+    const tempBackupDir = path.join(workDir, "installed-backup")
     const archivePath = path.join(workDir, release.archive.name)
     const extractDir = path.join(workDir, "extracted")
     let hadExisting = false
     let installed = false
+    let persistentBackup: string | undefined
     try {
       await downloadArchive(release.archive, release.checksum, archivePath, { ...options, currentVersion })
       extractUpdateArchive(archivePath, extractDir, {
@@ -544,9 +835,11 @@ export async function installLatestUpdate(options: UpdateOptions = {}): Promise<
         throw new Error("Downloaded archive is missing app/provider/provider.mjs")
       }
 
+      const previousVersion = readPackageVersion(installDir) ?? currentVersion
       if (fs.existsSync(installDir)) {
         hadExisting = true
-        fs.cpSync(installDir, backupDir, { recursive: true })
+        fs.cpSync(installDir, tempBackupDir, { recursive: true })
+        persistentBackup = createPersistentBackup(installDir, previousVersion, options)
       }
       const restore = () => {
         if (!hadExisting) {
@@ -555,7 +848,7 @@ export async function installLatestUpdate(options: UpdateOptions = {}): Promise<
         }
         cleanupPath(installDir)
         try {
-          fs.cpSync(backupDir, installDir, { recursive: true })
+          fs.cpSync(tempBackupDir, installDir, { recursive: true })
         } catch {}
       }
 
@@ -575,36 +868,401 @@ export async function installLatestUpdate(options: UpdateOptions = {}): Promise<
           }`,
         )
       }
-      const installedVersion = readPackageVersion(installDir)
-      if (!installedVersion || compareVersions(installedVersion, release.version) !== 0) {
-        restore()
-        throw new Error(
-          `Installed version ${installedVersion || "(missing)"} does not match release ${release.version}; previous files restored`,
+      try {
+        const installedVersion = readPackageVersion(installDir)
+        if (!installedVersion || compareVersions(installedVersion, release.version) !== 0) {
+          throw new Error(
+            `Installed version ${installedVersion || "(missing)"} does not match release ${release.version}; previous files restored`,
+          )
+        }
+        writeUpdateState(
+          {
+            version: 1,
+            currentVersion: installedVersion,
+            ...(hadExisting && persistentBackup
+              ? { previousVersion, previousBackup: persistentBackup }
+              : {}),
+            updatedAt: Date.now(),
+          },
+          options,
         )
-      }
-      installed = true
-      return {
-        updated: true,
-        currentVersion,
-        latestVersion: release.version,
-        installedVersion,
-        reloadRequired: true,
-        ...(release.name ? { releaseName: release.name } : {}),
-        ...(release.url ? { releaseUrl: release.url } : {}),
-        ...(release.notes ? { notes: release.notes } : {}),
-        ...(release.archive ? { archiveName: release.archive.name } : {}),
+        installed = true
+        pruneUpdateBackups(options)
+        appendUpdateLog(
+          {
+            action: "update",
+            ok: true,
+            version: installedVersion,
+            message: `${comparison < 0 ? "Downgraded" : "Updated"} from v${currentVersion} to v${installedVersion}${
+              persistentBackup ? `; backup at ${persistentBackup}` : ""
+            }`,
+          },
+          options,
+        )
+        return {
+          updated: true,
+          currentVersion,
+          latestVersion: release.version,
+          installedVersion,
+          reloadRequired: true,
+          ...(hadExisting ? { previousVersion } : {}),
+          ...(release.name ? { releaseName: release.name } : {}),
+          ...(release.url ? { releaseUrl: release.url } : {}),
+          ...(release.notes ? { notes: release.notes } : {}),
+          ...(release.archive ? { archiveName: release.archive.name } : {}),
+        }
+      } catch (error) {
+        restore()
+        throw error
       }
     } finally {
       if (!installed && hadExisting && !fs.existsSync(installDir)) {
         try {
-          fs.cpSync(backupDir, installDir, { recursive: true })
+          fs.cpSync(tempBackupDir, installDir, { recursive: true })
         } catch {}
       }
+      if (!installed && persistentBackup) cleanupPath(persistentBackup)
       cleanupPath(workDir)
     }
+  } catch (error) {
+    appendUpdateLog(
+      {
+        action: "update",
+        ok: false,
+        ...(targetVersion ? { version: targetVersion } : {}),
+        message: errorMessage(error),
+      },
+      options,
+    )
+    throw error
   } finally {
     installInFlight = false
   }
+}
+
+interface RollbackCandidate {
+  readonly dir: string
+  readonly version: string
+}
+
+function resolveRollbackCandidate(options: UpdateOptions): RollbackCandidate | undefined {
+  const state = readUpdateState(options)
+  if (state?.previousBackup) {
+    const dir = path.resolve(state.previousBackup)
+    const version = readPackageVersion(dir)
+    if (version && parseVersion(version)) return { dir, version }
+  }
+  const root = resolveUpdateBackupDir(options)
+  let entries: fs.Dirent[]
+  try {
+    entries = fs.readdirSync(root, { withFileTypes: true })
+  } catch {
+    return undefined
+  }
+  const candidates: Array<RollbackCandidate & { mtime: number }> = []
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue
+    const dir = path.join(root, entry.name)
+    const version = readPackageVersion(dir)
+    if (!version || !parseVersion(version)) continue
+    let mtime = 0
+    try {
+      mtime = fs.statSync(dir).mtimeMs
+    } catch {}
+    candidates.push({ dir, version, mtime })
+  }
+  candidates.sort((a, b) => b.mtime - a.mtime || b.dir.localeCompare(a.dir))
+  const best = candidates[0]
+  return best ? { dir: best.dir, version: best.version } : undefined
+}
+
+export function getUpdateInfo(options: UpdateOptions = {}): UpdateInfoResult {
+  const installedVersion = readPackageVersion(resolveUpdateInstallDir(options))
+  let currentVersion = options.currentVersion ?? installedVersion
+  if (!currentVersion) {
+    try {
+      currentVersion = resolveCurrentVersion()
+    } catch {
+      currentVersion = "unknown"
+    }
+  }
+  const candidate = resolveRollbackCandidate(options)
+  return {
+    currentVersion,
+    ...(installedVersion ? { installedVersion } : {}),
+    ...(candidate ? { previousVersion: candidate.version } : {}),
+    rollbackAvailable: Boolean(candidate),
+    logPath: resolveUpdateLogFile(options),
+    stateFile: resolveUpdateStateFile(options),
+    backupDir: resolveUpdateBackupDir(options),
+  }
+}
+
+export function rollbackUpdate(options: UpdateOptions = {}): RollbackUpdateResult {
+  const installDir = resolveUpdateInstallDir(options)
+  const fromVersion =
+    readPackageVersion(installDir) ?? options.currentVersion ?? readUpdateState(options)?.currentVersion ?? "unknown"
+  try {
+    const candidate = resolveRollbackCandidate(options)
+    if (!candidate) throw new Error("No previous ATool update backup is available to roll back to")
+    const safetyDir = `${installDir}.rollback-safety-${process.pid}-${Date.now()}`
+    const hadInstall = fs.existsSync(installDir)
+    if (hadInstall) {
+      try {
+        fs.cpSync(installDir, safetyDir, { recursive: true })
+      } catch (error) {
+        cleanupPath(safetyDir)
+        throw new Error(`Could not stage the current ATool files before rolling back: ${errorMessage(error)}`)
+      }
+    }
+    try {
+      cleanupPath(installDir)
+      fs.mkdirSync(path.dirname(installDir), { recursive: true })
+      fs.cpSync(candidate.dir, installDir, { recursive: true })
+      const installedVersion = readPackageVersion(installDir)
+      if (!installedVersion || compareVersions(installedVersion, candidate.version) !== 0) {
+        throw new Error(
+          `Restored ATool folder is version ${installedVersion || "(missing)"}, expected ${candidate.version}`,
+        )
+      }
+      cleanupPath(safetyDir)
+      cleanupPath(candidate.dir)
+      writeUpdateState({ version: 1, currentVersion: installedVersion, updatedAt: Date.now() }, options)
+      appendUpdateLog(
+        {
+          action: "rollback",
+          ok: true,
+          version: installedVersion,
+          message: `Rolled back from v${fromVersion} to v${installedVersion}`,
+        },
+        options,
+      )
+      return { rolledBack: true, fromVersion, installedVersion, reloadRequired: true }
+    } catch (error) {
+      cleanupPath(installDir)
+      if (hadInstall) {
+        try {
+          fs.cpSync(safetyDir, installDir, { recursive: true })
+        } catch {}
+      }
+      cleanupPath(safetyDir)
+      throw error
+    }
+  } catch (error) {
+    appendUpdateLog(
+      { action: "rollback", ok: false, version: fromVersion, message: errorMessage(error) },
+      options,
+    )
+    throw error
+  }
+}
+
+function normalizePluginPackage(value: unknown): string {
+  return String(value ?? "")
+    .replace(/\\/g, "/")
+    .toLowerCase()
+}
+
+function pluginEntryPackage(entry: unknown): string | undefined {
+  if (typeof entry === "string") return entry
+  if (entry && typeof entry === "object" && typeof (entry as any).package === "string") {
+    return (entry as any).package
+  }
+  return undefined
+}
+
+function isAtoolPluginPackage(pkg: unknown): boolean {
+  const normalized = normalizePluginPackage(pkg)
+  if (!normalized) return false
+  return (
+    normalized.includes("opencode-antigravity-local") ||
+    /\/antigravity-local\/?$/.test(normalized) ||
+    normalized === "opencode-antigravity-acp"
+  )
+}
+
+function detectConfigPathInDir(configDir: string): string {
+  const json = path.join(configDir, "opencode.json")
+  const jsonc = path.join(configDir, "opencode.jsonc")
+  if (fs.existsSync(json)) return json
+  if (fs.existsSync(jsonc)) return jsonc
+  return json
+}
+
+function backupConfigFile(file: string, label: string): string {
+  const dated = `${file}.${label}-${timestampCompact()}.bak`
+  fs.copyFileSync(file, dated)
+  fs.copyFileSync(file, `${file}.${label}.bak`)
+  return dated
+}
+
+export function uninstallAtool(options: UpdateOptions = {}): UninstallAtoolResult {
+  const configDir = resolveUpdateConfigDir(options)
+  const installDir = resolveUpdateInstallDir(options)
+  const configPath = detectConfigPathInDir(configDir)
+  const cliPath = path.join(configDir, "cli.json")
+  try {
+    const configExists = fs.existsSync(configPath)
+    const config = configExists ? readConfigFile(configPath) : undefined
+    if (configExists && (!config || typeof config !== "object" || Array.isArray(config))) {
+      throw new Error(`Could not read ${configPath} as JSON/JSONC; refusing to edit it`)
+    }
+    const cliExists = fs.existsSync(cliPath)
+    const cli = cliExists ? readConfigFile(cliPath) : undefined
+    if (cliExists && (!cli || typeof cli !== "object" || Array.isArray(cli))) {
+      throw new Error(`Could not read ${cliPath} as JSON/JSONC; refusing to edit it`)
+    }
+
+    const removedFiles: string[] = []
+
+    if (config) {
+      let changed = false
+      if (Array.isArray(config.plugins)) {
+        const plugins = config.plugins.filter((entry: unknown) => {
+          const pkg = pluginEntryPackage(entry)
+          return !pkg || !isAtoolPluginPackage(pkg)
+        })
+        if (plugins.length !== config.plugins.length) {
+          config.plugins = plugins
+          changed = true
+        }
+      }
+      if (config.providers && typeof config.providers === "object" && !Array.isArray(config.providers)) {
+        const provider = config.providers.antigravity
+        if (provider && typeof provider === "object") {
+          const pkg = String(provider.package ?? "")
+          if (!pkg || /antigravity-local/i.test(pkg) || /provider\.mjs/i.test(pkg)) {
+            delete config.providers.antigravity
+            changed = true
+          }
+        }
+        if (Object.keys(config.providers).length === 0) delete config.providers
+      }
+      if (changed) {
+        backupConfigFile(configPath, "atool-uninstall")
+        writeFileAtomic(configPath, `${JSON.stringify(config, null, 2)}\n`)
+        removedFiles.push(configPath)
+      }
+    }
+
+    if (cli && Array.isArray(cli.plugins)) {
+      const plugins = cli.plugins.filter((entry: unknown) => {
+        const pkg = pluginEntryPackage(entry)
+        return !pkg || !isAtoolPluginPackage(pkg)
+      })
+      if (plugins.length !== cli.plugins.length) {
+        cli.plugins = plugins
+        backupConfigFile(cliPath, "atool-uninstall")
+        writeFileAtomic(cliPath, `${JSON.stringify(cli, null, 2)}\n`)
+        removedFiles.push(cliPath)
+      }
+    }
+
+    if (fs.existsSync(installDir)) {
+      fs.rmSync(installDir, { recursive: true, force: true })
+      removedFiles.push(installDir)
+    }
+
+    try {
+      for (const entry of fs.readdirSync(configDir)) {
+        if (
+          entry === "antigravity-provider-sessions.json" ||
+          entry === "antigravity-update-check.json" ||
+          entry === "antigravity-update-state.json" ||
+          entry === "antigravity-transport.json" ||
+          entry === "antigravity-task-transport.json" ||
+          entry === "antigravity-ui.json" ||
+          /^antigravity-permission-bridge-.*\.json$/.test(entry)
+        ) {
+          const file = path.join(configDir, entry)
+          fs.rmSync(file, { force: true })
+          removedFiles.push(file)
+        }
+      }
+    } catch {}
+
+    const removed = removedFiles.length > 0
+    appendUpdateLog(
+      {
+        action: "uninstall",
+        ok: true,
+        ...(options.currentVersion ? { version: options.currentVersion } : {}),
+        message: removed
+          ? `Removed ATool from OpenCode (${removedFiles.length} paths)`
+          : "ATool was not installed; nothing to remove",
+      },
+      options,
+    )
+    return {
+      removed,
+      configPath,
+      cliPath,
+      installDir,
+      reloadRequired: removed,
+      removedFiles,
+    }
+  } catch (error) {
+    appendUpdateLog({ action: "uninstall", ok: false, message: errorMessage(error) }, options)
+    throw error
+  }
+}
+
+function parseReleaseNote(parsed: any): ReleaseNote | undefined {
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return undefined
+  if (parsed.draft === true) return undefined
+  const tag = typeof parsed.tag_name === "string" ? parsed.tag_name.trim() : ""
+  const version = tag.replace(/^v/i, "")
+  if (!tag || !parseVersion(version)) return undefined
+  const notes =
+    typeof parsed.body === "string" && parsed.body.trim() ? parsed.body.trim().slice(0, 6000) : undefined
+  return {
+    tag,
+    version,
+    ...(typeof parsed.name === "string" && parsed.name.trim() ? { name: parsed.name.trim() } : {}),
+    ...(typeof parsed.html_url === "string" && parsed.html_url.trim() ? { url: parsed.html_url.trim() } : {}),
+    ...(typeof parsed.published_at === "string" && parsed.published_at.trim()
+      ? { publishedAt: parsed.published_at.trim() }
+      : {}),
+    ...(typeof parsed.prerelease === "boolean" ? { prerelease: parsed.prerelease } : {}),
+    ...(notes ? { notes } : {}),
+  }
+}
+
+export async function listReleases(
+  options: UpdateOptions & { readonly limit?: number } = {},
+): Promise<ReleaseNote[]> {
+  const env = envFor(options)
+  const rawLimit = typeof options.limit === "number" && Number.isFinite(options.limit) ? options.limit : 20
+  const limit = Math.max(1, Math.min(50, Math.floor(rawLimit)))
+  const configuredUrl = options.releasesApiUrl ?? env.ATOOL_RELEASES_API_URL?.trim()
+  const apiUrl = configuredUrl
+    ? assertUpdateUrl(configuredUrl)
+    : assertUpdateUrl(DEFAULT_RELEASES_API_URL)
+  if (!configuredUrl && !apiUrl.searchParams.has("per_page")) {
+    apiUrl.searchParams.set("per_page", String(limit))
+  }
+  const response = await fetchCheckedBuffer(apiUrl, options, UPDATE_MAX_METADATA_BYTES)
+  const text = response.body.toString("utf8")
+  if (!response.ok) {
+    const detail = responseErrorDetail(response.status, text)
+    const rateLimit = response.status === 403 && /rate limit/i.test(detail)
+    throw new Error(
+      `Could not load ATool release notes (HTTP ${response.status})${detail ? `: ${detail}` : ""}${
+        rateLimit ? ". Set GITHUB_TOKEN or GH_TOKEN to raise the GitHub API limit." : ""
+      }`,
+    )
+  }
+  let parsed: any
+  try {
+    parsed = JSON.parse(text)
+  } catch {
+    throw new Error("The ATool releases feed returned invalid JSON")
+  }
+  if (!Array.isArray(parsed)) throw new Error("The ATool releases feed returned an invalid release list")
+  return parsed
+    .map(parseReleaseNote)
+    .filter((note): note is ReleaseNote => Boolean(note))
+    .slice(0, limit)
 }
 
 export function resolveUpdateCacheFile(options: UpdateCacheOptions = {}): string {

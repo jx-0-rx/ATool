@@ -208,6 +208,80 @@ function normalizeTransport(value) {
   return undefined
 }
 
+function readTransportState(configDir) {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(path.join(configDir, "antigravity-transport.json"), "utf8"))
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return undefined
+    const transport = normalizeTransport(parsed.transport)
+    if (!transport) return undefined
+    return { transport, configTransport: normalizeTransport(parsed.configTransport) ?? null }
+  } catch {
+    return undefined
+  }
+}
+
+function cliHasTuiPlugin(configDir) {
+  const cliPath = path.join(configDir, "cli.json")
+  if (!fs.existsSync(cliPath)) return false
+  try {
+    const cli = readConfigFile(cliPath)
+    return (Array.isArray(cli.plugins) ? cli.plugins : []).some((entry) => {
+      const pkg = entryPackage(entry)
+      return pkg && isInstalledPlugin(pkg)
+    })
+  } catch {
+    return false
+  }
+}
+
+function syncTuiCliPlugin(configDir, target, mode) {
+  const cliPath = path.join(configDir, "cli.json")
+  const exists = fs.existsSync(cliPath)
+  let cli = {}
+  if (exists) {
+    try {
+      cli = readConfigFile(cliPath)
+    } catch (error) {
+      console.log(
+        `[!] Could not read ${cliPath}; TUI plugin registration was not updated: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      )
+      return false
+    }
+  }
+  const current = Array.isArray(cli.plugins) ? cli.plugins : []
+  const matching = current.find((entry) => {
+    const pkg = entryPackage(entry)
+    return pkg && isInstalledPlugin(pkg)
+  })
+  const kept = current.filter((entry) => {
+    const pkg = entryPackage(entry)
+    return !(pkg && isInstalledPlugin(pkg))
+  })
+  if (mode === "install") {
+    const targetPosix = target.split(path.sep).join("/")
+    const nextEntry =
+      matching && typeof matching === "object" && matching.options && typeof matching.options === "object"
+        ? { ...matching, package: targetPosix }
+        : targetPosix
+    kept.push(nextEntry)
+    if (JSON.stringify(kept) === JSON.stringify(current) && exists) return false
+    if (exists) backupConfig(cliPath, "atool")
+    if (!exists) cli = { $schema: "https://opencode.ai/v2/cli.json", ...cli }
+    cli.plugins = kept
+    writeJson(cliPath, cli)
+    console.log(`[OK] TUI plugin registered in ${cliPath}.`)
+    return true
+  }
+  if (!matching) return false
+  cli.plugins = kept
+  backupConfig(cliPath, "atool-uninstall")
+  writeJson(cliPath, cli)
+  console.log(`[OK] TUI plugin removed from ${cliPath}.`)
+  return true
+}
+
 function quotePowerShell(value) {
   return `'${String(value).replace(/'/g, "''")}'`
 }
@@ -389,9 +463,16 @@ function install(options) {
   config.plugins = keptPlugins
 
   writeJson(configPath, config)
+  if (options.transport) {
+    // An explicit --transport choice wins over the live mode sidecar.
+    try {
+      fs.rmSync(path.join(configDir, "antigravity-transport.json"), { force: true })
+    } catch {}
+  }
   console.log(
     `[OK] Configuration merged into ${configPath} (backup: ${backupPath ? path.basename(backupPath) : "new"}).`,
   )
+  syncTuiCliPlugin(configDir, target, "install")
 
   checkOpenCodeAndAgy(options.noReload)
 
@@ -457,12 +538,17 @@ function uninstall(options) {
     fs.rmSync(target, { recursive: true, force: true })
     console.log(`[OK] Installed folder removed: ${target}`)
   }
+  syncTuiCliPlugin(configDir, target, "uninstall")
 
   try {
     for (const entry of fs.readdirSync(configDir)) {
       if (
         entry === "antigravity-provider-sessions.json" ||
           entry === "antigravity-update-check.json" ||
+          entry === "antigravity-update-state.json" ||
+          entry === "antigravity-transport.json" ||
+          entry === "antigravity-task-transport.json" ||
+          entry === "antigravity-ui.json" ||
           /^antigravity-permission-bridge-.*\.json$/.test(entry)
       ) {
         fs.rmSync(path.join(configDir, entry), { force: true })
@@ -518,18 +604,26 @@ function check(options) {
       }
 
       let hasCompanion = false
-      let transport = "direct"
+      let configuredTransport
       for (const entry of Array.isArray(config.plugins) ? config.plugins : []) {
         const pkg = entryPackage(entry)
         if (pkg && /antigravity-local/i.test(pkg)) {
           hasCompanion = true
           const candidate = readTransport(entry)
-          if (candidate) transport = candidate
+          if (candidate) configuredTransport = candidate
         }
       }
+      let transport = configuredTransport ?? "direct"
+      const live = readTransportState(configDir)
+      if (live && live.configTransport === (configuredTransport ?? null)) transport = live.transport
       if (hasCompanion) {
         const label = transport === "acp" ? "ACP (agy acp, fallback)" : "Direct (OpenCode harness)"
         console.log(`[OK] Companion plugin configured. Active mode: ${label}`)
+        if (cliHasTuiPlugin(configDir)) {
+          console.log("[OK] TUI plugin registered in cli.json.")
+        } else {
+          console.log("[!] TUI plugin is not registered in cli.json; run 'node install.mjs install' to restore it.")
+        }
       } else {
         console.log("[!] Companion plugin is not in plugins.")
       }
