@@ -143,6 +143,33 @@ const sessionStatsSchema = {
   additionalProperties: false,
 } as const
 
+const catalogModelSchema = {
+  type: "object",
+  properties: {
+    id: { type: "string" },
+    name: { type: "string" },
+    variants: { type: "array", items: { type: "string" } },
+    defaultVariant: { type: "string" },
+  },
+  required: ["id", "name", "variants"],
+  additionalProperties: false,
+} as const
+
+const releaseNoteSchema = {
+  type: "object",
+  properties: {
+    tag: { type: "string" },
+    version: { type: "string" },
+    name: { type: "string" },
+    url: { type: "string" },
+    publishedAt: { type: "string" },
+    prerelease: { type: "boolean" },
+    notes: { type: "string" },
+  },
+  required: ["tag", "version"],
+  additionalProperties: false,
+} as const
+
 export const AntigravityRpc = Rpc.define({
   id: "antigravity-local",
   methods: {
@@ -166,6 +193,17 @@ export const AntigravityRpc = Rpc.define({
           modelCount: { type: "number" },
         },
         required: ["modelCount"],
+        additionalProperties: false,
+      },
+    },
+    catalog: {
+      input: emptyInput,
+      output: {
+        type: "object",
+        properties: {
+          models: { type: "array", items: catalogModelSchema },
+        },
+        required: ["models"],
         additionalProperties: false,
       },
     },
@@ -196,6 +234,52 @@ export const AntigravityRpc = Rpc.define({
           modelCount: { type: "number" },
         },
         required: ["transport", "modelCount"],
+        additionalProperties: false,
+      },
+    },
+    taskMode: {
+      input: {
+        type: "object",
+        properties: {
+          sessionID: { type: "string" },
+        },
+        additionalProperties: false,
+      },
+      output: {
+        type: "object",
+        properties: {
+          transport: { type: "string", enum: ["acp", "direct"] },
+          effective: { type: "string", enum: ["acp", "direct"] },
+          plan: { type: "string" },
+          pending: { type: "string" },
+          sessionID: { type: "string" },
+          active: { type: "boolean" },
+        },
+        required: ["transport", "effective", "plan", "pending", "sessionID", "active"],
+        additionalProperties: false,
+      },
+    },
+    setTaskMode: {
+      input: {
+        type: "object",
+        properties: {
+          sessionID: { type: "string" },
+          plan: { type: "string" },
+        },
+        required: ["plan"],
+        additionalProperties: false,
+      },
+      output: {
+        type: "object",
+        properties: {
+          transport: { type: "string", enum: ["acp", "direct"] },
+          effective: { type: "string", enum: ["acp", "direct"] },
+          plan: { type: "string" },
+          pending: { type: "string" },
+          sessionID: { type: "string" },
+          active: { type: "boolean" },
+        },
+        required: ["transport", "effective", "plan", "pending", "sessionID", "active"],
         additionalProperties: false,
       },
     },
@@ -233,7 +317,14 @@ export const AntigravityRpc = Rpc.define({
       },
     },
     installUpdate: {
-      input: emptyInput,
+      input: {
+        type: "object",
+        properties: {
+          tag: { type: "string" },
+          allowDowngrade: { type: "boolean" },
+        },
+        additionalProperties: false,
+      },
       output: {
         type: "object",
         properties: {
@@ -242,12 +333,101 @@ export const AntigravityRpc = Rpc.define({
           latestVersion: { type: "string" },
           installedVersion: { type: "string" },
           reloadRequired: { type: "boolean" },
+          previousVersion: { type: "string" },
           releaseName: { type: "string" },
           releaseUrl: { type: "string" },
           notes: { type: "string" },
           archiveName: { type: "string" },
         },
         required: ["updated", "currentVersion", "latestVersion", "installedVersion", "reloadRequired"],
+        additionalProperties: false,
+      },
+    },
+    rollbackUpdate: {
+      input: emptyInput,
+      output: {
+        type: "object",
+        properties: {
+          rolledBack: { type: "boolean" },
+          fromVersion: { type: "string" },
+          installedVersion: { type: "string" },
+          reloadRequired: { type: "boolean" },
+        },
+        required: ["rolledBack", "fromVersion", "installedVersion", "reloadRequired"],
+        additionalProperties: false,
+      },
+    },
+    uninstallAtool: {
+      input: emptyInput,
+      output: {
+        type: "object",
+        properties: {
+          removed: { type: "boolean" },
+          configPath: { type: "string" },
+          cliPath: { type: "string" },
+          installDir: { type: "string" },
+          reloadRequired: { type: "boolean" },
+          removedFiles: { type: "array", items: { type: "string" } },
+        },
+        required: ["removed", "configPath", "cliPath", "installDir", "reloadRequired", "removedFiles"],
+        additionalProperties: false,
+      },
+    },
+    updateInfo: {
+      input: emptyInput,
+      output: {
+        type: "object",
+        properties: {
+          currentVersion: { type: "string" },
+          installedVersion: { type: "string" },
+          previousVersion: { type: "string" },
+          rollbackAvailable: { type: "boolean" },
+          logPath: { type: "string" },
+          stateFile: { type: "string" },
+          backupDir: { type: "string" },
+        },
+        required: ["currentVersion", "rollbackAvailable", "logPath", "stateFile", "backupDir"],
+        additionalProperties: false,
+      },
+    },
+    releaseNotes: {
+      input: {
+        type: "object",
+        properties: {
+          limit: { type: "number" },
+        },
+        additionalProperties: false,
+      },
+      output: {
+        type: "object",
+        properties: {
+          releases: { type: "array", items: releaseNoteSchema },
+        },
+        required: ["releases"],
+        additionalProperties: false,
+      },
+    },
+    readUpdateLog: {
+      input: emptyInput,
+      output: {
+        type: "object",
+        properties: {
+          path: { type: "string" },
+          content: { type: "string" },
+        },
+        required: ["path", "content"],
+        additionalProperties: false,
+      },
+    },
+    openUpdateLog: {
+      input: emptyInput,
+      output: {
+        type: "object",
+        properties: {
+          opened: { type: "boolean" },
+          path: { type: "string" },
+        },
+        required: ["opened", "path"],
         additionalProperties: false,
       },
     },

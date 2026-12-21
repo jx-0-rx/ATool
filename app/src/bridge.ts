@@ -18,6 +18,7 @@ import {
   type AcpSessionUpdate,
   type AntigravityModel,
 } from "./acp.ts"
+import { createAcpClientSurface, type AcpClientSurface } from "./acp-client.ts"
 import { buildLanguageUsage, deriveTitleFromMessages } from "./usage.ts"
 import { writeCatalogMetadata } from "./model-meta.ts"
 import {
@@ -199,6 +200,9 @@ export class AntigravityBridge {
   private catalogRefresh?: Promise<readonly AntigravityModel[]>
   private proc?: AcpProcess
   private procStarting?: Promise<AcpProcess>
+  private clientSurface?: AcpClientSurface
+  private mcpServers: readonly unknown[] = []
+  private mcpUnsupported = false
   private disposed = false
   private idleTimer?: ReturnType<typeof setInterval>
   private lastError?: string
@@ -235,6 +239,22 @@ export class AntigravityBridge {
 
   getTier(): string | undefined {
     return this.tier
+  }
+
+  /**
+   * MCP servers passed to ACP `session/new` / `session/resume`. OpenCode's MCP
+   * config is translated by the caller; changing the list applies to new or
+   * resumed ACP sessions and retries if an agent rejects MCP configuration.
+   */
+  setMcpServers(servers: readonly unknown[]): void {
+    const next = Array.isArray(servers) ? [...servers] : []
+    if (JSON.stringify(next) === JSON.stringify(this.mcpServers)) return
+    this.mcpServers = next
+    this.mcpUnsupported = false
+  }
+
+  getMcpServers(): readonly unknown[] {
+    return this.mcpServers
   }
 
   isConnected(): boolean {
@@ -508,6 +528,27 @@ export class AntigravityBridge {
       const extraArgs = [...(this.options.args ?? [])]
       if (this.options.skipPermissions) extraArgs.push("--dangerously-skip-permissions")
       for (const dir of this.options.extraDirs ?? []) if (dir) extraArgs.push("--add-dir", dir)
+      const surface = createAcpClientSurface({
+        cwd: this.cwd,
+        permission: async (input) => {
+          if (typeof this.ctx?.permission?.assert !== "function") {
+            throw new Error("OpenCode permission checks are unavailable")
+          }
+          await this.ctx.permission.assert({
+            sessionID: input.sessionID,
+            agent: input.agent,
+            action: input.action,
+            resources: [...input.resources],
+            ...(input.metadata ? { metadata: input.metadata } : {}),
+          })
+        },
+        resolveSession: (acpSessionId) => {
+          const sessionID = this.acpToSession.get(acpSessionId)
+          const session = sessionID ? this.sessions.get(sessionID) : undefined
+          return session ? { sessionID: session.sessionID, agent: session.agent || "build" } : undefined
+        },
+        log: (level, message, meta) => log(level, message, meta),
+      })
       const proc = new AcpProcess({
         cwd: this.cwd,
         binary: this.binary,
@@ -515,9 +556,11 @@ export class AntigravityBridge {
         extraArgs,
         onUpdate: (acpSessionId, update) => this.handleUpdate(acpSessionId, update),
         onPermission: (params) => this.handlePermission(params),
+        ...surface.handlers,
         onExit: (code, signal, tail) => this.handleProcExit(proc, code, signal, tail),
         onLog: (level, message, meta) => log(level, message, meta),
       })
+      this.clientSurface = surface
       try {
         await proc.initialize()
         const auth = await proc.authenticate(this.options.authMethod ?? "oauth-personal")
@@ -532,6 +575,8 @@ export class AntigravityBridge {
         this.lastError = undefined
         return proc
       } catch (error) {
+        surface.dispose()
+        if (this.clientSurface === surface) this.clientSurface = undefined
         await proc.dispose()
         this.procStarting = undefined
         throw error
@@ -555,6 +600,8 @@ export class AntigravityBridge {
     if (this.proc !== proc) return
     this.proc = undefined
     this.procStarting = undefined
+    this.clientSurface?.dispose()
+    this.clientSurface = undefined
     const lastLine = tail.split("\n").filter(Boolean).at(-1)
     const message = `agy acp exited (code=${code}, signal=${signal})${lastLine ? `: ${lastLine}` : ""}`
     this.lastError = message
@@ -580,16 +627,46 @@ export class AntigravityBridge {
       } catch {}
     }
 
+    const isMcpRejected = (error: unknown) =>
+      /-32602|mcpServers|mcp servers|invalid params/i.test(error instanceof Error ? error.message : String(error))
+    const mcpServers = this.mcpUnsupported ? [] : [...this.mcpServers]
     let result: any
     if (storedId) {
       try {
-        result = await proc.resumeSession(storedId, this.cwd, [])
-      } catch {
-        result = undefined
+        result = await proc.resumeSession(storedId, this.cwd, mcpServers)
+      } catch (error) {
+        if (mcpServers.length > 0 && isMcpRejected(error)) {
+          this.mcpUnsupported = true
+          log("warn", "agy acp rejected MCP servers on session/resume; retrying without MCP", {
+            count: mcpServers.length,
+            error: error instanceof Error ? error.message : String(error),
+          })
+          try {
+            result = await proc.resumeSession(storedId, this.cwd, [])
+          } catch {
+            result = undefined
+          }
+        } else {
+          result = undefined
+        }
       }
     }
     if (!result?.sessionId) {
-      result = await proc.newSession(this.cwd, [])
+      const activeMcp = this.mcpUnsupported ? [] : mcpServers
+      try {
+        result = await proc.newSession(this.cwd, activeMcp)
+      } catch (error) {
+        if (activeMcp.length > 0 && isMcpRejected(error)) {
+          this.mcpUnsupported = true
+          log("warn", "agy acp rejected MCP servers on session/new; retrying without MCP", {
+            count: activeMcp.length,
+            error: error instanceof Error ? error.message : String(error),
+          })
+          result = await proc.newSession(this.cwd, [])
+        } else {
+          throw error
+        }
+      }
     }
     const acpSessionId = String(result?.sessionId ?? "")
     if (!acpSessionId) throw new Error("agy acp did not return a sessionId")
@@ -1011,9 +1088,11 @@ export class AntigravityBridge {
 
   private async disposeProcess(_reason: string): Promise<void> {
     const proc = this.proc
-    if (!proc) return
     this.proc = undefined
     this.procStarting = undefined
+    this.clientSurface?.dispose()
+    this.clientSurface = undefined
+    if (!proc) return
     for (const session of this.sessions.values()) {
       if (session.attachedProc === proc) {
         session.attachedProc = undefined

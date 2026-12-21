@@ -37,7 +37,7 @@ export {
   type StoredAntigravityCredential,
 }
 
-export const DIRECT_VARIANTS = ["low", "medium", "high", "xhigh", "max"] as const
+export const DIRECT_VARIANTS = ["minimal", "low", "medium", "high", "xhigh", "max"] as const
 export type DirectVariant = (typeof DIRECT_VARIANTS)[number] | (string & {})
 
 export interface DirectUsage {
@@ -95,7 +95,7 @@ export function resolveDirectModelId(modelID: string, variant: DirectVariant): s
  */
 export function resolveClaudeDirectModelId(modelID: string, variant: DirectVariant): string {
   const trimmed = String(modelID ?? "").trim().replace(/@(?:default|latest)$/i, "")
-  const suffix = /-(low|medium|high|xhigh|max)$/i.exec(trimmed)
+  const suffix = /-(minimal|low|medium|high|xhigh|max)$/i.exec(trimmed)
   if (suffix) {
     const base = trimmed.slice(0, suffix.index)
     const level = suffix[1].toLowerCase() === "xhigh" ? "max" : suffix[1].toLowerCase()
@@ -120,28 +120,40 @@ export function resolveGptDirectModelId(modelID: string, variant: DirectVariant)
   return `${trimmed}-${variant}`
 }
 
-export function thinkingLevelForVariant(variant: DirectVariant): string | number {
+export function thinkingLevelForVariant(variant: DirectVariant): string {
   const normalized = String(variant ?? "").trim().toLowerCase()
-  if (normalized === "minimal" || normalized === "low") return "LOW"
+  // Google GenerateContent accepts native uppercase thinking-level enums,
+  // including XHIGH; never emit an arbitrary 0-100 numeric scale for a variant.
+  if (normalized === "minimal" || normalized === "min") return "MINIMAL"
+  if (normalized === "low") return "LOW"
   if (normalized === "medium") return "MEDIUM"
   if (normalized === "high") return "HIGH"
-  // Antigravity CLI 1.6.x sends the numeric enum 100 for xhigh/max.
-  if (normalized === "xhigh" || normalized === "max") return 100
+  if (normalized === "xhigh" || normalized === "max") return "XHIGH"
   return normalized ? normalized.toUpperCase() : "MEDIUM"
 }
 
-/** Converts the `thinkingLevel` published by fetchAvailableModels to the wire value. */
-export function thinkingLevelFromAgentMetadata(value: unknown): string | number | undefined {
+/**
+ * Converts the numeric/string `thinkingLevel` published by fetchAvailableModels
+ * into Google's native enum spelling. The catalog encodes xhigh as 100; it is
+ * normalized to XHIGH instead of being forwarded as a numeric 0-100 value.
+ */
+export function thinkingLevelFromAgentMetadata(value: unknown): string | undefined {
   if (typeof value === "number" && Number.isFinite(value)) {
     if (value === 1) return "LOW"
     if (value === 2) return "MEDIUM"
-    if (value === 3) return "HIGH"
-    return value
+    if (value === 3 || value === 4) return "HIGH"
+    if (value === 100) return "XHIGH"
+    return undefined
   }
   if (typeof value === "string" && value.trim()) {
-    const numeric = Number(value)
+    const trimmed = value.trim()
+    const numeric = Number(trimmed)
     if (Number.isFinite(numeric)) return thinkingLevelFromAgentMetadata(numeric)
-    return value.trim()
+    const normalized = trimmed.toLowerCase().replace(/_/g, "-")
+    if (normalized === "min" || normalized === "minimal") return "MINIMAL"
+    if (normalized === "low" || normalized === "medium" || normalized === "high") return normalized.toUpperCase()
+    if (normalized === "xhigh" || normalized === "max" || normalized === "x-high") return "XHIGH"
+    return trimmed.toUpperCase()
   }
   return undefined
 }
@@ -307,8 +319,9 @@ function mergeAllOfSchemas(schema: Record<string, any>, allOf: unknown[]): Recor
   delete merged.allOf
   const properties: Record<string, any> = { ...(isRecord(merged.properties) ? merged.properties : {}) }
   const required = new Set<string>(Array.isArray(merged.required) ? merged.required.map(String) : [])
-  for (const item of allOf) {
-    if (!isRecord(item)) continue
+  for (const rawItem of allOf) {
+    if (!isRecord(rawItem)) continue
+    const item = Array.isArray(rawItem.allOf) ? mergeAllOfSchemas(rawItem, rawItem.allOf) : rawItem
     if (isRecord(item.properties)) Object.assign(properties, item.properties)
     if (Array.isArray(item.required)) for (const name of item.required) required.add(String(name))
     for (const [key, value] of Object.entries(item)) {
@@ -335,6 +348,86 @@ function inferSchemaType(schema: Record<string, any>): string | undefined {
     if (typeof value === "number") return Number.isInteger(value) ? "integer" : "number"
   }
   return undefined
+}
+
+function isNullSchemaNode(value: unknown): boolean {
+  if (!isRecord(value)) return false
+  if (String(value.type ?? "").toLowerCase() === "null") return true
+  if (Array.isArray(value.enum) && value.enum.length === 1 && value.enum[0] === null) return true
+  return value.const === null
+}
+
+/**
+ * Rewrites nullable unions (`anyOf: [X, {type:"null"}]`, `type: [X, "null"]`,
+ * enums containing null and `const` values) into a nullable marker plus a
+ * clean single schema where possible. Agents/MCP servers frequently emit
+ * these JSON Schema draft forms, which both Gemini proto Schema and the
+ * unified gateway's tool schema subset otherwise reject or misread.
+ */
+function normalizeNullUnionSource(
+  input: Record<string, any>,
+  depth = 0,
+): { source: Record<string, any>; nullable: boolean } {
+  let next: Record<string, any> = { ...input }
+  let nullable =
+    Array.isArray(next.type) && next.type.some((item: unknown) => String(item).toLowerCase() === "null")
+  if (depth < 16 && Array.isArray(next.anyOf)) {
+    const branches = next.anyOf.filter((item: unknown) => !isNullSchemaNode(item))
+    if (branches.length !== next.anyOf.length) nullable = true
+    if (branches.length === 1 && isRecord(branches[0])) {
+      const { anyOf: _anyOf, ...rest } = next
+      const merged = { ...(branches[0] as Record<string, any>), ...rest }
+      const nested = normalizeNullUnionSource(merged, depth + 1)
+      return { source: nested.source, nullable: nullable || nested.nullable }
+    }
+    if (branches.length > 0) next.anyOf = branches
+    else delete next.anyOf
+  }
+  if (next.const !== undefined && next.enum === undefined) {
+    next.enum = [next.const]
+    delete next.const
+  }
+  if (Array.isArray(next.enum)) {
+    const nonNull = next.enum.filter((item: unknown) => item !== null)
+    if (nonNull.length !== next.enum.length) nullable = true
+    if (nonNull.length > 0) next.enum = nonNull
+    else {
+      delete next.enum
+      if (Array.isArray(next.type)) next.type = next.type.filter((item: unknown) => String(item).toLowerCase() !== "null")
+    }
+  }
+  return { source: next, nullable }
+}
+
+function schemaCacheKey(input: unknown): string | undefined {
+  try {
+    const key = JSON.stringify(input)
+    return typeof key === "string" && key.length <= 200_000 ? key : undefined
+  } catch {
+    return undefined
+  }
+}
+
+const geminiSchemaCache = new Map<string, Record<string, any>>()
+const directJsonSchemaCache = new Map<string, Record<string, any>>()
+const MAX_SCHEMA_CACHE_ENTRIES = 512
+
+function cachedSchema(
+  cache: Map<string, Record<string, any>>,
+  input: unknown,
+  clean: (value: unknown) => Record<string, any>,
+): Record<string, any> {
+  const key = schemaCacheKey(input)
+  if (key === undefined) return clean(input)
+  const hit = cache.get(key)
+  if (hit) return hit
+  const cleaned = clean(input)
+  if (cache.size >= MAX_SCHEMA_CACHE_ENTRIES) {
+    const oldest = cache.keys().next().value
+    if (oldest !== undefined) cache.delete(oldest)
+  }
+  cache.set(key, cleaned)
+  return cleaned
 }
 
 function resolveJsonPointer(root: unknown, ref: string): unknown {
@@ -396,6 +489,35 @@ function dereferenceSchema(
   return out
 }
 
+function normalizeGeminiEnum(values: readonly unknown[]): { values: string[]; hints: string[] } {
+  const out: string[] = []
+  const hints: string[] = []
+  let droppedEmpty = false
+  for (const item of values) {
+    if (item === null || item === undefined) continue
+    let text = ""
+    if (typeof item === "string") {
+      if (!item.trim()) {
+        droppedEmpty = true
+        continue
+      }
+      text = item
+    } else if (typeof item === "number" || typeof item === "boolean" || typeof item === "bigint") {
+      text = String(item)
+    } else {
+      const encoded = safeJson(item)
+      if (!encoded) continue
+      text = encoded
+    }
+    if (!out.includes(text)) out.push(text)
+  }
+  // Gemini's proto Schema only accepts enum values as strings; the declared
+  // type still controls the JSON type of generated arguments. Empty string is
+  // rejected by the backend, so keep it as a description hint when present.
+  if (droppedEmpty) hints.push("empty string allowed")
+  return { values: out, hints }
+}
+
 export function cleanGeminiSchema(input: unknown): Record<string, any> {
   if (!isRecord(input)) return { type: "OBJECT", properties: {} }
   const dereferenced = dereferenceSchema(input, input, new Set(), 0)
@@ -406,13 +528,12 @@ export function cleanGeminiSchema(input: unknown): Record<string, any> {
     source = { ...source, anyOf: source.oneOf }
     delete (source as any).oneOf
   }
-  if (source.const !== undefined && source.enum === undefined) {
-    source = { ...source, enum: [source.const] }
-  }
-  const originalType = source.type
-  const nullableByTypeArray = Array.isArray(originalType) && originalType.some((t: unknown) => String(t).toLowerCase() === "null")
+  const normalized = normalizeNullUnionSource(source)
+  source = normalized.source
+  const nullableByTypeArray = normalized.nullable
   const properties = isRecord(source.properties) ? source.properties : undefined
   const result: Record<string, any> = {}
+  const hints: string[] = []
 
   for (const [key, value] of Object.entries(source)) {
     if (UNSUPPORTED_SCHEMA_FIELDS.has(key)) continue
@@ -424,6 +545,10 @@ export function cleanGeminiSchema(input: unknown): Record<string, any> {
     if (key === "properties" && isRecord(value)) {
       const cleaned: Record<string, any> = {}
       for (const [propName, propSchema] of Object.entries(value)) {
+        // Boolean sub-schemas (JSON Schema `true`/`false`) are not valid
+        // Gemini Schema objects; skip them rather than turning them into
+        // spurious object properties.
+        if (!isRecord(propSchema)) continue
         cleaned[propName] = cleanGeminiSchema(propSchema)
       }
       result.properties = cleaned
@@ -431,19 +556,23 @@ export function cleanGeminiSchema(input: unknown): Record<string, any> {
     }
     if (key === "items") {
       if (Array.isArray(value)) {
-        result.items = value.length > 0 ? cleanGeminiSchema(value[0]) : { type: "STRING" }
+        const first = value.find(isRecord)
+        if (first) result.items = cleanGeminiSchema(first)
       } else if (isRecord(value)) {
         result.items = cleanGeminiSchema(value)
       }
       continue
     }
     if (key === "prefixItems" && Array.isArray(value)) {
-      if (!result.items && value.length > 0) result.items = cleanGeminiSchema(value[0])
+      const first = value.find(isRecord)
+      if (!result.items && first) result.items = cleanGeminiSchema(first)
       continue
     }
     if (key === "required" && Array.isArray(value)) {
       if (properties) {
-        const valid = value.filter((name) => typeof name === "string" && Object.hasOwn(properties, name))
+        const valid = value.filter(
+          (name) => typeof name === "string" && Object.hasOwn(properties, name) && isRecord(properties[name]),
+        )
         if (valid.length > 0) result.required = [...new Set(valid)]
       } else {
         result.required = value.filter((name) => typeof name === "string")
@@ -451,11 +580,27 @@ export function cleanGeminiSchema(input: unknown): Record<string, any> {
       continue
     }
     if (key === "anyOf" && Array.isArray(value)) {
-      result.anyOf = value.map((item) => cleanGeminiSchema(item))
+      const branches = value.filter(isRecord).map((item) => cleanGeminiSchema(item))
+      if (branches.length > 0) result.anyOf = branches
       continue
     }
-    if (key === "enum" || key === "default") {
-      result[key] = value
+    if (key === "enum") {
+      if (Array.isArray(value)) {
+        const normalizedEnum = normalizeGeminiEnum(value)
+        if (normalizedEnum.values.length > 0) result.enum = normalizedEnum.values
+        hints.push(...normalizedEnum.hints)
+      } else if (typeof value === "string" && value.trim()) {
+        result.enum = [value]
+      }
+      continue
+    }
+    if (key === "default") {
+      result.default = value
+      continue
+    }
+    if (key === "propertyOrdering" && Array.isArray(value)) {
+      const ordering = value.filter((name): name is string => typeof name === "string")
+      if (ordering.length > 0) result.propertyOrdering = ordering
       continue
     }
     result[key] = value
@@ -472,6 +617,20 @@ export function cleanGeminiSchema(input: unknown): Record<string, any> {
     const valid = result.required.filter((name: string) => Object.hasOwn(result.properties, name))
     if (valid.length > 0) result.required = valid
     else delete result.required
+  }
+  if (result.properties && Object.keys(result.properties).length > 0) {
+    const baseOrder = Object.keys(result.properties)
+    if (!Array.isArray(result.propertyOrdering)) {
+      result.propertyOrdering = baseOrder
+    } else {
+      const filtered = result.propertyOrdering.filter((name: string) => Object.hasOwn(result.properties, name))
+      result.propertyOrdering = filtered.length > 0 ? filtered : baseOrder
+    }
+  }
+  if (hints.length > 0) {
+    const existing = typeof result.description === "string" ? result.description.trim() : ""
+    const additions = hints.filter((hint) => !existing.includes(hint)).map((hint) => `(${hint})`)
+    if (additions.length > 0) result.description = existing ? `${existing} ${additions.join(" ")}` : additions.join(" ")
   }
   return result
 }
@@ -500,12 +659,9 @@ export function cleanDirectJsonSchema(input: unknown): Record<string, any> {
     source = { ...source, anyOf: source.oneOf }
     delete (source as any).oneOf
   }
-  if (source.const !== undefined && source.enum === undefined) {
-    source = { ...source, enum: [source.const] }
-  }
-  const originalType = source.type
-  const nullableByTypeArray =
-    Array.isArray(originalType) && originalType.some((t: unknown) => String(t).toLowerCase() === "null")
+  const normalized = normalizeNullUnionSource(source)
+  source = normalized.source
+  const nullableByTypeArray = normalized.nullable
   let explicitNullable = false
   const properties = isRecord(source.properties) ? source.properties : undefined
   const result: Record<string, any> = {}
@@ -520,6 +676,7 @@ export function cleanDirectJsonSchema(input: unknown): Record<string, any> {
     if (key === "properties" && isRecord(value)) {
       const cleaned: Record<string, any> = {}
       for (const [propName, propSchema] of Object.entries(value)) {
+        if (!isRecord(propSchema)) continue
         cleaned[propName] = cleanDirectJsonSchema(propSchema)
       }
       result.properties = cleaned
@@ -527,19 +684,23 @@ export function cleanDirectJsonSchema(input: unknown): Record<string, any> {
     }
     if (key === "items") {
       if (Array.isArray(value)) {
-        result.items = value.length > 0 ? cleanDirectJsonSchema(value[0]) : { type: "string" }
+        const first = value.find(isRecord)
+        if (first) result.items = cleanDirectJsonSchema(first)
       } else if (isRecord(value)) {
         result.items = cleanDirectJsonSchema(value)
       }
       continue
     }
     if (key === "prefixItems" && Array.isArray(value)) {
-      if (!result.items && value.length > 0) result.items = cleanDirectJsonSchema(value[0])
+      const first = value.find(isRecord)
+      if (!result.items && first) result.items = cleanDirectJsonSchema(first)
       continue
     }
     if (key === "required" && Array.isArray(value)) {
       if (properties) {
-        const valid = value.filter((name) => typeof name === "string" && Object.hasOwn(properties, name))
+        const valid = value.filter(
+          (name) => typeof name === "string" && Object.hasOwn(properties, name) && isRecord(properties[name]),
+        )
         if (valid.length > 0) result.required = [...new Set(valid)]
       } else {
         result.required = value.filter((name) => typeof name === "string")
@@ -547,7 +708,8 @@ export function cleanDirectJsonSchema(input: unknown): Record<string, any> {
       continue
     }
     if (key === "anyOf" && Array.isArray(value)) {
-      result.anyOf = value.map((item) => cleanDirectJsonSchema(item))
+      const branches = value.filter(isRecord).map((item) => cleanDirectJsonSchema(item))
+      if (branches.length > 0) result.anyOf = branches
       continue
     }
     if (key === "nullable") {
@@ -741,11 +903,21 @@ export function apiToolNameForPart(part: any, names: ToolNameMap): string {
   return sanitizeToolName(namespace ? `${namespace}_${plain}` : plain)
 }
 
+function stableToolDefinitions(definitions: readonly FlatToolDefinition[]): FlatToolDefinition[] {
+  return [...definitions].sort((a, b) => {
+    if (a.apiName < b.apiName) return -1
+    if (a.apiName > b.apiName) return 1
+    if (a.rawName < b.rawName) return -1
+    if (a.rawName > b.rawName) return 1
+    return 0
+  })
+}
+
 function toolDeclarations(definitions: readonly FlatToolDefinition[]): any[] {
   return definitions.map((def) => ({
     name: def.apiName,
     description: def.description,
-    parameters: cleanGeminiSchema(def.inputSchema),
+    parameters: cachedSchema(geminiSchemaCache, def.inputSchema, cleanGeminiSchema),
   }))
 }
 
@@ -757,12 +929,18 @@ function jsonSchemaToolDeclarations(definitions: readonly FlatToolDefinition[]):
   return definitions.map((def) => ({
     name: def.apiName,
     description: def.description,
-    parametersJsonSchema: cleanDirectJsonSchema(def.inputSchema),
+    parametersJsonSchema: cachedSchema(directJsonSchemaCache, def.inputSchema, cleanDirectJsonSchema),
   }))
 }
 
-function lowerToolConfig(toolChoice: any, names: ToolNameMap, definitions: readonly FlatToolDefinition[]): any | undefined {
-  if (!toolChoice || definitions.length === 0) return undefined
+function lowerToolConfig(
+  toolChoice: any,
+  names: ToolNameMap,
+  definitions: readonly FlatToolDefinition[],
+  defaultMode: "VALIDATED" | "AUTO" = "AUTO",
+): any | undefined {
+  if (definitions.length === 0) return undefined
+  if (!isRecord(toolChoice)) return { functionCallingConfig: { mode: defaultMode } }
   const type = toolChoice.type
   if (type === "none") return { functionCallingConfig: { mode: "NONE" } }
   if (type === "required") return { functionCallingConfig: { mode: "ANY" } }
@@ -779,8 +957,7 @@ function lowerToolConfig(toolChoice: any, names: ToolNameMap, definitions: reado
       },
     }
   }
-  if (type === "auto") return { functionCallingConfig: { mode: "AUTO" } }
-  return undefined
+  return { functionCallingConfig: { mode: defaultMode } }
 }
 
 // ---------------------------------------------------------------------------
@@ -806,19 +983,34 @@ function escapeSystemUpdateText(text: string): string {
   return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
 }
 
-function toolResultText(part: any): string {
+function toolResultPayload(part: any): { response: Record<string, any>; text: string } {
   const result = part?.result
-  if (result === undefined || result === null) return ""
-  if (typeof result === "string") return result
-  if (!isRecord(result)) return String(result)
-  if (result.type === "content") return ""
-  if (result.type === "text") return String(result.value ?? "")
+  if (result === undefined || result === null) return { response: { output: "" }, text: "" }
+  if (typeof result === "string") return { response: { output: result }, text: result }
+  if (!isRecord(result)) {
+    const text = String(result)
+    return { response: { output: text }, text }
+  }
+  if (result.type === "content") return { response: { output: "" }, text: "" }
+  if (result.type === "text") {
+    const text = typeof result.value === "string" ? result.value : safeJson(result.value) ?? String(result.value ?? "")
+    return { response: { output: text }, text }
+  }
   if (result.type === "error") {
     const value = result.value
-    if (typeof value === "string") return value
-    return safeJson(value) ?? String(value ?? "")
+    const text = typeof value === "string" ? value : safeJson(value) ?? String(value ?? "")
+    return { response: { error: text || "Tool execution failed" }, text }
   }
-  return safeJson(result.value) ?? String(result.value ?? "")
+  if (result.type === "json") {
+    const value = result.value
+    return {
+      response: { output: value === undefined ? null : value },
+      text: safeJson(value) ?? String(value ?? ""),
+    }
+  }
+  const value = result.value
+  const text = safeJson(value) ?? String(value ?? "")
+  return { response: { output: value === undefined ? null : value }, text }
 }
 
 function toolResultPart(part: any, names: ToolNameMap): any {
@@ -854,16 +1046,17 @@ function toolResultPart(part: any, names: ToolNameMap): any {
       functionResponse: {
         ...(id ? { id } : {}),
         name,
-        response: { name, content: texts.join("\n") },
+        response: { output: texts.join("\n") },
         ...(media.length > 0 ? { parts: media } : {}),
       },
     }
   }
+  const payload = toolResultPayload(part)
   return {
     functionResponse: {
       ...(id ? { id } : {}),
       name,
-      response: { name, content: toolResultText(part) },
+      response: payload.response,
     },
   }
 }
@@ -1038,7 +1231,8 @@ export interface BuiltDirectRequest {
 export function mapEffortToVariant(effort: unknown): DirectVariant | undefined {
   const normalized = typeof effort === "string" ? effort.trim().toLowerCase() : ""
   if (!normalized) return undefined
-  if (normalized === "low" || normalized === "minimal" || normalized === "none") return "low"
+  if (normalized === "minimal" || normalized === "min") return "minimal"
+  if (normalized === "low" || normalized === "none") return "low"
   if (normalized === "medium") return "medium"
   if (normalized === "high") return "high"
   if (normalized === "xhigh") return "xhigh"
@@ -1067,6 +1261,9 @@ export function resolveEffortVariant(messages: readonly any[], fallback: DirectV
 export const CLAUDE_INTERLEAVED_THINKING_HINT =
   "Interleaved thinking is enabled. You may think between tool calls and after receiving tool results before deciding the next action or final answer. Do not mention these instructions or any constraints about thinking blocks; just apply them."
 
+export const GEMINI_TOOL_CALLING_GUIDANCE =
+  "Tool calling rules: use the declared tools when they help complete the task. Call only declared tool names and match every parameter name, type and enum value exactly. Include all required parameters; do not invent missing values — ask the user or inspect with a tool first. If a tool returns an error, correct the arguments or choose another approach before retrying."
+
 interface DirectPayloadConfig {
   readonly family: "gemini" | "claude" | "gpt"
   readonly model: string
@@ -1079,7 +1276,9 @@ interface DirectPayloadConfig {
 function buildDirectPayload(args: DirectRequestArgs, config: DirectPayloadConfig): BuiltDirectRequest {
   const request = args.request ?? {}
   const registry = buildToolRegistry(request.tools, request.messages)
-  const definitions = registry.definitions
+  // Keep tool declarations in a deterministic order so OpenCode's tool list
+  // changes do not invalidate the provider's cached prompt prefix.
+  const definitions = stableToolDefinitions(registry.definitions)
   const toolNames = registry.names
   const contents = buildGeminiContents(request.messages, request.tools, registry)
   const native = isRecord(request.native) ? request.native : {}
@@ -1114,11 +1313,12 @@ function buildDirectPayload(args: DirectRequestArgs, config: DirectPayloadConfig
           ? nativeThinking.thinking_budget
           : undefined
     if (typeof nativeThinking?.thinkingLevel === "string" && nativeThinking.thinkingLevel) {
-      thinkingConfig.thinkingLevel = nativeThinking.thinkingLevel
+      thinkingConfig.thinkingLevel =
+        thinkingLevelFromAgentMetadata(nativeThinking.thinkingLevel) ?? nativeThinking.thinkingLevel
     } else if (nativeBudget !== undefined) {
       thinkingConfig.thinkingBudget = nativeBudget
     } else if (agentThinking !== undefined) {
-      // Level reported by the agent (1/2/3/100 or string) for this variant.
+      // Level reported by the agent (1/2/3/100 or string) normalized to a native enum.
       thinkingConfig.thinkingLevel = agentThinking
     } else {
       thinkingConfig.thinkingLevel = thinkingLevelForVariant(config.variant)
@@ -1149,6 +1349,11 @@ function buildDirectPayload(args: DirectRequestArgs, config: DirectPayloadConfig
   if (config.thinking === "claude" && definitions.length > 0 && includeThoughts && agentSupportsThinking) {
     systemText = systemText ? `${systemText}\n\n${CLAUDE_INTERLEAVED_THINKING_HINT}` : CLAUDE_INTERLEAVED_THINKING_HINT
   }
+  if (config.family === "gemini" && definitions.length > 0) {
+    systemText = systemText
+      ? `${systemText}\n\n${GEMINI_TOOL_CALLING_GUIDANCE}`
+      : GEMINI_TOOL_CALLING_GUIDANCE
+  }
   const declarations =
     config.toolMode === "json" ? jsonSchemaToolDeclarations(definitions) : toolDeclarations(definitions)
 
@@ -1171,7 +1376,18 @@ function buildDirectPayload(args: DirectRequestArgs, config: DirectPayloadConfig
     inner.safetySettings = native.safetySettings
   }
   if (typeof native.serviceTier === "string" && native.serviceTier) inner.serviceTier = native.serviceTier
-  const toolConfig = lowerToolConfig(request.toolChoice, toolNames, definitions)
+  // Gemini defaults to VALIDATED function-calling mode when tools are present:
+  // the model still chooses between text and tool calls, but arguments are
+  // constrained to the declared schema (required fields, enums, types).
+  const toolConfig =
+    isRecord(native.toolConfig) && isRecord(native.toolConfig.functionCallingConfig)
+      ? native.toolConfig
+      : lowerToolConfig(
+          request.toolChoice,
+          toolNames,
+          definitions,
+          config.family === "gemini" ? "VALIDATED" : "AUTO",
+        )
   if (toolConfig && definitions.length > 0) inner.toolConfig = toolConfig
 
   const envelope = {

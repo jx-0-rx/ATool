@@ -150,6 +150,49 @@ export function buildAgyEnv(source: NodeJS.ProcessEnv = process.env): NodeJS.Pro
   return env
 }
 
+export interface AcpReadTextFileParams {
+  readonly sessionId?: string
+  readonly path?: string
+  readonly line?: number | null
+  readonly limit?: number | null
+}
+
+export interface AcpWriteTextFileParams {
+  readonly sessionId?: string
+  readonly path?: string
+  readonly content?: string
+}
+
+export interface AcpTerminalEnvVariable {
+  readonly name?: string
+  readonly value?: string
+}
+
+export interface AcpTerminalCreateParams {
+  readonly sessionId?: string
+  readonly command?: string
+  readonly args?: readonly string[]
+  readonly env?: readonly AcpTerminalEnvVariable[]
+  readonly cwd?: string | null
+  readonly outputByteLimit?: number | null
+}
+
+export interface AcpTerminalParams {
+  readonly sessionId?: string
+  readonly terminalId?: string
+}
+
+export interface AcpTerminalExitStatus {
+  readonly exitCode?: number | null
+  readonly signal?: string | null
+}
+
+export interface AcpTerminalOutput {
+  readonly output: string
+  readonly truncated?: boolean
+  readonly exitStatus?: AcpTerminalExitStatus | null
+}
+
 export interface AcpProcessOptions {
   readonly cwd: string
   readonly binary?: string
@@ -159,6 +202,13 @@ export interface AcpProcessOptions {
   readonly extraArgs?: readonly string[]
   readonly onUpdate?: (sessionId: string, update: AcpSessionUpdate) => void
   readonly onPermission?: (params: AcpPermissionRequestParams) => Promise<AcpPermissionOutcome>
+  readonly onReadTextFile?: (params: AcpReadTextFileParams) => Promise<{ readonly content: string }>
+  readonly onWriteTextFile?: (params: AcpWriteTextFileParams) => Promise<void>
+  readonly onTerminalCreate?: (params: AcpTerminalCreateParams) => Promise<{ readonly terminalId: string }>
+  readonly onTerminalOutput?: (params: AcpTerminalParams) => Promise<AcpTerminalOutput>
+  readonly onTerminalWaitForExit?: (params: AcpTerminalParams) => Promise<AcpTerminalExitStatus>
+  readonly onTerminalKill?: (params: AcpTerminalParams) => Promise<void>
+  readonly onTerminalRelease?: (params: AcpTerminalParams) => Promise<void>
   readonly onExit?: (code: number | null, signal: NodeJS.Signals | null, stderrTail: string) => void
   readonly onLog?: (level: "warn" | "debug", message: string, meta?: Record<string, unknown>) => void
 }
@@ -332,6 +382,55 @@ export class AcpProcess {
       this.write({ jsonrpc: "2.0", id, result: { outcome } })
       return
     }
+    try {
+      const payload = params ?? {}
+      if (method === "fs/read_text_file" && this.options.onReadTextFile) {
+        const result = await this.options.onReadTextFile(payload as AcpReadTextFileParams)
+        this.write({ jsonrpc: "2.0", id, result: { content: String(result?.content ?? "") } })
+        return
+      }
+      if (method === "fs/write_text_file" && this.options.onWriteTextFile) {
+        await this.options.onWriteTextFile(payload as AcpWriteTextFileParams)
+        this.write({ jsonrpc: "2.0", id, result: {} })
+        return
+      }
+      if (method === "terminal/create" && this.options.onTerminalCreate) {
+        const result = await this.options.onTerminalCreate(payload as AcpTerminalCreateParams)
+        this.write({ jsonrpc: "2.0", id, result: { terminalId: String(result?.terminalId ?? "") } })
+        return
+      }
+      if (method === "terminal/output" && this.options.onTerminalOutput) {
+        const result = await this.options.onTerminalOutput(payload as AcpTerminalParams)
+        this.write({ jsonrpc: "2.0", id, result })
+        return
+      }
+      if (method === "terminal/wait_for_exit" && this.options.onTerminalWaitForExit) {
+        const result = await this.options.onTerminalWaitForExit(payload as AcpTerminalParams)
+        this.write({ jsonrpc: "2.0", id, result })
+        return
+      }
+      if (method === "terminal/kill" && this.options.onTerminalKill) {
+        await this.options.onTerminalKill(payload as AcpTerminalParams)
+        this.write({ jsonrpc: "2.0", id, result: {} })
+        return
+      }
+      if (method === "terminal/release" && this.options.onTerminalRelease) {
+        await this.options.onTerminalRelease(payload as AcpTerminalParams)
+        this.write({ jsonrpc: "2.0", id, result: {} })
+        return
+      }
+    } catch (error) {
+      this.options.onLog?.("warn", "ACP client method failed", {
+        method,
+        error: error instanceof Error ? error.message : String(error),
+      })
+      this.write({
+        jsonrpc: "2.0",
+        id,
+        error: { code: -32603, message: error instanceof Error ? error.message : String(error) },
+      })
+      return
+    }
     this.write({
       jsonrpc: "2.0",
       id,
@@ -403,9 +502,23 @@ export class AcpProcess {
   }
 
   initialize(): Promise<any> {
+    const clientCapabilities: Record<string, unknown> = {}
+    const fsCapabilities: Record<string, boolean> = {}
+    if (this.options.onReadTextFile) fsCapabilities.readTextFile = true
+    if (this.options.onWriteTextFile) fsCapabilities.writeTextFile = true
+    if (Object.keys(fsCapabilities).length > 0) clientCapabilities.fs = fsCapabilities
+    if (
+      this.options.onTerminalCreate &&
+      this.options.onTerminalOutput &&
+      this.options.onTerminalWaitForExit &&
+      this.options.onTerminalKill &&
+      this.options.onTerminalRelease
+    ) {
+      clientCapabilities.terminal = true
+    }
     return this.request("initialize", {
       protocolVersion: 1,
-      clientCapabilities: {},
+      clientCapabilities,
       clientInfo: { name: "opencode-antigravity-local", version: "0.1.0" },
     })
   }
