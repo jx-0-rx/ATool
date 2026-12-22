@@ -1,4 +1,10 @@
-# ATool v0.5.0 reports
+# ATool reports
+
+## Field reports
+
+- [direct-vs-acp-field-report.md](direct-vs-acp-field-report.md) - single-run field comparison of Direct vs ACP quota efficiency on a large web-research task with Gemini 4 Neon (XHigh), plus community ban-report observations.
+
+## v0.5.0 reports
 
 Sanitized development reports included with the v0.5.0 release (local user paths replaced with `%USERPROFILE%`, machine PIDs redacted):
 
