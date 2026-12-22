@@ -110,23 +110,6 @@ export function taskPlanCurrent(plan: TaskTransportPlan): AntigravityTransport {
   return plan.startsWith("acp") ? "acp" : "direct"
 }
 
-export function taskPlanNext(plan: TaskTransportPlan): AntigravityTransport | undefined {
-  switch (plan) {
-    case "direct->acp":
-    case "direct<->acp":
-      return "acp"
-    case "acp->direct":
-    case "acp<->direct":
-      return "direct"
-    default:
-      return undefined
-  }
-}
-
-export function taskPlanHasHandoff(plan: TaskTransportPlan): boolean {
-  return taskPlanNext(plan) !== undefined
-}
-
 export function advanceTaskPlan(plan: TaskTransportPlan): TaskTransportPlan {
   switch (plan) {
     case "direct->acp":

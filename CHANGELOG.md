@@ -2,6 +2,15 @@
 
 All notable changes to ATool are documented in this file.
 
+## [0.5.5] - 2026-12-22
+
+### Changed
+
+- **Legacy native provider runtime removed**: `app/provider/provider.ts` is now a minimal entry point that only re-exports `getDirectManager()` from `direct.ts`; the old native ACP manager (`AntigravityNativeManager`, `NativeTurn`, `model()`, prompt/history injection helpers and its permission bridge/session store) was removed. ACP already lives in the AI SDK companion bridge (`app/src/bridge.ts`), so the bundled `app/provider/provider.mjs` is smaller and exports only `getDirectManager`.
+- **Dead code and compatibility leftovers cleaned up**: removed the unused `app/src/usage-format.ts` formatter (the TUI uses `ui-format.ts`), the `app/src/tui.ts` hot-reload compatibility re-export (the package already points `./tui` at `tui.tsx`), `buildNativeUsage`/`NativeUsage` and other unreferenced helpers in `usage.ts`, `agy-version.ts`, `antigravity-sessions.ts`, `intro-state.ts`, `task-transport.ts`, `direct.ts`, the unused `pickOrchestratorSettings` picker in `tui.tsx`, dead helpers in the demo site/mock backend, and the previous custom icon set under `app/assets/icons/custom/`.
+- **Upgrade compatibility kept**: `install.mjs` still migrates legacy `file://.../provider.mjs` provider entries to `aisdk:antigravity-local`, `session-sync.ts` still ignores conversations mapped by the old provider session sidecar, uninstall/update cleanup still removes old sidecars, and the `app/provider/provider.mjs` path is unchanged.
+- **Docs and versions**: README, AGENTS.md, site/demo metadata and the changelog describe the Direct-only runtime bundle and the removed legacy entrypoint; package, plugins, site, desktop and demo versions were bumped to `0.5.5`.
+
 ## [0.5.4] - 2026-12-22
 
 ### Fixed

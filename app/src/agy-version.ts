@@ -204,9 +204,3 @@ export async function detectAgyBuildInfo(options: DetectAgyVersionOptions = {}):
 export async function detectAgyVersion(options: DetectAgyVersionOptions = {}): Promise<string | undefined> {
   return (await detectAgyBuildInfo(options)).version
 }
-
-/** Clears the in-memory version/build cache (used by tests). */
-export function clearAgyVersionCache(): void {
-  buildCache.clear()
-  inflight.clear()
-}

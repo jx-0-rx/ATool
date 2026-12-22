@@ -4,10 +4,8 @@ var __export = (target, all5) => {
     __defProp(target, name, { get: all5[name], enumerable: true });
 };
 
-// app/provider/provider.ts
-import fs7 from "node:fs";
-import os5 from "node:os";
-import path6 from "node:path";
+// app/provider/direct.ts
+import crypto2 from "node:crypto";
 
 // ../../dev/opencode-antigravity-local/node_modules/effect/dist/Pipeable.js
 var pipeArguments = (self, args2) => {
@@ -716,8 +714,8 @@ var CIRCULAR = "[Circular]";
 function formatPropertyKey(name) {
   return typeof name === "string" ? JSON.stringify(name) : String(name);
 }
-function formatPath(path7) {
-  return path7.map((key5) => `[${formatPropertyKey(key5)}]`).join("");
+function formatPath(path5) {
+  return path5.map((key5) => `[${formatPropertyKey(key5)}]`).join("");
 }
 function formatDate(date) {
   try {
@@ -14318,9 +14316,9 @@ var Pointer = class extends IssueNodeImpl {
    * The issue that occurred.
    */
   issue;
-  constructor(path7, issue) {
+  constructor(path5, issue) {
     super();
-    this.path = path7;
+    this.path = path5;
     this.issue = issue;
   }
 };
@@ -14511,27 +14509,27 @@ function getFilterMessage(issue, checkHook) {
   const expected = findExpected(issue.issue);
   return expected === void 0 ? getExpectedMessage(formatCheck(issue.filter), issue) : getExpectedMessage(expected, issue.issue);
 }
-function toDefaultIssues(issue, path7, leafHook, checkHook, messageOverride) {
+function toDefaultIssues(issue, path5, leafHook, checkHook, messageOverride) {
   switch (issue._tag) {
     case "Filter":
-      return toDefaultIssues(issue.issue, path7, leafHook, checkHook, messageOverride ?? getFilterMessage(issue, checkHook));
+      return toDefaultIssues(issue.issue, path5, leafHook, checkHook, messageOverride ?? getFilterMessage(issue, checkHook));
     case "Encoding":
-      return toDefaultIssues(issue.issue, path7, leafHook, checkHook, messageOverride);
+      return toDefaultIssues(issue.issue, path5, leafHook, checkHook, messageOverride);
     case "Pointer":
-      return toDefaultIssues(issue.issue, [...path7, ...issue.path], leafHook, checkHook, messageOverride);
+      return toDefaultIssues(issue.issue, [...path5, ...issue.path], leafHook, checkHook, messageOverride);
     case "Composite":
     case "AnyOf": {
       if (issue._tag === "Composite" || issue.issues.length > 0) {
-        return issue.issues.flatMap((issue2) => toDefaultIssues(issue2, path7, leafHook, checkHook, messageOverride));
+        return issue.issues.flatMap((issue2) => toDefaultIssues(issue2, path5, leafHook, checkHook, messageOverride));
       }
       return [{
-        path: path7,
+        path: path5,
         message: messageOverride ?? findMessage(issue) ?? getExpectedMessage(getExpected(issue.ast), issue)
       }];
     }
     default:
       return [{
-        path: path7,
+        path: path5,
         message: messageOverride ?? leafHook(issue)
       }];
   }
@@ -14550,19 +14548,19 @@ function makeFormatterDefault() {
   return (issue) => formatIssue(issue, "");
 }
 var defaultFormatter = /* @__PURE__ */ makeFormatterDefault();
-function formatIssue(issue, path7, messageOverride) {
+function formatIssue(issue, path5, messageOverride) {
   let message;
   switch (issue._tag) {
     case "Filter":
-      return formatIssue(issue.issue, path7, messageOverride ?? getFilterMessage(issue, defaultCheckHook));
+      return formatIssue(issue.issue, path5, messageOverride ?? getFilterMessage(issue, defaultCheckHook));
     case "Encoding":
-      return formatIssue(issue.issue, path7, messageOverride);
+      return formatIssue(issue.issue, path5, messageOverride);
     case "Pointer":
-      return formatIssue(issue.issue, path7 + formatPath(issue.path), messageOverride);
+      return formatIssue(issue.issue, path5 + formatPath(issue.path), messageOverride);
     case "Composite":
     case "AnyOf": {
       if (issue._tag === "Composite" || issue.issues.length > 0) {
-        return issue.issues.map((issue2) => formatIssue(issue2, path7, messageOverride)).join("\n");
+        return issue.issues.map((issue2) => formatIssue(issue2, path5, messageOverride)).join("\n");
       }
       message = messageOverride ?? findMessage(issue) ?? getExpectedMessage(getExpected(issue.ast), issue);
       break;
@@ -14571,8 +14569,8 @@ function formatIssue(issue, path7, messageOverride) {
       message = messageOverride ?? defaultLeafHook(issue);
       break;
   }
-  return path7 ? `${message}
-  at ${path7}` : message;
+  return path5 ? `${message}
+  at ${path5}` : message;
 }
 function findMessage(issue) {
   if (issue._tag === "Pointer" || issue._tag === "Composite") return;
@@ -15690,13 +15688,13 @@ var Enum = class extends ASTNodeImpl {
     return this.enums.map(([_2, value3]) => JSON.stringify(value3)).join(" | ");
   }
 };
-function formatTemplateLiteralPath(path7) {
-  return typeof path7 === "number" ? `parts[${path7}]` : path7;
+function formatTemplateLiteralPath(path5) {
+  return typeof path5 === "number" ? `parts[${path5}]` : path5;
 }
-function isTemplateLiteralPart(ast, path7, validated) {
+function isTemplateLiteralPart(ast, path5, validated) {
   if (validated.has(ast)) return true;
   if (ast.encoding) {
-    throw new Error(`TemplateLiteral parts cannot have an encoding at ${formatTemplateLiteralPath(path7)}`);
+    throw new Error(`TemplateLiteral parts cannot have an encoding at ${formatTemplateLiteralPath(path5)}`);
   }
   let valid;
   switch (ast._tag) {
@@ -15709,12 +15707,12 @@ function isTemplateLiteralPart(ast, path7, validated) {
       valid = !ast.checks;
       break;
     case "TemplateLiteral": {
-      const currentPath = formatTemplateLiteralPath(path7);
+      const currentPath = formatTemplateLiteralPath(path5);
       valid = !ast.checks && ast.parts.every((part, index2) => isTemplateLiteralPart(part, `${currentPath}.parts[${index2}]`, validated));
       break;
     }
     case "Union": {
-      const currentPath = formatTemplateLiteralPath(path7);
+      const currentPath = formatTemplateLiteralPath(path5);
       valid = !ast.checks && ast.types.every((part, index2) => isTemplateLiteralPart(part, `${currentPath}.types[${index2}]`, validated));
       break;
     }
@@ -18333,8 +18331,8 @@ function parseUriFragment(fragment) {
   const pointer = decodeUriFragment(fragment);
   return pointer === void 0 ? void 0 : pointer.length === 0 ? [] : pointer.slice(1).split("/").map(unescapeToken);
 }
-function formatUriFragment(path7) {
-  return path7.reduce((fragment, token) => `${fragment}/${formatUriFragmentToken(token)}`, "#");
+function formatUriFragment(path5) {
+  return path5.reduce((fragment, token) => `${fragment}/${formatUriFragmentToken(token)}`, "#");
 }
 
 // ../../dev/opencode-antigravity-local/node_modules/effect/dist/JsonSchema.js
@@ -18966,10 +18964,10 @@ var RegExp2 = globalThis.RegExp;
 var escape = (string3) => string3.replace(/[/\\^$*+?.()|[\]{}]/g, "\\$&");
 
 // ../../dev/opencode-antigravity-local/node_modules/effect/dist/internal/errors.js
-function errorWithPath(message, path7) {
-  if (path7.length > 0) {
+function errorWithPath(message, path5) {
+  if (path5.length > 0) {
     message += `
-  at ${formatPath(path7)}`;
+  at ${formatPath(path5)}`;
   }
   return new Error(message);
 }
@@ -19193,14 +19191,14 @@ function compileJsonSchema(representations, rootPaths, references, options3) {
     if (Array.isArray(schema.oneOf)) pendingOneOf.get(schema.oneOf)?.schemas.push(schema);
     return schema;
   }
-  function compileAnnotatedMember(member, path7, dependencies) {
-    const schema = recur2(member.type, [...path7, "type"], dependencies);
+  function compileAnnotatedMember(member, path5, dependencies) {
+    const schema = recur2(member.type, [...path5, "type"], dependencies);
     const annotations2 = collectJsonSchemaAnnotations(member.annotations, options3);
     return annotations2 === void 0 ? schema : registerPendingOneOf(appendJsonSchema(schema, annotations2));
   }
-  function compileDefinition(key5, path7) {
+  function compileDefinition(key5, path5) {
     if (!Object.hasOwn(references, key5)) {
-      throw errorWithPath(`Invalid reference ${key5}`, [...path7, "$ref"]);
+      throw errorWithPath(`Invalid reference ${key5}`, [...path5, "$ref"]);
     }
     const cached3 = compiledDefinitions.get(key5);
     if (cached3 !== void 0) return cached3;
@@ -19233,11 +19231,11 @@ function compileJsonSchema(representations, rootPaths, references, options3) {
     const annotations2 = representation.checks.length === 0 ? representation.annotations : representation.checks[representation.checks.length - 1].annotations;
     return typeof annotations2?.identifier !== "string" && typeof annotations2?.[IDENTIFIER_FALLBACK_KEY] === "string" ? annotations2[IDENTIFIER_FALLBACK_KEY] : void 0;
   }
-  function compileCheck(check2, type, path7, dependencies) {
+  function compileCheck(check2, type, path5, dependencies) {
     const annotations2 = check2.annotations;
     const callback4 = annotations2?.toJsonSchema;
     if (callback4 !== void 0) {
-      const schemas3 = check2.representation?.schemas?.map((schema3, index2) => recur2(schema3, [...path7, "representation", "schemas", index2], dependencies)) ?? [];
+      const schemas3 = check2.representation?.schemas?.map((schema3, index2) => recur2(schema3, [...path5, "representation", "schemas", index2], dependencies)) ?? [];
       const result4 = callback4({
         type,
         schemas: schemas3
@@ -19260,7 +19258,7 @@ function compileJsonSchema(representations, rootPaths, references, options3) {
       return void 0;
     }
     const schemas2 = check2.checks.flatMap((child, index2) => {
-      const result4 = compileCheck(child, type, [...path7, "checks", index2], dependencies);
+      const result4 = compileCheck(child, type, [...path5, "checks", index2], dependencies);
       return result4 === void 0 ? [] : [result4[0]];
     });
     if (schemas2.length === 0) return void 0;
@@ -19273,9 +19271,9 @@ function compileJsonSchema(representations, rootPaths, references, options3) {
       ...ordinary
     }];
   }
-  function recur2(representation, path7, dependencies) {
+  function recur2(representation, path5, dependencies) {
     if (representation._tag === "Reference") {
-      dependencies.push(compileDefinition(representation.$ref, path7).dependencies);
+      dependencies.push(compileDefinition(representation.$ref, path5).dependencies);
       return {
         $ref: formatDefinitionReference(representation.$ref)
       };
@@ -19288,7 +19286,7 @@ function compileJsonSchema(representations, rootPaths, references, options3) {
     const local = [];
     dependencies.push(local);
     let output = {
-      ...on(representation, path7, local),
+      ...on(representation, path5, local),
       ...collectJsonSchemaAnnotations(representation.annotations, options3)
     };
     if (representation._tag === "String" && representation.content !== void 0) {
@@ -19296,12 +19294,12 @@ function compileJsonSchema(representations, rootPaths, references, options3) {
       output.contentMediaType = content2.mediaType;
       delete output.contentSchema;
       if (content2.schema !== void 0) {
-        output.contentSchema = recur2(content2.schema, [...path7, "content", "schema"], []);
+        output.contentSchema = recur2(content2.schema, [...path5, "content", "schema"], []);
       }
     }
     for (let index2 = 0; index2 < representation.checks.length; index2++) {
       const type = typeof output.type === "string" && isJsonSchemaType(output.type) ? output.type : void 0;
-      const check2 = compileCheck(representation.checks[index2], type, [...path7, "checks", index2], local);
+      const check2 = compileCheck(representation.checks[index2], type, [...path5, "checks", index2], local);
       if (check2 !== void 0) output = appendJsonSchema(output, ...check2);
     }
     compiledRepresentations.set(representation, {
@@ -19310,7 +19308,7 @@ function compileJsonSchema(representations, rootPaths, references, options3) {
     });
     return registerPendingOneOf(output);
   }
-  function on(representation, path7, dependencies) {
+  function on(representation, path5, dependencies) {
     switch (representation._tag) {
       case "Any":
       case "Unknown":
@@ -19354,7 +19352,7 @@ function compileJsonSchema(representations, rootPaths, references, options3) {
         dependencies.push(false);
         return {};
       case "Suspend":
-        return recur2(representation.thunk, [...path7, "thunk"], dependencies);
+        return recur2(representation.thunk, [...path5, "thunk"], dependencies);
       case "Never":
         return {
           not: {}
@@ -19416,7 +19414,7 @@ function compileJsonSchema(representations, rootPaths, references, options3) {
         let minItems = representation.elements.length;
         const prefixItems = representation.elements.map((element, index2) => {
           if (element.isOptional) minItems--;
-          return compileAnnotatedMember(element, [...path7, "elements", index2], dependencies);
+          return compileAnnotatedMember(element, [...path5, "elements", index2], dependencies);
         });
         if (prefixItems.length > 0) {
           out.prefixItems = prefixItems;
@@ -19427,7 +19425,7 @@ function compileJsonSchema(representations, rootPaths, references, options3) {
         }
         if (representation.rest.length === 1) {
           delete out.maxItems;
-          const rest = recur2(representation.rest[0], [...path7, "rest", 0], dependencies);
+          const rest = recur2(representation.rest[0], [...path5, "rest", 0], dependencies);
           if (Object.keys(rest).length > 0) out.items = rest;
           else delete out.items;
         } else if (representation.rest.length > 1) {
@@ -19439,10 +19437,10 @@ function compileJsonSchema(representations, rootPaths, references, options3) {
         return out;
       }
       case "Objects":
-        return compileObjects(representation, path7, dependencies);
+        return compileObjects(representation, path5, dependencies);
       case "Union": {
         const branches = [];
-        const types = representation.types.map((type, index2) => recur2(type, [...path7, "types", index2], branches));
+        const types = representation.types.map((type, index2) => recur2(type, [...path5, "types", index2], branches));
         dependencies.push(branches);
         if (types.length === 0) return {
           not: {}
@@ -19466,7 +19464,7 @@ function compileJsonSchema(representations, rootPaths, references, options3) {
       }
     }
   }
-  function compileObjects(representation, path7, dependencies) {
+  function compileObjects(representation, path5, dependencies) {
     const {
       indexSignatures,
       propertySignatures
@@ -19482,7 +19480,7 @@ function compileJsonSchema(representations, rootPaths, references, options3) {
     const properties = {};
     const required3 = [];
     for (const [index2, property] of propertySignatures.entries()) {
-      const propertyPath = [...path7, "propertySignatures", index2];
+      const propertyPath = [...path5, "propertySignatures", index2];
       if (typeof property.name !== "string") {
         throw errorWithPath("Objects property names must be strings", [...propertyPath, "name"]);
       }
@@ -19492,7 +19490,7 @@ function compileJsonSchema(representations, rootPaths, references, options3) {
     if (propertySignatures.length > 0) out.properties = properties;
     if (required3.length > 0) out.required = required3;
     const indexes = indexSignatures.map((signature, index2) => {
-      const indexPath = [...path7, "indexSignatures", index2];
+      const indexPath = [...path5, "indexSignatures", index2];
       const schema = recur2(signature.type, [...indexPath, "type"], dependencies);
       const type = equals(schema, {
         not: {}
@@ -19530,7 +19528,7 @@ function compileJsonSchema(representations, rootPaths, references, options3) {
         enum: Object.keys(properties)
       });
       for (const [index2, signature] of indexSignatures.entries()) {
-        propertyNames.push(getPropertyNameSchema(signature.parameter, [...path7, "indexSignatures", index2, "parameter"], dependencies, /* @__PURE__ */ new Set()));
+        propertyNames.push(getPropertyNameSchema(signature.parameter, [...path5, "indexSignatures", index2, "parameter"], dependencies, /* @__PURE__ */ new Set()));
       }
       out.propertyNames = propertyNames.length === 1 ? propertyNames[0] : {
         anyOf: propertyNames
@@ -19562,7 +19560,7 @@ function compileJsonSchema(representations, rootPaths, references, options3) {
     }
     return out;
   }
-  function getPropertyNameSchema(parameter, path7, dependencies, seenReferences) {
+  function getPropertyNameSchema(parameter, path5, dependencies, seenReferences) {
     switch (parameter._tag) {
       case "Number":
         return {
@@ -19577,16 +19575,16 @@ function compileJsonSchema(representations, rootPaths, references, options3) {
       }
       case "Union":
         return {
-          anyOf: parameter.types.map((type) => getPropertyNameSchema(type, path7, dependencies, seenReferences))
+          anyOf: parameter.types.map((type) => getPropertyNameSchema(type, path5, dependencies, seenReferences))
         };
       default:
-        return recur2(parameter, path7, dependencies);
+        return recur2(parameter, path5, dependencies);
     }
   }
-  function getParameterPatterns(parameter, path7, seenReferences) {
+  function getParameterPatterns(parameter, path5, seenReferences) {
     switch (parameter._tag) {
       case "Reference": {
-        compileDefinition(parameter.$ref, path7);
+        compileDefinition(parameter.$ref, path5);
         if (seenReferences.has(parameter.$ref)) return void 0;
         const next = new Set(seenReferences).add(parameter.$ref);
         return getParameterPatterns(references[parameter.$ref], ["references", parameter.$ref], next);
@@ -19597,7 +19595,7 @@ function compileJsonSchema(representations, rootPaths, references, options3) {
           return void 0;
         }
         const dependencies = [];
-        const schema = recur2(parameter, path7, dependencies);
+        const schema = recur2(parameter, path5, dependencies);
         if (!isExact(dependencies)) return void 0;
         return schema.type === "string" && typeof schema.pattern === "string" && hasOnlyKeywords(schema, "|type|pattern|title|description|default|examples|readOnly|writeOnly|") ? [schema.pattern] : void 0;
       }
@@ -19615,7 +19613,7 @@ function compileJsonSchema(representations, rootPaths, references, options3) {
         }
         const patterns = [];
         for (let index2 = 0; index2 < parameter.types.length; index2++) {
-          const memberPatterns = getParameterPatterns(parameter.types[index2], [...path7, "types", index2], seenReferences);
+          const memberPatterns = getParameterPatterns(parameter.types[index2], [...path5, "types", index2], seenReferences);
           if (memberPatterns === void 0) return void 0;
           if (memberPatterns.length === 0) return [];
           patterns.push(...memberPatterns);
@@ -19625,7 +19623,7 @@ function compileJsonSchema(representations, rootPaths, references, options3) {
       case "Number":
         return parameter.checks.length === 0 ? [numberKeyPattern] : void 0;
       default:
-        throw errorWithPath(`Invalid index signature parameter ${parameter._tag}`, path7);
+        throw errorWithPath(`Invalid index signature parameter ${parameter._tag}`, path5);
     }
   }
   function getTemplateLiteralPattern(parts2) {
@@ -20108,25 +20106,25 @@ function get5(oldValue, newValue) {
   getLoop(oldValue, newValue, "", patches);
   return patches;
 }
-function getLoop(oldValue, newValue, path7, patches) {
+function getLoop(oldValue, newValue, path5, patches) {
   if (Object.is(oldValue, newValue)) return;
   if (Array.isArray(oldValue) && Array.isArray(newValue)) {
     const len1 = oldValue.length;
     const len2 = newValue.length;
     const shared = Math.min(len1, len2);
     for (let i = 0; i < shared; i++) {
-      getLoop(oldValue[i], newValue[i], `${path7}/${i}`, patches);
+      getLoop(oldValue[i], newValue[i], `${path5}/${i}`, patches);
     }
     for (let i = len1 - 1; i >= len2; i--) {
       patches.push({
         op: "remove",
-        path: `${path7}/${i}`
+        path: `${path5}/${i}`
       });
     }
     for (let i = len1; i < len2; i++) {
       patches.push({
         op: "add",
-        path: `${path7}/${i}`,
+        path: `${path5}/${i}`,
         value: newValue[i]
       });
     }
@@ -20137,7 +20135,7 @@ function getLoop(oldValue, newValue, path7, patches) {
     const keys22 = Object.keys(newValue);
     const allKeys = Array.from(/* @__PURE__ */ new Set([...keys1, ...keys22])).sort();
     for (const key5 of allKeys) {
-      const keyPath = `${path7}/${escapeToken(key5)}`;
+      const keyPath = `${path5}/${escapeToken(key5)}`;
       const hasKey1 = Object.hasOwn(oldValue, key5);
       const hasKey2 = Object.hasOwn(newValue, key5);
       if (hasKey1 && hasKey2) {
@@ -20159,7 +20157,7 @@ function getLoop(oldValue, newValue, path7, patches) {
   }
   patches.push({
     op: "replace",
-    path: path7,
+    path: path5,
     value: newValue
   });
 }
@@ -20933,12 +20931,12 @@ var PathNode = class {
   path;
   get;
   set;
-  constructor(path7) {
-    this.path = path7;
+  constructor(path5) {
+    this.path = path5;
     this.get = (s) => {
       let out = s;
-      for (let i = 0; i < path7.length; i++) {
-        out = out[path7[i]];
+      for (let i = 0; i < path5.length; i++) {
+        out = out[path5[i]];
       }
       return out;
     };
@@ -20946,12 +20944,12 @@ var PathNode = class {
       const out = cloneShallow(s);
       let current = out;
       let i = 0;
-      for (; i < path7.length - 1; i++) {
-        const key5 = path7[i];
+      for (; i < path5.length - 1; i++) {
+        const key5 = path5[i];
         assignProperty(current, key5, cloneShallow(current[key5]));
         current = current[key5];
       }
-      assignProperty(current, path7[i], a);
+      assignProperty(current, path5[i], a);
       return out;
     };
   }
@@ -21715,9 +21713,9 @@ var UnixPathProto = {
     return this.toString();
   }
 };
-var unixPathAddress = (path7) => {
+var unixPathAddress = (path5) => {
   const self = Object.create(UnixPathProto);
-  self.path = path7;
+  self.path = path5;
   return Object.freeze(self);
 };
 
@@ -30941,7 +30939,7 @@ var fileContentLength = /* @__PURE__ */ fnUntraced2(function* (size8, method, op
   }
   return Number(length3);
 });
-var file = (path7, options3) => flatMap4(FileSystem, (fs8) => flatMap4(fs8.stat(path7), (info) => map8(fileContentLength(info.size, "file", options3), (contentLength) => stream(fs8.stream(path7, options3), options3?.contentType, contentLength))));
+var file = (path5, options3) => flatMap4(FileSystem, (fs6) => flatMap4(fs6.stat(path5), (info) => map8(fileContentLength(info.size, "file", options3), (contentLength) => stream(fs6.stream(path5, options3), options3?.contentType, contentLength))));
 
 // ../../dev/opencode-antigravity-local/node_modules/effect/dist/http/HttpClientError.js
 var TypeId48 = "~effect/http/HttpClientError";
@@ -31307,13 +31305,13 @@ var setUrl = /* @__PURE__ */ dual(2, (self, url3) => {
   clone.hash = "";
   return makeWith(self.method, clone.toString(), urlParams2, hash2, self.headers, self.body);
 });
-var prependUrl = /* @__PURE__ */ dual(2, (self, path7) => {
-  if (path7 === "") return self;
-  return makeWith(self.method, joinSegments(path7, self.url), self.urlParams, self.hash, self.headers, self.body);
+var prependUrl = /* @__PURE__ */ dual(2, (self, path5) => {
+  if (path5 === "") return self;
+  return makeWith(self.method, joinSegments(path5, self.url), self.urlParams, self.hash, self.headers, self.body);
 });
-var appendUrl = /* @__PURE__ */ dual(2, (self, path7) => {
-  if (path7 === "") return self;
-  return makeWith(self.method, joinSegments(self.url, path7), self.urlParams, self.hash, self.headers, self.body);
+var appendUrl = /* @__PURE__ */ dual(2, (self, path5) => {
+  if (path5 === "") return self;
+  return makeWith(self.method, joinSegments(self.url, path5), self.urlParams, self.hash, self.headers, self.body);
 });
 var joinSegments = (first, second) => {
   const endsWithSlash = first.endsWith("/");
@@ -31350,7 +31348,7 @@ var bodyUrlParams = /* @__PURE__ */ dual(2, (self, input) => setBody(self, urlPa
 var bodyFormData = /* @__PURE__ */ dual(2, (self, body) => setBody(self, formData(body)));
 var bodyFormDataRecord = /* @__PURE__ */ dual(2, (self, entries3) => setBody(self, formDataRecord(entries3)));
 var bodyStream = /* @__PURE__ */ dual((args2) => isHttpClientRequest(args2[0]), (self, body, options3) => setBody(self, stream(body, options3?.contentType, options3?.contentLength)));
-var bodyFile = /* @__PURE__ */ dual((args2) => isHttpClientRequest(args2[0]), (self, path7, options3) => map8(file(path7, options3), (body) => setBody(self, body)));
+var bodyFile = /* @__PURE__ */ dual((args2) => isHttpClientRequest(args2[0]), (self, path5, options3) => map8(file(path5, options3), (body) => setBody(self, body)));
 function toUrl(self) {
   const r = make35(self.url, self.urlParams, getOrUndefined(self.hash));
   if (isSuccess2(r)) {
@@ -37564,434 +37562,10 @@ var effectOptions = (options3) => options3 === void 0 ? void 0 : { ...options3, 
 // ../../dev/opencode-antigravity-local/node_modules/@opencode/ai/dist/promise-schema.js
 var PromiseStreamEvent = StreamEvent;
 
-// app/src/acp.ts
-import { spawn, spawnSync } from "node:child_process";
+// app/src/usage.ts
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { StringDecoder } from "node:string_decoder";
-var AgyNotFoundError = class extends Error {
-  constructor(binary) {
-    super(
-      `Antigravity CLI ("${binary}") was not found. Install Antigravity CLI, sign in with "agy", and make sure "agy" is on PATH (or set AGY_BIN).`
-    );
-    this.name = "AgyNotFoundError";
-  }
-};
-function isExecutableFile(filePath) {
-  try {
-    const stat = fs.statSync(filePath);
-    if (!stat.isFile()) return false;
-    fs.accessSync(filePath, process.platform === "win32" ? fs.constants.F_OK : fs.constants.X_OK);
-    return true;
-  } catch {
-    return false;
-  }
-}
-function resolveAgyBinary(options3) {
-  const env = options3?.env ?? process.env;
-  const configured = options3?.command?.trim() || env.AGY_BIN?.trim();
-  if (configured) return configured;
-  const names = process.platform === "win32" ? ["agy.exe", "agy.cmd", "agy"] : ["agy"];
-  const pathValue = env.PATH ?? env.Path ?? "";
-  const dirs = pathValue.split(path.delimiter).filter(Boolean);
-  for (const dir of dirs) {
-    for (const name of names) {
-      const candidate = path.join(dir, name);
-      if (isExecutableFile(candidate)) return candidate;
-    }
-  }
-  const home = env.HOME || env.USERPROFILE || os.homedir();
-  const localAppData = env.LOCALAPPDATA || (home ? path.join(home, "AppData", "Local") : void 0);
-  const fallbacks = process.platform === "win32" ? [
-    ...localAppData ? [path.join(localAppData, "agy", "bin", "agy.exe")] : [],
-    ...localAppData ? [path.join(localAppData, "Programs", "Antigravity", "bin", "agy.exe")] : [],
-    ...home ? [path.join(home, ".local", "bin", "agy.exe")] : []
-  ] : [
-    ...home ? [path.join(home, ".local", "bin", "agy"), path.join(home, "bin", "agy")] : [],
-    "/opt/homebrew/bin/agy",
-    "/usr/local/bin/agy",
-    "/opt/Antigravity/bin/agy",
-    "/usr/bin/agy"
-  ];
-  for (const candidate of fallbacks) {
-    if (isExecutableFile(candidate)) return candidate;
-  }
-  return "agy";
-}
-var OAUTH_COLLIDING_ENV_KEYS = ["GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_APPLICATION_CREDENTIALS"];
-function buildAgyEnv(source = process.env) {
-  const env = { ...source };
-  if (process.platform === "win32") {
-    const doomed = new Set(OAUTH_COLLIDING_ENV_KEYS.map((key5) => key5.toLowerCase()));
-    for (const key5 of Object.keys(env)) {
-      if (doomed.has(key5.toLowerCase())) delete env[key5];
-    }
-  } else {
-    for (const key5 of OAUTH_COLLIDING_ENV_KEYS) delete env[key5];
-  }
-  return env;
-}
-var MAX_STDOUT_BUFFER_BYTES = 32 * 1024 * 1024;
-var MAX_STDERR_LINES = 100;
-var AcpProcess = class {
-  proc;
-  binary;
-  options;
-  nextId = 1;
-  pending = /* @__PURE__ */ new Map();
-  decoder = new StringDecoder("utf8");
-  stderrDecoder = new StringDecoder("utf8");
-  buffer = "";
-  stderrLines = [];
-  closed = false;
-  exitNotified = false;
-  disposed = false;
-  constructor(options3) {
-    this.options = options3;
-    this.binary = options3.binary ?? resolveAgyBinary();
-    const args2 = [
-      ...options3.launcherArgs ?? [],
-      "acp",
-      "--stdio",
-      "--process-per-session",
-      "--disable-telemetry",
-      ...options3.extraArgs ?? []
-    ];
-    this.proc = spawn(this.binary, args2, {
-      cwd: options3.cwd,
-      env: options3.env ?? buildAgyEnv(),
-      stdio: ["pipe", "pipe", "pipe"],
-      windowsHide: true
-    });
-    this.proc.stdin.on("error", (error) => {
-      this.closed = true;
-      this.failAllPending(error instanceof Error ? error : new Error(String(error)));
-    });
-    this.proc.stdout.on("error", () => {
-    });
-    this.proc.stderr.on("error", () => {
-    });
-    this.proc.stdout.on("data", (chunk) => {
-      this.buffer += this.decoder.write(chunk);
-      if (this.buffer.length > MAX_STDOUT_BUFFER_BYTES) {
-        this.failAllPending(new Error("agy acp output exceeded the buffer limit"));
-        this.killImmediate();
-        return;
-      }
-      let nl;
-      while ((nl = this.buffer.indexOf("\n")) !== -1) {
-        const line = this.buffer.slice(0, nl).trim();
-        this.buffer = this.buffer.slice(nl + 1);
-        if (line) this.handleLine(line);
-      }
-    });
-    this.proc.stderr.on("data", (chunk) => {
-      const text2 = this.stderrDecoder.write(chunk);
-      for (const line of text2.split(/\r?\n/)) {
-        if (!line.trim()) continue;
-        this.stderrLines.push(line);
-        if (this.stderrLines.length > MAX_STDERR_LINES) this.stderrLines.shift();
-      }
-    });
-    this.proc.on("error", (error) => {
-      this.closed = true;
-      const wrapped = error?.code === "ENOENT" ? new AgyNotFoundError(this.binary) : error instanceof Error ? error : new Error(String(error));
-      this.failAllPending(wrapped);
-      this.notifyExit(null, null, this.stderrLines.join("\n"));
-    });
-    this.proc.on("exit", (code, signal) => {
-      this.closed = true;
-      const tail = this.stderrLines.join("\n");
-      this.failAllPending(
-        new Error(`agy acp exited unexpectedly (code=${code}, signal=${signal})${tail ? `
-${tail}` : ""}`)
-      );
-      this.notifyExit(code, signal, tail);
-    });
-  }
-  get isClosed() {
-    return this.closed || this.disposed;
-  }
-  notifyExit(code, signal, stderrTail) {
-    if (this.exitNotified) return;
-    this.exitNotified = true;
-    this.options.onExit?.(code, signal, stderrTail);
-  }
-  failAllPending(error) {
-    for (const [id2, entry] of this.pending) {
-      if (entry.timer) clearTimeout(entry.timer);
-      entry.cleanupAbort?.();
-      this.pending.delete(id2);
-      entry.reject(error);
-    }
-  }
-  handleLine(line) {
-    let msg;
-    try {
-      msg = JSON.parse(line);
-    } catch {
-      this.options.onLog?.("warn", "Invalid JSON line from agy acp", { line: line.slice(0, 300) });
-      return;
-    }
-    if (msg.id !== void 0 && msg.method === void 0) {
-      const entry = this.pending.get(Number(msg.id));
-      if (!entry) return;
-      if (entry.timer) clearTimeout(entry.timer);
-      entry.cleanupAbort?.();
-      this.pending.delete(Number(msg.id));
-      if (msg.error) {
-        const message = typeof msg.error?.message === "string" ? msg.error.message : JSON.stringify(msg.error);
-        const error = new Error(
-          `${message}${msg.error?.code !== void 0 ? ` (ACP code ${msg.error.code})` : ""}`
-        );
-        error.acpCode = msg.error?.code;
-        error.acpData = msg.error?.data;
-        entry.reject(error);
-      } else {
-        entry.resolve(msg.result);
-      }
-      return;
-    }
-    if (msg.id !== void 0 && typeof msg.method === "string") {
-      void this.handleServerRequest(msg.id, msg.method, msg.params);
-      return;
-    }
-    if (msg.method === "session/update" && msg.params?.update) {
-      const sessionId = String(msg.params.sessionId ?? "");
-      this.options.onUpdate?.(sessionId, msg.params.update);
-    }
-  }
-  async handleServerRequest(id2, method, params2) {
-    if (method === "session/request_permission") {
-      let outcome = { outcome: "cancelled" };
-      try {
-        if (this.options.onPermission) {
-          outcome = await this.options.onPermission(params2);
-        }
-      } catch (error) {
-        this.options.onLog?.("warn", "Permission handler failed", {
-          error: error instanceof Error ? error.message : String(error)
-        });
-      }
-      this.write({ jsonrpc: "2.0", id: id2, result: { outcome } });
-      return;
-    }
-    try {
-      const payload = params2 ?? {};
-      if (method === "fs/read_text_file" && this.options.onReadTextFile) {
-        const result4 = await this.options.onReadTextFile(payload);
-        this.write({ jsonrpc: "2.0", id: id2, result: { content: String(result4?.content ?? "") } });
-        return;
-      }
-      if (method === "fs/write_text_file" && this.options.onWriteTextFile) {
-        await this.options.onWriteTextFile(payload);
-        this.write({ jsonrpc: "2.0", id: id2, result: {} });
-        return;
-      }
-      if (method === "terminal/create" && this.options.onTerminalCreate) {
-        const result4 = await this.options.onTerminalCreate(payload);
-        this.write({ jsonrpc: "2.0", id: id2, result: { terminalId: String(result4?.terminalId ?? "") } });
-        return;
-      }
-      if (method === "terminal/output" && this.options.onTerminalOutput) {
-        const result4 = await this.options.onTerminalOutput(payload);
-        this.write({ jsonrpc: "2.0", id: id2, result: result4 });
-        return;
-      }
-      if (method === "terminal/wait_for_exit" && this.options.onTerminalWaitForExit) {
-        const result4 = await this.options.onTerminalWaitForExit(payload);
-        this.write({ jsonrpc: "2.0", id: id2, result: result4 });
-        return;
-      }
-      if (method === "terminal/kill" && this.options.onTerminalKill) {
-        await this.options.onTerminalKill(payload);
-        this.write({ jsonrpc: "2.0", id: id2, result: {} });
-        return;
-      }
-      if (method === "terminal/release" && this.options.onTerminalRelease) {
-        await this.options.onTerminalRelease(payload);
-        this.write({ jsonrpc: "2.0", id: id2, result: {} });
-        return;
-      }
-    } catch (error) {
-      this.options.onLog?.("warn", "ACP client method failed", {
-        method,
-        error: error instanceof Error ? error.message : String(error)
-      });
-      this.write({
-        jsonrpc: "2.0",
-        id: id2,
-        error: { code: -32603, message: error instanceof Error ? error.message : String(error) }
-      });
-      return;
-    }
-    this.write({
-      jsonrpc: "2.0",
-      id: id2,
-      error: { code: -32601, message: `Unsupported client method: ${method}` }
-    });
-  }
-  write(payload) {
-    if (this.isClosed) return false;
-    if (!this.proc.stdin.writable || this.proc.stdin.destroyed) {
-      return false;
-    }
-    try {
-      this.proc.stdin.write(`${JSON.stringify(payload)}
-`);
-      return true;
-    } catch {
-      return false;
-    }
-  }
-  request(method, params2, options3) {
-    if (this.isClosed) {
-      return Promise.reject(new Error(`Cannot call ${method}: the agy acp process is closed`));
-    }
-    if (options3?.signal?.aborted) {
-      return Promise.reject(new Error(`ACP request ${method} cancelled`));
-    }
-    const id2 = this.nextId++;
-    return new Promise((resolve3, reject) => {
-      let timer;
-      let cleanupAbort;
-      const timeoutMs = options3?.timeoutMs ?? 3e4;
-      if (timeoutMs > 0) {
-        timer = setTimeout(() => {
-          if (!this.pending.has(id2)) return;
-          this.pending.delete(id2);
-          cleanupAbort?.();
-          reject(new Error(`ACP request ${method} timed out (${timeoutMs} ms)`));
-        }, timeoutMs);
-      }
-      const signal = options3?.signal;
-      if (signal) {
-        const onAbort = () => {
-          if (!this.pending.has(id2)) return;
-          if (timer) clearTimeout(timer);
-          this.pending.delete(id2);
-          reject(new Error(`ACP request ${method} cancelled`));
-        };
-        signal.addEventListener("abort", onAbort, { once: true });
-        cleanupAbort = () => signal.removeEventListener("abort", onAbort);
-      }
-      this.pending.set(id2, { resolve: resolve3, reject, timer, cleanupAbort });
-      const ok = this.write({ jsonrpc: "2.0", id: id2, method, params: params2 });
-      if (!ok) {
-        if (timer) clearTimeout(timer);
-        cleanupAbort?.();
-        this.pending.delete(id2);
-        reject(new AgyNotFoundError(this.binary));
-      }
-    });
-  }
-  notify(method, params2) {
-    this.write({ jsonrpc: "2.0", method, params: params2 });
-  }
-  initialize() {
-    const clientCapabilities = {};
-    const fsCapabilities = {};
-    if (this.options.onReadTextFile) fsCapabilities.readTextFile = true;
-    if (this.options.onWriteTextFile) fsCapabilities.writeTextFile = true;
-    if (Object.keys(fsCapabilities).length > 0) clientCapabilities.fs = fsCapabilities;
-    if (this.options.onTerminalCreate && this.options.onTerminalOutput && this.options.onTerminalWaitForExit && this.options.onTerminalKill && this.options.onTerminalRelease) {
-      clientCapabilities.terminal = true;
-    }
-    return this.request("initialize", {
-      protocolVersion: 1,
-      clientCapabilities,
-      clientInfo: { name: "opencode-antigravity-local", version: "0.1.0" }
-    });
-  }
-  async authenticate(methodId = "oauth-personal") {
-    try {
-      return await this.request("authenticate", { methodId }, { timeoutMs: 15e3 });
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      if (/Method not found|Unsupported client method|-32601/i.test(message)) return void 0;
-      if (/already (authenticated|logged in|signed in)/i.test(message)) return void 0;
-      throw error;
-    }
-  }
-  sessionParams(cwd, mcpServers, meta) {
-    const params2 = { cwd, mcpServers: [...mcpServers] };
-    if (meta && Object.keys(meta).length > 0) params2._meta = meta;
-    return params2;
-  }
-  newSession(cwd, mcpServers = [], meta) {
-    return this.request("session/new", this.sessionParams(cwd, mcpServers, meta), { timeoutMs: 3e4 });
-  }
-  resumeSession(sessionId, cwd, mcpServers = [], meta) {
-    return this.request(
-      "session/resume",
-      { sessionId, ...this.sessionParams(cwd, mcpServers, meta) },
-      { timeoutMs: 2e4 }
-    );
-  }
-  closeSession(sessionId) {
-    return this.request("session/close", { sessionId }, { timeoutMs: 1e4 });
-  }
-  setConfigOption(sessionId, configId, value3) {
-    return this.request("session/set_config_option", { sessionId, configId, value: value3 }, { timeoutMs: 1e4 });
-  }
-  setMode(sessionId, modeId) {
-    return this.request("session/set_mode", { sessionId, modeId }, { timeoutMs: 1e4 });
-  }
-  prompt(sessionId, prompt, signal) {
-    return this.request("session/prompt", { sessionId, prompt: [...prompt] }, { timeoutMs: 0, signal });
-  }
-  cancel(sessionId) {
-    this.notify("session/cancel", { sessionId });
-  }
-  killImmediate() {
-    if (this.proc.exitCode !== null || this.proc.signalCode !== null) return;
-    const pid = this.proc.pid;
-    if (pid !== void 0 && process.platform === "win32") {
-      try {
-        spawnSync("taskkill", ["/PID", String(pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
-      } catch {
-      }
-    }
-    try {
-      this.proc.kill("SIGKILL");
-    } catch {
-    }
-  }
-  async dispose() {
-    if (this.disposed) return;
-    this.disposed = true;
-    this.closed = true;
-    this.failAllPending(new Error("agy acp process closed by the plugin"));
-    try {
-      this.proc.stdin.end();
-    } catch {
-    }
-    const pid = this.proc.pid;
-    if (pid !== void 0 && process.platform === "win32") {
-      try {
-        spawnSync("taskkill", ["/PID", String(pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
-      } catch {
-      }
-    }
-    try {
-      this.proc.kill();
-    } catch {
-    }
-    for (const stream3 of [this.proc.stdin, this.proc.stdout, this.proc.stderr]) {
-      try {
-        ;
-        stream3.destroy?.();
-      } catch {
-      }
-    }
-  }
-};
-
-// app/src/usage.ts
-import fs2 from "node:fs";
-import os2 from "node:os";
-import path2 from "node:path";
 
 // app/src/pricing.ts
 var GEMINI_AI_PRICING = "https://ai.google.dev/gemini-api/docs/pricing";
@@ -38326,11 +37900,11 @@ var OFFICIAL_MODEL_PRICES = [
     schedules: [{ rates: rates(1.75, 14, 0.175, 0) }]
   }
 ];
-var PRICE_BY_ID = new Map(OFFICIAL_MODEL_PRICES.map((model2) => [model2.id, model2]));
+var PRICE_BY_ID = new Map(OFFICIAL_MODEL_PRICES.map((model) => [model.id, model]));
 var PRICE_ALIAS = /* @__PURE__ */ new Map();
-for (const model2 of OFFICIAL_MODEL_PRICES) {
-  PRICE_ALIAS.set(model2.id, model2);
-  for (const alias of model2.aliases) PRICE_ALIAS.set(alias, model2);
+for (const model of OFFICIAL_MODEL_PRICES) {
+  PRICE_ALIAS.set(model.id, model);
+  for (const alias of model.aliases) PRICE_ALIAS.set(alias, model);
 }
 var VARIANT_SUFFIX = /-(?:low|medium|high|xhigh|max|minimal|reasoning|thinking|disabled|sonar)$/i;
 var TIERED_SUFFIX = /-tiered(?:-(?:low|medium|high|xhigh))?$/i;
@@ -38411,14 +37985,14 @@ function toTimestamp(value3, fallback) {
 function utcDateMs(isoDay) {
   return Date.parse(`${isoDay}T00:00:00.000Z`);
 }
-function selectSchedule(model2, atMs) {
+function selectSchedule(model, atMs) {
   let matched;
-  for (const schedule4 of model2.schedules) {
+  for (const schedule4 of model.schedules) {
     if (schedule4.from && atMs < utcDateMs(schedule4.from)) continue;
     if (schedule4.to && atMs >= utcDateMs(schedule4.to)) continue;
     matched = schedule4;
   }
-  return matched ?? model2.schedules[0];
+  return matched ?? model.schedules[0];
 }
 function normalizeBillableTokens(input) {
   const num = (value3) => typeof value3 === "number" && Number.isFinite(value3) ? Math.max(0, value3) : void 0;
@@ -38453,11 +38027,11 @@ function roundUsd(value3) {
   return Object.is(rounded, -0) ? 0 : rounded;
 }
 function calculateApiCost(modelID, usage, options3) {
-  const model2 = resolveOfficialModelPrice(modelID);
-  if (!model2) return void 0;
+  const model = resolveOfficialModelPrice(modelID);
+  if (!model) return void 0;
   const tokens = normalizeBillableTokens(usage);
   const atMs = toTimestamp(options3?.at, Date.now());
-  const schedule4 = selectSchedule(model2, atMs);
+  const schedule4 = selectSchedule(model, atMs);
   const longContext = Boolean(
     schedule4.longContext && schedule4.longContextThreshold !== void 0 && tokens.inputTokens > schedule4.longContextThreshold
   );
@@ -38468,11 +38042,11 @@ function calculateApiCost(modelID, usage, options3) {
   const outputCostUsd = roundUsd(tokens.outputTokens * activeRates.outputPerMillion / 1e6);
   const costUsd = roundUsd(inputCostUsd + cacheReadCostUsd + cacheWriteCostUsd + outputCostUsd);
   return {
-    pricingModel: model2.id,
-    pricingName: model2.name,
-    provider: model2.provider,
-    providerLabel: model2.providerLabel,
-    sourceUrl: model2.sourceUrl,
+    pricingModel: model.id,
+    pricingName: model.name,
+    provider: model.provider,
+    providerLabel: model.providerLabel,
+    sourceUrl: model.sourceUrl,
     rates: activeRates,
     longContext,
     tokens,
@@ -38485,7 +38059,7 @@ function calculateApiCost(modelID, usage, options3) {
 }
 
 // app/src/usage.ts
-var PROVIDER_STATS_FILE = process.env.ANTIGRAVITY_PROVIDER_STATS_FILE?.trim() || path2.join(os2.homedir(), ".config", "opencode", "antigravity-provider-stats.json");
+var PROVIDER_STATS_FILE = process.env.ANTIGRAVITY_PROVIDER_STATS_FILE?.trim() || path.join(os.homedir(), ".config", "opencode", "antigravity-provider-stats.json");
 var USAGE_STALE_TTL_MS = 30 * 6e4;
 var COST_NUMBER_FIELDS = [
   "costUsd",
@@ -38623,7 +38197,7 @@ function ensureSessionCost(session) {
 }
 function readStatsList() {
   try {
-    const parsed = JSON.parse(fs2.readFileSync(PROVIDER_STATS_FILE, "utf8"));
+    const parsed = JSON.parse(fs.readFileSync(PROVIDER_STATS_FILE, "utf8"));
     const list = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.sessions) ? parsed.sessions : [];
     return list.filter((item) => item && typeof item === "object" && typeof item.sessionID === "string").map(
       (item) => ensureSessionCost({
@@ -38674,233 +38248,20 @@ function recordProviderTurn(turn) {
     };
     const rest = existing.filter((item) => item.sessionID !== turn.sessionID);
     const sessions = [merged, ...rest].sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0)).slice(0, 50);
-    fs2.mkdirSync(path2.dirname(PROVIDER_STATS_FILE), { recursive: true });
-    fs2.writeFileSync(PROVIDER_STATS_FILE, JSON.stringify({ sessions }, null, 2), "utf8");
+    fs.mkdirSync(path.dirname(PROVIDER_STATS_FILE), { recursive: true });
+    fs.writeFileSync(PROVIDER_STATS_FILE, JSON.stringify({ sessions }, null, 2), "utf8");
     return merged;
   } catch {
     return void 0;
   }
 }
-function buildNativeUsage(raw2, contextUsed) {
-  const r = raw2;
-  const num = (value3) => typeof value3 === "number" && Number.isFinite(value3) ? value3 : void 0;
-  const rawInput = num(r?.inputTokens) ?? num(r?.input_tokens);
-  const rawOutput = num(r?.outputTokens) ?? num(r?.output_tokens);
-  const rawTotal = num(r?.totalTokens) ?? num(r?.total_tokens);
-  const rawCacheRead = num(r?.cachedReadTokens) ?? num(r?.cached_read_tokens);
-  const rawCacheWrite = num(r?.cachedWriteTokens) ?? num(r?.cached_write_tokens);
-  const reasoning = num(r?.thoughtTokens) ?? num(r?.thought_tokens);
-  const derivedInput = rawInput ?? (rawTotal !== void 0 && rawOutput !== void 0 ? Math.max(0, rawTotal - rawOutput) : void 0);
-  const context3 = typeof contextUsed === "number" && contextUsed > 0 ? contextUsed : void 0;
-  let inputTotal;
-  let nonCached;
-  let cacheRead = rawCacheRead;
-  let cacheWrite = rawCacheWrite;
-  if (derivedInput !== void 0) {
-    nonCached = derivedInput;
-    cacheRead = rawCacheRead;
-    cacheWrite = rawCacheWrite;
-    inputTotal = derivedInput + (rawCacheRead ?? 0) + (rawCacheWrite ?? 0);
-  } else if (context3 !== void 0) {
-    inputTotal = context3;
-    cacheRead = rawCacheRead !== void 0 ? Math.min(rawCacheRead, inputTotal) : rawCacheRead;
-    cacheWrite = rawCacheWrite !== void 0 ? Math.min(rawCacheWrite, Math.max(0, inputTotal - (cacheRead ?? 0))) : rawCacheWrite;
-    nonCached = Math.max(0, inputTotal - (cacheRead ?? 0) - (cacheWrite ?? 0));
-  }
-  const total2 = rawTotal ?? (inputTotal !== void 0 && rawOutput !== void 0 ? inputTotal + rawOutput : void 0);
-  const usage = {};
-  if (inputTotal !== void 0) usage.contextTokens = inputTotal;
-  if (inputTotal !== void 0) usage.inputTokens = inputTotal;
-  if (rawOutput !== void 0) usage.outputTokens = rawOutput;
-  if (nonCached !== void 0) usage.nonCachedInputTokens = nonCached;
-  if (cacheRead !== void 0) usage.cacheReadInputTokens = cacheRead;
-  if (cacheWrite !== void 0) usage.cacheWriteInputTokens = cacheWrite;
-  if (reasoning !== void 0) usage.reasoningTokens = reasoning;
-  if (total2 !== void 0) usage.totalTokens = total2;
-  return usage;
-}
-
-// app/src/mode.ts
-import fs3 from "node:fs";
-import os3 from "node:os";
-import path3 from "node:path";
-var DEFAULT_TRANSPORT = "direct";
-var TRANSPORT_ENV = "ANTIGRAVITY_TRANSPORT";
-function normalizeTransport(value3) {
-  if (typeof value3 !== "string") return void 0;
-  const normalized = value3.trim().toLowerCase();
-  if (normalized === "acp") return "acp";
-  if (normalized === "direct" || normalized === "native") return "direct";
-  return void 0;
-}
-function defaultConfigPath() {
-  const configuredDir = process.env.OPENCODE_CONFIG_DIR?.trim() || process.env.ATOOL_CONFIG_DIR?.trim();
-  const dir = configuredDir ? path3.resolve(configuredDir) : path3.join(os3.homedir(), ".config", "opencode");
-  const json2 = path3.join(dir, "opencode.json");
-  if (!fs3.existsSync(json2)) {
-    const jsonc = path3.join(dir, "opencode.jsonc");
-    if (fs3.existsSync(jsonc)) return jsonc;
-  }
-  return json2;
-}
-function stripJsonc(text2) {
-  let withoutComments = "";
-  let inString = false;
-  let escape2 = false;
-  let lineComment = false;
-  let blockComment = false;
-  for (let i = 0; i < text2.length; i++) {
-    const ch = text2[i];
-    const next = i + 1 < text2.length ? text2[i + 1] : "";
-    if (lineComment) {
-      if (ch === "\n" || ch === "\r") {
-        lineComment = false;
-        withoutComments += ch;
-      }
-      continue;
-    }
-    if (blockComment) {
-      if (ch === "*" && next === "/") {
-        blockComment = false;
-        i++;
-      }
-      continue;
-    }
-    if (inString) {
-      withoutComments += ch;
-      if (escape2) escape2 = false;
-      else if (ch === "\\") escape2 = true;
-      else if (ch === '"') inString = false;
-      continue;
-    }
-    if (ch === '"') {
-      inString = true;
-      withoutComments += ch;
-      continue;
-    }
-    if (ch === "/" && next === "/") {
-      lineComment = true;
-      i++;
-      continue;
-    }
-    if (ch === "/" && next === "*") {
-      blockComment = true;
-      i++;
-      continue;
-    }
-    withoutComments += ch;
-  }
-  let out = "";
-  inString = false;
-  escape2 = false;
-  for (let i = 0; i < withoutComments.length; i++) {
-    const ch = withoutComments[i];
-    if (inString) {
-      out += ch;
-      if (escape2) escape2 = false;
-      else if (ch === "\\") escape2 = true;
-      else if (ch === '"') inString = false;
-      continue;
-    }
-    if (ch === '"') {
-      inString = true;
-      out += ch;
-      continue;
-    }
-    if (ch === ",") {
-      let j = i + 1;
-      while (j < withoutComments.length && /\s/.test(withoutComments[j])) j++;
-      if (withoutComments[j] === "}" || withoutComments[j] === "]") continue;
-    }
-    out += ch;
-  }
-  return out;
-}
-function parseConfigText(raw2) {
-  const text2 = raw2.replace(/^\uFEFF/, "");
-  if (!text2.trim()) return {};
-  return JSON.parse(stripJsonc(text2));
-}
-function readConfigFile(configPath = defaultConfigPath()) {
-  try {
-    return parseConfigText(fs3.readFileSync(configPath, "utf8"));
-  } catch {
-    return void 0;
-  }
-}
-function isAntigravityLocalPackage(packageValue) {
-  if (typeof packageValue !== "string") return false;
-  const normalized = packageValue.trim().replace(/\\/g, "/").toLowerCase();
-  if (!normalized) return false;
-  return normalized.includes("antigravity-local") || normalized.endsWith("/antigravity-local") || normalized.endsWith("opencode-antigravity-local");
-}
-function findPluginEntry(config) {
-  if (!config || typeof config !== "object" || !Array.isArray(config.plugins)) return void 0;
-  for (let index2 = 0; index2 < config.plugins.length; index2++) {
-    const entry = config.plugins[index2];
-    if (entry && typeof entry === "object" && isAntigravityLocalPackage(entry.package)) {
-      return { entry, index: index2 };
-    }
-  }
-  return void 0;
-}
-function readTransportFromConfig(config) {
-  if (!config || typeof config !== "object") return void 0;
-  const plugin = findPluginEntry(config);
-  if (plugin?.entry && typeof plugin.entry.options === "object" && plugin.entry.options) {
-    const fromOptions = normalizeTransport(plugin.entry.options.transport);
-    if (fromOptions) return fromOptions;
-  }
-  return void 0;
-}
-var TRANSPORT_STATE_FILE = "antigravity-transport.json";
-function defaultTransportStatePath(options3) {
-  const override = process.env.ATOOL_TRANSPORT_FILE?.trim();
-  if (override) return path3.resolve(override);
-  const configPath = options3?.configPath ?? defaultConfigPath();
-  return path3.join(path3.dirname(configPath), TRANSPORT_STATE_FILE);
-}
-function parseTransportState(raw2) {
-  if (!raw2 || typeof raw2 !== "object" || Array.isArray(raw2)) return void 0;
-  const transport = normalizeTransport(raw2.transport);
-  if (!transport) return void 0;
-  return {
-    transport,
-    configTransport: normalizeTransport(raw2.configTransport) ?? null
-  };
-}
-function readTransportState(file2) {
-  try {
-    return parseTransportState(JSON.parse(fs3.readFileSync(file2, "utf8")));
-  } catch {
-    return void 0;
-  }
-}
-function readConfiguredTransport(options3) {
-  const configPath = options3?.configPath ?? defaultConfigPath();
-  const config = readConfigFile(configPath);
-  const fromConfig = readTransportFromConfig(config) ?? null;
-  const statePath = options3?.transportPath ?? defaultTransportStatePath({ configPath });
-  const state = readTransportState(statePath);
-  if (state) {
-    if (config === void 0) return state.transport;
-    if (state.configTransport === fromConfig) return state.transport;
-  }
-  return fromConfig ?? void 0;
-}
-function resolveTransport(settingsTransport, options3) {
-  const env = options3?.env ?? process.env;
-  const fromEnv = normalizeTransport(env?.[TRANSPORT_ENV]);
-  if (fromEnv) return fromEnv;
-  return readConfiguredTransport(options3) ?? normalizeTransport(settingsTransport) ?? DEFAULT_TRANSPORT;
-}
 
 // app/src/model-meta.ts
-import fs4 from "node:fs";
-import os4 from "node:os";
-import path4 from "node:path";
+import fs2 from "node:fs";
+import os2 from "node:os";
+import path2 from "node:path";
 function modelCatalogFile() {
-  return process.env.ANTIGRAVITY_MODEL_CATALOG_FILE?.trim() || path4.join(os4.homedir(), ".config", "opencode", "antigravity-model-catalog.json");
+  return process.env.ANTIGRAVITY_MODEL_CATALOG_FILE?.trim() || path2.join(os2.homedir(), ".config", "opencode", "antigravity-model-catalog.json");
 }
 var FALLBACK_META = {
   family: "unknown",
@@ -38943,7 +38304,7 @@ function classifyModelFamily(modelID, info) {
 }
 function readCatalogMetadata() {
   try {
-    const parsed = JSON.parse(fs4.readFileSync(modelCatalogFile(), "utf8"));
+    const parsed = JSON.parse(fs2.readFileSync(modelCatalogFile(), "utf8"));
     const models = parsed?.models;
     if (!models || typeof models !== "object" || Array.isArray(models)) return {};
     return models;
@@ -39051,13 +38412,10 @@ function resolveModelMeta(modelID, options3) {
   };
 }
 
-// app/provider/direct.ts
-import crypto2 from "node:crypto";
-
 // app/src/agy-auth.ts
 import { execFile } from "node:child_process";
-import fs5 from "node:fs";
-import path5 from "node:path";
+import fs3 from "node:fs";
+import path3 from "node:path";
 import { promisify } from "node:util";
 var execFileAsync = promisify(execFile);
 var CREDENTIAL_TARGET = "gemini:antigravity-unified";
@@ -39112,15 +38470,15 @@ public static class OpenCodeAgyCredential {
 function resolveWindowsPowerShell() {
   const systemRoot = process.env.SystemRoot ?? "C:\\Windows";
   const candidates = [
-    path5.join(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
-    path5.join(process.env.ProgramFiles ?? "C:\\Program Files", "PowerShell", "7", "pwsh.exe"),
+    path3.join(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
+    path3.join(process.env.ProgramFiles ?? "C:\\Program Files", "PowerShell", "7", "pwsh.exe"),
     "powershell.exe",
     "pwsh"
   ];
   for (const candidate of candidates) {
     if (candidate === "powershell.exe" || candidate === "pwsh") return candidate;
     try {
-      if (fs5.statSync(candidate).isFile()) return candidate;
+      if (fs3.statSync(candidate).isFile()) return candidate;
     } catch {
     }
   }
@@ -39353,8 +38711,57 @@ var DirectTokenProvider = class {
 };
 
 // app/src/agy-version.ts
-import { spawn as spawn2 } from "node:child_process";
-import fs6 from "node:fs";
+import { spawn } from "node:child_process";
+import fs5 from "node:fs";
+
+// app/src/acp.ts
+import fs4 from "node:fs";
+import os3 from "node:os";
+import path4 from "node:path";
+function isExecutableFile(filePath) {
+  try {
+    const stat = fs4.statSync(filePath);
+    if (!stat.isFile()) return false;
+    fs4.accessSync(filePath, process.platform === "win32" ? fs4.constants.F_OK : fs4.constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+function resolveAgyBinary(options3) {
+  const env = options3?.env ?? process.env;
+  const configured = options3?.command?.trim() || env.AGY_BIN?.trim();
+  if (configured) return configured;
+  const names = process.platform === "win32" ? ["agy.exe", "agy.cmd", "agy"] : ["agy"];
+  const pathValue = env.PATH ?? env.Path ?? "";
+  const dirs = pathValue.split(path4.delimiter).filter(Boolean);
+  for (const dir of dirs) {
+    for (const name of names) {
+      const candidate = path4.join(dir, name);
+      if (isExecutableFile(candidate)) return candidate;
+    }
+  }
+  const home = env.HOME || env.USERPROFILE || os3.homedir();
+  const localAppData = env.LOCALAPPDATA || (home ? path4.join(home, "AppData", "Local") : void 0);
+  const fallbacks = process.platform === "win32" ? [
+    ...localAppData ? [path4.join(localAppData, "agy", "bin", "agy.exe")] : [],
+    ...localAppData ? [path4.join(localAppData, "Programs", "Antigravity", "bin", "agy.exe")] : [],
+    ...home ? [path4.join(home, ".local", "bin", "agy.exe")] : []
+  ] : [
+    ...home ? [path4.join(home, ".local", "bin", "agy"), path4.join(home, "bin", "agy")] : [],
+    "/opt/homebrew/bin/agy",
+    "/usr/local/bin/agy",
+    "/opt/Antigravity/bin/agy",
+    "/usr/bin/agy"
+  ];
+  for (const candidate of fallbacks) {
+    if (isExecutableFile(candidate)) return candidate;
+  }
+  return "agy";
+}
+var MAX_STDOUT_BUFFER_BYTES = 32 * 1024 * 1024;
+
+// app/src/agy-version.ts
 var AGY_USER_AGENT_FALLBACK_VERSION = "1.6.1";
 var AGY_USER_AGENT_CLIENT_BUILD = "1048171266";
 var DEFAULT_TIMEOUT_MS = 5e3;
@@ -39377,7 +38784,7 @@ function buildAgyCliUserAgent(version, options3 = {}) {
 }
 function cacheKeyFor(binary) {
   try {
-    const stat = fs6.statSync(binary);
+    const stat = fs5.statSync(binary);
     return `${binary}|${stat.mtimeMs}|${stat.size}`;
   } catch {
     return binary;
@@ -39405,14 +38812,14 @@ function runAgyVersion(binary, env, timeoutMs) {
     try {
       if (process.platform === "win32" && /\.(cmd|bat)$/i.test(binary)) {
         const comspec = env.ComSpec || env.COMSPEC || "cmd.exe";
-        child = spawn2(comspec, ["/d", "/s", "/c", `""${binary}" --version"`], {
+        child = spawn(comspec, ["/d", "/s", "/c", `""${binary}" --version"`], {
           env,
           windowsHide: true,
           windowsVerbatimArguments: true,
           stdio: ["ignore", "pipe", "ignore"]
         });
       } else {
-        child = spawn2(binary, ["--version"], {
+        child = spawn(binary, ["--version"], {
           env,
           windowsHide: true,
           stdio: ["ignore", "pipe", "ignore"]
@@ -39436,7 +38843,7 @@ function runAgyVersion(binary, env, timeoutMs) {
 async function readAgyClientBuild(binary) {
   let handle;
   try {
-    handle = await fs6.promises.open(binary, "r");
+    handle = await fs5.promises.open(binary, "r");
     const stat = await handle.stat();
     const fileSize = stat.size;
     const marker = Buffer.from("Built on ");
@@ -40498,12 +39905,10 @@ function buildDirectPayload(args2, config) {
   const generationConfig = {
     maxOutputTokens: typeof request3.maxTokens === "number" && Number.isFinite(request3.maxTokens) && request3.maxTokens > 0 ? Math.floor(request3.maxTokens) : runtimeMeta.output
   };
-  let includeThoughts = true;
   if ((config.thinking === "gemini" || config.thinking === "claude") && agentSupportsThinking) {
     const thinkingConfig = {
       includeThoughts: typeof nativeThinking?.includeThoughts === "boolean" ? nativeThinking.includeThoughts : true
     };
-    includeThoughts = thinkingConfig.includeThoughts;
     const nativeBudget = typeof nativeThinking?.thinkingBudget === "number" && Number.isFinite(nativeThinking.thinkingBudget) ? nativeThinking.thinkingBudget : typeof nativeThinking?.thinking_budget === "number" && Number.isFinite(nativeThinking.thinking_budget) ? nativeThinking.thinking_budget : void 0;
     if (typeof nativeThinking?.thinkingLevel === "string" && nativeThinking.thinkingLevel) {
       thinkingConfig.thinkingLevel = thinkingLevelFromAgentMetadata(nativeThinking.thinkingLevel) ?? nativeThinking.thinkingLevel;
@@ -40596,10 +40001,10 @@ function buildDirectRequestBody(args2) {
   const request3 = args2.request ?? {};
   const baseVariant = resolveDirectVariant(args2.modelID, args2.variant, args2.modelInfo?.defaultVariant);
   const variant = resolveEffortVariant(request3.messages, baseVariant);
-  const model2 = resolveMappedApiModelId(args2, variant) ?? resolveDirectModelId(args2.modelID, variant);
+  const model = resolveMappedApiModelId(args2, variant) ?? resolveDirectModelId(args2.modelID, variant);
   return buildDirectPayload(args2, {
     family: "gemini",
-    model: model2,
+    model,
     variant,
     toolMode: "gemini",
     thinking: "gemini"
@@ -40609,10 +40014,10 @@ function buildClaudeDirectRequestBody(args2) {
   const request3 = args2.request ?? {};
   const baseVariant = resolveDirectVariant(args2.modelID, args2.variant, args2.modelInfo?.defaultVariant);
   const variant = resolveEffortVariant(request3.messages, baseVariant);
-  const model2 = resolveMappedApiModelId(args2, variant) ?? resolveClaudeDirectModelId(args2.modelID, variant);
+  const model = resolveMappedApiModelId(args2, variant) ?? resolveClaudeDirectModelId(args2.modelID, variant);
   return buildDirectPayload(args2, {
     family: "claude",
-    model: model2,
+    model,
     variant,
     toolMode: "json",
     thinking: "claude",
@@ -40623,10 +40028,10 @@ function buildGptDirectRequestBody(args2) {
   const request3 = args2.request ?? {};
   const baseVariant = resolveDirectVariant(args2.modelID, args2.variant, args2.modelInfo?.defaultVariant);
   const variant = resolveEffortVariant(request3.messages, baseVariant);
-  const model2 = resolveMappedApiModelId(args2, variant) ?? resolveGptDirectModelId(args2.modelID, variant);
+  const model = resolveMappedApiModelId(args2, variant) ?? resolveGptDirectModelId(args2.modelID, variant);
   return buildDirectPayload(args2, {
     family: "gpt",
-    model: model2,
+    model,
     variant,
     toolMode: "json",
     thinking: "gpt"
@@ -41433,1073 +40838,6 @@ function getDirectManager() {
   if (!directManager) directManager = new DirectManager();
   return directManager;
 }
-
-// app/provider/provider.ts
-var PROVIDER_ID = "antigravity";
-var DEFAULT_IDLE_TIMEOUT_MS = 15 * 60 * 1e3;
-var CANCEL_FALLBACK_MS = 8e3;
-var SESSION_STORE = path6.join(os5.homedir(), ".config", "opencode", "antigravity-provider-sessions.json");
-var PERMISSION_BRIDGE_FILE = path6.join(
-  os5.homedir(),
-  ".config",
-  "opencode",
-  `antigravity-permission-bridge-${process.pid}.json`
-);
-function createQueue() {
-  const values3 = [];
-  let done4 = false;
-  let failure;
-  let hasFailure = false;
-  let wake;
-  const notify = () => {
-    const current = wake;
-    wake = void 0;
-    current?.();
-  };
-  return {
-    push(value3) {
-      if (done4) return;
-      values3.push(value3);
-      notify();
-    },
-    end() {
-      if (done4) return;
-      done4 = true;
-      notify();
-    },
-    fail(error) {
-      if (done4) return;
-      failure = error;
-      hasFailure = true;
-      done4 = true;
-      notify();
-    },
-    async *[Symbol.asyncIterator]() {
-      while (true) {
-        while (values3.length > 0) yield values3.shift();
-        if (hasFailure) throw failure;
-        if (done4) return;
-        await new Promise((resolve3) => {
-          wake = resolve3;
-        });
-      }
-    }
-  };
-}
-function readHeader2(request3, name) {
-  const headers = request3?.http?.headers;
-  if (!headers) return void 0;
-  if (typeof headers.get === "function") {
-    const value3 = headers.get(name);
-    return typeof value3 === "string" ? value3 : void 0;
-  }
-  const target = name.toLowerCase();
-  for (const [key5, value3] of Object.entries(headers)) {
-    if (key5.toLowerCase() !== target) continue;
-    if (typeof value3 === "string") return value3;
-    if (Array.isArray(value3) && typeof value3[0] === "string") return value3[0];
-  }
-  return void 0;
-}
-function dataToBase642(data) {
-  if (typeof data === "string") {
-    const match9 = /^data:[^;,]+;base64,(.*)$/s.exec(data);
-    return match9 ? match9[1] : data;
-  }
-  if (data instanceof Uint8Array) return Buffer.from(data).toString("base64");
-  if (data instanceof ArrayBuffer) return Buffer.from(new Uint8Array(data)).toString("base64");
-  if (ArrayBuffer.isView(data)) {
-    return Buffer.from(data.buffer, data.byteOffset, data.byteLength).toString("base64");
-  }
-  return void 0;
-}
-function messageText(message) {
-  const content2 = Array.isArray(message?.content) ? message.content : typeof message?.content === "string" ? [{ type: "text", text: message.content }] : [];
-  const parts2 = [];
-  for (const part of content2) {
-    if (part?.type === "text" && typeof part.text === "string" && part.text.trim()) parts2.push(part.text.trim());
-  }
-  return parts2.join("\n");
-}
-function buildHistoryHandoffText(messages) {
-  let lastUserIndex = messages.length - 1;
-  while (lastUserIndex >= 0 && messages[lastUserIndex]?.role !== "user") lastUserIndex--;
-  if (lastUserIndex <= 0) return void 0;
-  const lines = [];
-  for (let i = 0; i < lastUserIndex; i++) {
-    const message = messages[i];
-    if (!message || message.role !== "user" && message.role !== "assistant") continue;
-    const text2 = messageText(message);
-    if (!text2) continue;
-    lines.push(`${message.role === "user" ? "User" : "Assistant"}: ${text2}`);
-  }
-  if (lines.length === 0) return void 0;
-  return [
-    "[Previous conversation history in OpenCode; text only, no tools or reasoning. Use it as context.]",
-    ...lines
-  ].join("\n");
-}
-function buildNativePromptBlocks(messages, historyText) {
-  const blocks = [];
-  let index2 = messages.length - 1;
-  while (index2 >= 0 && messages[index2]?.role !== "user") index2--;
-  const message = index2 >= 0 ? messages[index2] : void 0;
-  const content2 = Array.isArray(message?.content) ? message.content : typeof message?.content === "string" ? [{ type: "text", text: message.content }] : [];
-  for (const part of content2) {
-    if (!part || typeof part !== "object") continue;
-    if (part.type === "text" && typeof part.text === "string") {
-      if (part.text.length > 0) blocks.push({ type: "text", text: part.text });
-      continue;
-    }
-    if (part.type === "media") {
-      const source = part.media?.source ?? {};
-      const mediaType = String(
-        source.mediaType ?? part.media?.mediaType ?? part.mediaType ?? "application/octet-stream"
-      );
-      if (mediaType.startsWith("image/")) {
-        const b64 = dataToBase642(source.data);
-        if (b64) {
-          blocks.push({ type: "image", data: b64, mimeType: mediaType });
-          continue;
-        }
-      }
-      blocks.push({
-        type: "text",
-        text: `[Attached file: ${part.filename ?? part.media?.filename ?? "file"} (${mediaType})]`
-      });
-    }
-  }
-  if (blocks.length === 0) blocks.push({ type: "text", text: "Continue." });
-  if (historyText) {
-    return [
-      { type: "text", text: `${historyText}
-
-[Current user message]
-` },
-      ...blocks
-    ];
-  }
-  return blocks;
-}
-function defaultThoughtFromResult(result4) {
-  const options3 = result4?.configOptions;
-  if (!Array.isArray(options3)) return void 0;
-  const thought = options3.find((option3) => option3?.id === "thought_level");
-  return typeof thought?.currentValue === "string" && thought.currentValue ? thought.currentValue : void 0;
-}
-function extractCwd(request3, fallback) {
-  const system = Array.isArray(request3?.system) ? request3.system : [];
-  for (const part of system) {
-    const text2 = typeof part?.text === "string" ? part.text : "";
-    const match9 = /Working directory:\s*([^\r\n]+)/.exec(text2);
-    if (match9?.[1]) {
-      const value3 = match9[1].trim();
-      if (value3 && fs7.existsSync(value3)) return value3;
-    }
-  }
-  return fallback;
-}
-function extractSystemText2(systemParts) {
-  if (!Array.isArray(systemParts)) return void 0;
-  const texts = [];
-  for (const part of systemParts) {
-    const text2 = typeof part?.text === "string" ? part.text.trim() : "";
-    if (text2) texts.push(text2);
-  }
-  return texts.length > 0 ? texts.join("\n\n") : void 0;
-}
-function buildOpenCodeContextText(systemParts) {
-  const text2 = extractSystemText2(systemParts);
-  if (!text2) return void 0;
-  return [
-    "# OpenCode context",
-    "This context and instructions come from OpenCode (the harness running this session): its system prompt, active agent instructions, and project/user instructions such as AGENTS.md. Antigravity keeps its own system prompt and native agent tools; use your native Antigravity tools in the workspace and follow the project/user instructions below. If tool names below refer to OpenCode tools, use the equivalent native Antigravity tool instead.",
-    text2
-  ].join("\n\n");
-}
-function buildOpenCodeContextUpdateText(contextText) {
-  return `# OpenCode context update
-
-${contextText}`;
-}
-function systemPromptMeta(append4) {
-  return append4 ? { antigravity: { systemPrompt: { append: append4 } } } : void 0;
-}
-function toolResultItemText(item) {
-  if (item === void 0 || item === null) return "";
-  if (typeof item === "string") return item;
-  if (typeof item !== "object") return String(item);
-  if (item.type === "text" && typeof item.text === "string") return item.text;
-  if (item.type === "file") {
-    const label = item.filename ?? item.name ?? item.uri ?? "file";
-    return `[file ${label}${item.mime ? ` (${item.mime})` : ""}]`;
-  }
-  if (item.type === "image" || item.type === "audio" || item.type === "video") return `[${item.type}]`;
-  return JSON.stringify(item);
-}
-function toolResultValueText(result4) {
-  if (result4 === void 0 || result4 === null) return "";
-  if (typeof result4 === "string") return result4;
-  if (typeof result4 !== "object") return String(result4);
-  const value3 = result4.value;
-  if (result4.type === "content" && Array.isArray(value3)) {
-    return value3.map(toolResultItemText).filter(Boolean).join("\n");
-  }
-  if (result4.type === "text" || result4.type === "error") {
-    if (typeof value3 === "string") return value3;
-    if (value3 && typeof value3 === "object" && "value" in value3) {
-      return typeof value3.value === "string" ? value3.value : JSON.stringify(value3.value);
-    }
-    return value3 === void 0 ? "" : JSON.stringify(value3);
-  }
-  if (Array.isArray(value3)) return value3.map(toolResultItemText).filter(Boolean).join("\n");
-  if ("value" in result4) return toolResultValueText(value3);
-  try {
-    return JSON.stringify(result4);
-  } catch {
-    return String(result4);
-  }
-}
-function messageContentText(message) {
-  const content2 = Array.isArray(message?.content) ? message.content : typeof message?.content === "string" ? [{ type: "text", text: message.content }] : [];
-  const chunks2 = [];
-  for (const part of content2) {
-    if (!part || typeof part !== "object") continue;
-    if (part.type === "text" && typeof part.text === "string") {
-      if (part.text) chunks2.push(part.text);
-      continue;
-    }
-    if (part.type === "tool-call") {
-      const name = part.name ?? part.toolName ?? "tool";
-      let input = "";
-      try {
-        input = JSON.stringify(part.input ?? part.args ?? {});
-      } catch {
-        input = String(part.input ?? part.args ?? "");
-      }
-      chunks2.push(`[tool-call ${name}]
-${input}`);
-      continue;
-    }
-    if (part.type === "tool-result") {
-      const name = part.name ?? part.toolName ?? "tool";
-      chunks2.push(`[tool-result ${name}]
-${toolResultValueText(part.result ?? part.output)}`);
-      continue;
-    }
-    if (part.type === "media") {
-      chunks2.push("[attached media file]");
-      continue;
-    }
-    if (part.type === "reasoning") continue;
-  }
-  return chunks2.join("\n");
-}
-function buildOneShotPrompt(messages) {
-  const sections = [];
-  for (const message of Array.isArray(messages) ? messages : []) {
-    const role = String(message?.role ?? "user");
-    const label = role === "assistant" ? "Assistant" : role === "tool" ? "Tool" : role === "system" ? "System" : "User";
-    const text2 = messageContentText(message);
-    if (text2.trim()) sections.push(`### ${label}
-${text2}`);
-  }
-  if (sections.length === 0) return "Continue.";
-  return [
-    "The following is the OpenCode conversation/request to process. Follow the system instructions exactly. Do not call tools unless the instructions strictly require it.",
-    sections.join("\n\n")
-  ].join("\n\n");
-}
-function chunkText(update2) {
-  const content2 = update2.content;
-  if (Array.isArray(content2)) {
-    const chunks2 = [];
-    for (const block of content2) {
-      if (block?.type === "text" && typeof block.text === "string") chunks2.push(block.text);
-    }
-    return chunks2.length > 0 ? chunks2.join("") : void 0;
-  }
-  if (content2 && typeof content2 === "object" && typeof content2.text === "string") {
-    return content2.text;
-  }
-  return void 0;
-}
-function toolResultText(update2) {
-  if (typeof update2.rawOutput === "string") return update2.rawOutput;
-  if (update2.rawOutput !== void 0 && update2.rawOutput !== null) return JSON.stringify(update2.rawOutput);
-  if (Array.isArray(update2.content)) {
-    const texts = [];
-    for (const block of update2.content) {
-      if (block?.type === "text" && typeof block.text === "string") texts.push(block.text);
-      else if (block?.content?.type === "text" && typeof block.content.text === "string") {
-        texts.push(block.content.text);
-      } else texts.push(JSON.stringify(block));
-    }
-    if (texts.length > 0) return texts.join("\n");
-  }
-  return String(update2.status ?? "completed");
-}
-function sanitizeToolName2(raw2) {
-  return `acp_${raw2.replace(/[^a-zA-Z0-9_-]/g, "_") || "tool"}`;
-}
-var NativeTurn = class {
-  sessionID;
-  acpSessionId;
-  queue = createQueue();
-  partSeq = 0;
-  openTextId;
-  openReasoningId;
-  activeTools = /* @__PURE__ */ new Map();
-  contextUsed;
-  contextSize;
-  turnUsageRaw;
-  finished = false;
-  controller = {};
-  constructor(sessionID, acpSessionId) {
-    this.sessionID = sessionID;
-    this.acpSessionId = acpSessionId;
-  }
-  push(event) {
-    if (this.finished) return;
-    this.queue.push(event);
-  }
-  closeText() {
-    if (!this.openTextId) return;
-    const id2 = this.openTextId;
-    this.openTextId = void 0;
-    this.push(PromiseStreamEvent.textEnd({ id: id2 }));
-  }
-  closeReasoning() {
-    if (!this.openReasoningId) return;
-    const id2 = this.openReasoningId;
-    this.openReasoningId = void 0;
-    this.push(PromiseStreamEvent.reasoningEnd({ id: id2 }));
-  }
-  closeBlocks() {
-    this.closeText();
-    this.closeReasoning();
-  }
-  handleUpdate(update2) {
-    if (this.finished) return;
-    const kind = update2.sessionUpdate;
-    if (kind === "usage_update") {
-      if (typeof update2.used === "number" && Number.isFinite(update2.used) && update2.used >= 0) {
-        this.contextUsed = update2.used;
-      }
-      if (typeof update2.size === "number" && Number.isFinite(update2.size) && update2.size > 0) {
-        this.contextSize = update2.size;
-      }
-      const meta = update2?._meta?.antigravity?.turnUsage ?? update2?._meta?.["antigravity"]?.turnUsage;
-      if (meta !== void 0) this.turnUsageRaw = meta;
-      return;
-    }
-    if (kind === "agent_thought_chunk") {
-      const text2 = chunkText(update2);
-      if (!text2) return;
-      this.closeText();
-      if (!this.openReasoningId) {
-        this.openReasoningId = `r_${++this.partSeq}`;
-        this.push(PromiseStreamEvent.reasoningStart({ id: this.openReasoningId }));
-      }
-      this.push(PromiseStreamEvent.reasoningDelta({ id: this.openReasoningId, text: text2 }));
-      return;
-    }
-    if (kind === "agent_message_chunk") {
-      const text2 = chunkText(update2);
-      if (!text2) return;
-      this.closeReasoning();
-      if (!this.openTextId) {
-        this.openTextId = `t_${++this.partSeq}`;
-        this.push(PromiseStreamEvent.textStart({ id: this.openTextId }));
-      }
-      this.push(PromiseStreamEvent.textDelta({ id: this.openTextId, text: text2 }));
-      return;
-    }
-    if (kind === "tool_call" || kind === "tool_call_update") {
-      const callId = String(update2.toolCallId ?? "");
-      if (!callId) return;
-      const status = String(update2.status ?? "");
-      let name = this.activeTools.get(callId);
-      if (name === void 0) {
-        if (kind !== "tool_call") return;
-        this.closeBlocks();
-        name = sanitizeToolName2(String(update2.name ?? update2.kind ?? "tool"));
-        this.activeTools.set(callId, name);
-        const input = update2.rawInput ?? update2.args ?? {};
-        this.push(PromiseStreamEvent.toolInputStart({ id: callId, name, providerExecuted: true }));
-        this.push(PromiseStreamEvent.toolInputDelta({ id: callId, name, text: JSON.stringify(input ?? {}) }));
-        this.push(PromiseStreamEvent.toolInputEnd({ id: callId, name }));
-        this.push(PromiseStreamEvent.toolCall({ id: callId, name, input: input ?? {}, providerExecuted: true }));
-      }
-      if (status === "completed" || status === "failed" || status === "error" || status === "cancelled") {
-        this.activeTools.delete(callId);
-        const text2 = toolResultText(update2);
-        this.push(
-          PromiseStreamEvent.toolResult({
-            id: callId,
-            name,
-            result: status === "completed" ? { type: "text", value: text2 } : { type: "error", value: text2 },
-            providerExecuted: true
-          })
-        );
-      }
-    }
-  }
-  finish(rawReason, rawUsage, forcedReason) {
-    if (this.finished) return;
-    this.closeBlocks();
-    for (const [id2, name] of this.activeTools) {
-      this.push(
-        PromiseStreamEvent.toolResult({
-          id: id2,
-          name,
-          result: { type: "error", value: "ACP did not report a final status for this tool." },
-          providerExecuted: true
-        })
-      );
-    }
-    this.activeTools.clear();
-    const reason = forcedReason ?? (rawReason === "max_tokens" || rawReason === "max_turn_requests" ? "length" : rawReason === "refusal" ? "content-filter" : rawReason === "cancelled" || rawReason === "canceled" ? "unknown" : "stop");
-    const usage = buildNativeUsage(rawUsage, this.contextUsed);
-    this.push(PromiseStreamEvent.finish({ reason, raw: rawReason, usage }));
-    this.finished = true;
-    this.queue.end();
-  }
-  errorText(message, rawReason) {
-    if (this.finished) return;
-    this.closeReasoning();
-    if (!this.openTextId) {
-      this.openTextId = `t_${++this.partSeq}`;
-      this.push(PromiseStreamEvent.textStart({ id: this.openTextId }));
-    }
-    this.push(PromiseStreamEvent.textDelta({ id: this.openTextId, text: message }));
-    this.closeText();
-    this.push(PromiseStreamEvent.finish({ reason: "stop", raw: rawReason, usage: buildNativeUsage() }));
-    this.finished = true;
-    this.queue.end();
-  }
-  fail(error) {
-    if (this.finished) return;
-    this.finished = true;
-    this.queue.fail(error);
-  }
-};
-var AntigravityNativeManager = class {
-  binary;
-  proc;
-  procStarting;
-  sessions = /* @__PURE__ */ new Map();
-  acpToSession = /* @__PURE__ */ new Map();
-  storedSessions = /* @__PURE__ */ new Map();
-  loadedStore = false;
-  idleTimer;
-  lastActivityAt = Date.now();
-  autoApprove = true;
-  injectContext = true;
-  idleTimeoutMs = DEFAULT_IDLE_TIMEOUT_MS;
-  bridgeCache;
-  constructor() {
-    this.binary = resolveAgyBinary();
-    this.idleTimer = setInterval(() => {
-      void this.maybeDisposeIdle();
-    }, 6e4);
-    this.idleTimer.unref?.();
-  }
-  configure(settings) {
-    if (!settings) return;
-    if (typeof settings.autoApprovePermissions === "boolean") this.autoApprove = settings.autoApprovePermissions;
-    if (typeof settings.injectOpenCodeContext === "boolean") this.injectContext = settings.injectOpenCodeContext;
-    if (typeof settings.idleTimeoutMs === "number" && Number.isFinite(settings.idleTimeoutMs)) {
-      this.idleTimeoutMs = Math.max(3e4, settings.idleTimeoutMs);
-    }
-  }
-  loadStore() {
-    if (this.loadedStore) return;
-    this.loadedStore = true;
-    try {
-      const raw2 = JSON.parse(fs7.readFileSync(SESSION_STORE, "utf8"));
-      if (raw2 && typeof raw2 === "object") {
-        for (const [key5, value3] of Object.entries(raw2)) {
-          if (typeof value3 === "string" && value3) this.storedSessions.set(key5, value3);
-        }
-      }
-    } catch {
-    }
-  }
-  persistStore() {
-    try {
-      fs7.mkdirSync(path6.dirname(SESSION_STORE), { recursive: true });
-      fs7.writeFileSync(SESSION_STORE, JSON.stringify(Object.fromEntries(this.storedSessions), null, 2));
-    } catch {
-    }
-  }
-  getSession(sessionID, agent) {
-    let session = this.sessions.get(sessionID);
-    if (!session) {
-      session = { sessionID, agent, lastUsedAt: Date.now() };
-      this.sessions.set(sessionID, session);
-    }
-    if (agent) session.agent = agent;
-    session.lastUsedAt = Date.now();
-    return session;
-  }
-  async ensureProcess(spawnCwd) {
-    if (this.proc && !this.proc.isClosed) return this.proc;
-    if (this.procStarting) return await this.procStarting;
-    const starting = (async () => {
-      const cwd = fs7.existsSync(spawnCwd) ? spawnCwd : os5.homedir();
-      const proc = new AcpProcess({
-        cwd,
-        binary: this.binary,
-        onUpdate: (acpSessionId, update2) => this.handleUpdate(acpSessionId, update2),
-        onPermission: (params2) => this.handlePermission(params2),
-        onExit: (code, signal, tail) => this.handleProcExit(proc, code, signal, tail),
-        onLog: () => {
-        }
-      });
-      try {
-        await proc.initialize();
-        await proc.authenticate("oauth-personal");
-        this.proc = proc;
-        this.procStarting = void 0;
-        return proc;
-      } catch (error) {
-        await proc.dispose();
-        this.procStarting = void 0;
-        throw error;
-      }
-    })();
-    this.procStarting = starting;
-    try {
-      return await starting;
-    } catch (error) {
-      if (this.procStarting === starting) this.procStarting = void 0;
-      throw error;
-    }
-  }
-  handleProcExit(proc, code, signal, tail) {
-    if (this.proc !== proc) return;
-    this.proc = void 0;
-    this.procStarting = void 0;
-    const lastLine = tail.split("\n").filter(Boolean).at(-1);
-    const message = `agy acp exited (code=${code}, signal=${signal})${lastLine ? `: ${lastLine}` : ""}`;
-    for (const session of this.sessions.values()) {
-      if (session.attachedProc === proc) {
-        session.attachedProc = void 0;
-        session.lastModelKey = void 0;
-        session.lastMode = void 0;
-      }
-      const turn = session.activeTurn;
-      if (turn && !turn.finished) {
-        if (turn.controller.cancelFallback) clearTimeout(turn.controller.cancelFallback);
-        turn.fail(new Error(message));
-        session.activeTurn = void 0;
-      }
-    }
-  }
-  async ensureAcpSession(session, proc, cwd, contextText) {
-    if (session.attachedProc === proc && session.acpSessionId) {
-      return { acpSessionId: session.acpSessionId, fresh: false, defaultThought: session.defaultThought };
-    }
-    this.loadStore();
-    const storedId = session.acpSessionId ?? this.storedSessions.get(session.sessionID);
-    const meta = systemPromptMeta(contextText);
-    let result4;
-    if (storedId) {
-      try {
-        result4 = await proc.resumeSession(storedId, cwd, [], meta);
-      } catch {
-        result4 = void 0;
-      }
-    }
-    const fresh = !result4?.sessionId;
-    if (fresh) result4 = await proc.newSession(cwd, [], meta);
-    const acpSessionId = String(result4?.sessionId ?? "");
-    if (!acpSessionId) throw new Error("agy acp did not return a sessionId");
-    session.acpSessionId = acpSessionId;
-    session.attachedProc = proc;
-    session.lastModelKey = void 0;
-    session.lastMode = typeof result4?.modes?.currentModeId === "string" ? result4.modes.currentModeId : void 0;
-    session.lastAppendedContext = contextText;
-    session.defaultThought = defaultThoughtFromResult(result4) ?? session.defaultThought;
-    this.acpToSession.set(acpSessionId, session.sessionID);
-    this.storedSessions.set(session.sessionID, acpSessionId);
-    this.persistStore();
-    return { acpSessionId, fresh, defaultThought: session.defaultThought };
-  }
-  async applyAgentMode(proc, session, acpSessionId, agent) {
-    const desired = agent === "plan" ? "plan" : "default";
-    if (session.lastMode === desired) return desired;
-    try {
-      await proc.setMode(acpSessionId, desired);
-      session.lastMode = desired;
-      return desired;
-    } catch {
-      try {
-        await proc.setConfigOption(acpSessionId, "mode", desired);
-        session.lastMode = desired;
-        return desired;
-      } catch {
-        return session.lastMode ?? "default";
-      }
-    }
-  }
-  recordTurnStats(args2) {
-    const usage = buildNativeUsage(args2.rawUsage, args2.turn.contextUsed);
-    const contextUsed = args2.turn.contextUsed;
-    const contextSize = args2.turn.contextSize;
-    let rawUsageJson;
-    let turnUsageJson;
-    try {
-      if (args2.rawUsage !== void 0) rawUsageJson = JSON.stringify(args2.rawUsage);
-    } catch {
-    }
-    try {
-      if (args2.turn.turnUsageRaw !== void 0) turnUsageJson = JSON.stringify(args2.turn.turnUsageRaw);
-    } catch {
-    }
-    recordProviderTurn({
-      sessionID: args2.session.sessionID,
-      ...args2.acpSessionId ? { acpSessionId: args2.acpSessionId } : {},
-      updatedAt: Date.now(),
-      kind: args2.kind,
-      agent: args2.agent,
-      mode: args2.mode,
-      transport: "acp",
-      modelID: args2.modelID,
-      ...args2.variant ? { variant: args2.variant } : {},
-      ...contextUsed !== void 0 ? { contextUsed } : {},
-      ...contextSize !== void 0 ? { contextSize } : {},
-      ...usage.inputTokens !== void 0 ? { inputTokens: usage.inputTokens } : {},
-      ...usage.nonCachedInputTokens !== void 0 ? { nonCachedInputTokens: usage.nonCachedInputTokens } : {},
-      ...usage.cacheReadInputTokens !== void 0 ? { cacheReadInputTokens: usage.cacheReadInputTokens } : {},
-      ...usage.cacheWriteInputTokens !== void 0 ? { cacheWriteInputTokens: usage.cacheWriteInputTokens } : {},
-      ...usage.outputTokens !== void 0 ? { outputTokens: usage.outputTokens } : {},
-      ...usage.reasoningTokens !== void 0 ? { reasoningTokens: usage.reasoningTokens } : {},
-      ...usage.totalTokens !== void 0 ? { totalTokens: usage.totalTokens } : {},
-      ...rawUsageJson !== void 0 ? { rawUsageJson } : {},
-      ...turnUsageJson !== void 0 ? { turnUsageJson } : {}
-    });
-  }
-  handleUpdate(acpSessionId, update2) {
-    const sessionID = this.acpToSession.get(acpSessionId);
-    const session = sessionID ? this.sessions.get(sessionID) : void 0;
-    if (!session) return;
-    session.lastUsedAt = Date.now();
-    this.lastActivityAt = Date.now();
-    const turn = session.activeTurn;
-    if (turn && turn.acpSessionId === acpSessionId) turn.handleUpdate(update2);
-  }
-  readBridgeInfo() {
-    const now3 = Date.now();
-    if (this.bridgeCache && now3 - this.bridgeCache.at < 2e3) return this.bridgeCache.info;
-    try {
-      const raw2 = JSON.parse(fs7.readFileSync(PERMISSION_BRIDGE_FILE, "utf8"));
-      const info = { port: Number(raw2.port), token: String(raw2.token ?? "") };
-      if (Number.isInteger(info.port) && info.port > 0 && info.token) {
-        this.bridgeCache = { info, at: now3 };
-        return info;
-      }
-    } catch {
-    }
-    this.bridgeCache = { info: void 0, at: now3 };
-    return void 0;
-  }
-  async handlePermission(params2) {
-    const options3 = params2.options ?? [];
-    const allowOption = options3.find((option3) => option3.kind === "allow_once") ?? options3.find((option3) => option3.kind === "allow_always") ?? options3.find((option3) => /allow|approve|proceed/i.test(`${option3.optionId} ${option3.kind ?? ""}`));
-    const denyOption = options3.find((option3) => option3.kind === "reject_once") ?? options3.find((option3) => option3.kind === "reject_always") ?? options3.find((option3) => /deny|reject|cancel/i.test(`${option3.optionId} ${option3.kind ?? ""}`));
-    const allow = () => allowOption ? { outcome: "selected", optionId: allowOption.optionId } : { outcome: "cancelled" };
-    const deny = () => denyOption ? { outcome: "selected", optionId: denyOption.optionId } : { outcome: "cancelled" };
-    const acpSessionId = String(params2.sessionId ?? "");
-    const sessionID = this.acpToSession.get(acpSessionId);
-    const session = sessionID ? this.sessions.get(sessionID) : void 0;
-    if (session?.oneShot) return deny();
-    const bridge = this.readBridgeInfo();
-    if (bridge && session) {
-      try {
-        const response2 = await fetch(`http://127.0.0.1:${bridge.port}/permission`, {
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-            authorization: `Bearer ${bridge.token}`
-          },
-          body: JSON.stringify({
-            sessionID: session.sessionID,
-            agent: session.agent || "build",
-            toolCall: params2.toolCall,
-            options: options3
-          }),
-          signal: AbortSignal.timeout(10 * 60 * 1e3)
-        });
-        if (response2.ok) {
-          const data = await response2.json();
-          if (data.outcome && typeof data.outcome.outcome === "string") return data.outcome;
-          if (data.allow === true) return allow();
-          return deny();
-        }
-      } catch {
-      }
-    }
-    if (session?.agent === "plan") return deny();
-    if (this.autoApprove) return allow();
-    return deny();
-  }
-  cancelTurn(session, reason) {
-    const turn = session.activeTurn;
-    if (!turn || turn.finished) return;
-    const proc = this.proc;
-    if (proc && !proc.isClosed) proc.cancel(turn.acpSessionId);
-    if (!turn.controller.cancelFallback) {
-      turn.controller.cancelFallback = setTimeout(() => {
-        if (turn.finished) return;
-        turn.errorText(`Antigravity cancelled the turn (${reason}).`, "cancelled");
-        if (session.activeTurn === turn) session.activeTurn = void 0;
-      }, CANCEL_FALLBACK_MS);
-      turn.controller.cancelFallback.unref?.();
-    }
-  }
-  async *stream(args2) {
-    const { modelID, request: request3, options: options3 } = args2;
-    const sessionID = readHeader2(request3, "x-opencode-session-id") ?? String(request3?.affinity ?? "default");
-    const agent = readHeader2(request3, "x-opencode-agent") ?? readHeader2(request3, "x-antigravity-agent") ?? "build";
-    const kind = readHeader2(request3, "x-opencode-kind") ?? readHeader2(request3, "x-antigravity-kind") ?? "primary";
-    const cwd = extractCwd(request3, process.cwd());
-    const variant = args2.variant ?? args2.defaultVariant;
-    if (options3?.signal?.aborted) {
-      yield PromiseStreamEvent.finish({ reason: "unknown", raw: "cancelled", usage: buildNativeUsage() });
-      return;
-    }
-    if (kind !== "primary") {
-      yield* this.streamOneShot({ sessionID, agent, cwd, variant, defaultVariant: args2.defaultVariant, modelID, request: request3, options: options3, kind });
-      return;
-    }
-    const session = this.getSession(sessionID, agent);
-    this.lastActivityAt = Date.now();
-    if (session.activeTurn && !session.activeTurn.finished) {
-      this.cancelTurn(session, "Superseded by new prompt");
-      const started = Date.now();
-      while (session.activeTurn && !session.activeTurn.finished && Date.now() - started < 3e3) {
-        await new Promise((resolve3) => setTimeout(resolve3, 50));
-      }
-    }
-    const messages = request3?.messages ?? [];
-    let proc;
-    let acpSessionId;
-    let turn;
-    try {
-      proc = await this.ensureProcess(cwd);
-      const contextText = this.injectContext ? buildOpenCodeContextText(request3?.system) : void 0;
-      const ensured = await this.ensureAcpSession(session, proc, cwd, contextText);
-      acpSessionId = ensured.acpSessionId;
-      if (options3?.signal?.aborted) {
-        yield PromiseStreamEvent.finish({ reason: "unknown", raw: "cancelled", usage: buildNativeUsage() });
-        return;
-      }
-      const historyText = ensured.fresh ? buildHistoryHandoffText(messages) : void 0;
-      const blocks = buildNativePromptBlocks(messages, historyText);
-      if (contextText && session.lastAppendedContext !== contextText) {
-        blocks.push({ type: "text", text: buildOpenCodeContextUpdateText(contextText) });
-        session.lastAppendedContext = contextText;
-      }
-      const mode = await this.applyAgentMode(proc, session, acpSessionId, agent);
-      const orchestrator = /orchestrator/i.test(modelID);
-      const effectiveVariant = orchestrator ? void 0 : variant ?? ensured.defaultThought;
-      const modelKey = `${modelID}#${effectiveVariant ?? ""}`;
-      if (session.lastModelKey !== modelKey) {
-        await proc.setConfigOption(acpSessionId, "model", modelID);
-        if (effectiveVariant) {
-          try {
-            await proc.setConfigOption(acpSessionId, "thought_level", effectiveVariant);
-          } catch {
-          }
-        }
-        session.lastModelKey = modelKey;
-      }
-      const activeTurn = new NativeTurn(sessionID, acpSessionId);
-      session.activeTurn = activeTurn;
-      turn = activeTurn;
-      const onAbort = () => this.cancelTurn(session, "aborted by client");
-      if (options3?.signal) options3.signal.addEventListener("abort", onAbort, { once: true });
-      const cleanup = () => options3?.signal?.removeEventListener("abort", onAbort);
-      const promptPromise = proc.prompt(acpSessionId, blocks);
-      promptPromise.then((result4) => {
-        if (activeTurn.finished) return;
-        if (activeTurn.controller.cancelFallback) {
-          clearTimeout(activeTurn.controller.cancelFallback);
-          activeTurn.controller.cancelFallback = void 0;
-        }
-        cleanup();
-        activeTurn.finish(result4?.stopReason, result4?.usage);
-        this.recordTurnStats({
-          session,
-          acpSessionId: activeTurn.acpSessionId,
-          modelID,
-          agent,
-          mode,
-          kind,
-          ...effectiveVariant ? { variant: effectiveVariant } : {},
-          turn: activeTurn,
-          rawUsage: result4?.usage
-        });
-        if (session.activeTurn === activeTurn) session.activeTurn = void 0;
-        session.lastUsedAt = Date.now();
-        this.lastActivityAt = Date.now();
-      }).catch((error) => {
-        if (activeTurn.finished) return;
-        if (activeTurn.controller.cancelFallback) {
-          clearTimeout(activeTurn.controller.cancelFallback);
-          activeTurn.controller.cancelFallback = void 0;
-        }
-        cleanup();
-        const err = error instanceof Error ? error : new Error(String(error));
-        const message = err.message || String(err);
-        const quotaOrAuth = /RESOURCE_EXHAUSTED|quota|rate.?limit|\(code 429\)|\(code 403\)|PERMISSION_DENIED|exceeded your current quota|429\b/i.test(
-          message
-        );
-        if (quotaOrAuth) {
-          activeTurn.errorText(
-            `Antigravity could not complete the turn (quota, rate limit, or authentication):
-${message}`,
-            "antigravity_quota_or_auth"
-          );
-        } else {
-          activeTurn.fail(err);
-        }
-        if (session.activeTurn === activeTurn) session.activeTurn = void 0;
-        session.lastUsedAt = Date.now();
-        this.lastActivityAt = Date.now();
-      });
-      for await (const event of activeTurn.queue) {
-        yield event;
-      }
-      cleanup();
-    } catch (error) {
-      if (turn && !turn.finished) {
-        turn.fail(error);
-        for await (const event of turn.queue) yield event;
-      } else {
-        throw error;
-      }
-    } finally {
-      if (session.activeTurn === turn) session.activeTurn = void 0;
-    }
-  }
-  /**
-   * Auxiliary OpenCode requests (compaction, generate, fallback title): run in
-   * an ephemeral ACP session with OpenCode's system prompt and the flattened
-   * transcript, without touching the main ACP session.
-   */
-  async *streamOneShot(args2) {
-    const { sessionID, agent, cwd, modelID, request: request3, options: options3, kind } = args2;
-    const tempKey = `${sessionID}::oneshot::${kind}::${Date.now()}::${Math.random().toString(36).slice(2, 8)}`;
-    const tempSession = {
-      sessionID: tempKey,
-      agent,
-      lastUsedAt: Date.now(),
-      oneShot: true
-    };
-    let proc;
-    let acpSessionId;
-    let turn;
-    const cleanup = async () => {
-      if (this.sessions.get(tempKey) === tempSession) this.sessions.delete(tempKey);
-      if (acpSessionId) {
-        if (this.acpToSession.get(acpSessionId) === tempKey) this.acpToSession.delete(acpSessionId);
-        if (proc && !proc.isClosed) {
-          try {
-            await proc.closeSession(acpSessionId);
-          } catch {
-          }
-        }
-      }
-    };
-    try {
-      proc = await this.ensureProcess(cwd);
-      const systemText = extractSystemText2(request3?.system);
-      const meta = systemPromptMeta(systemText);
-      const result4 = await proc.newSession(cwd, [], meta);
-      acpSessionId = String(result4?.sessionId ?? "");
-      if (!acpSessionId) throw new Error("agy acp did not return a sessionId");
-      tempSession.acpSessionId = acpSessionId;
-      tempSession.attachedProc = proc;
-      tempSession.lastMode = typeof result4?.modes?.currentModeId === "string" ? result4.modes.currentModeId : void 0;
-      this.sessions.set(tempKey, tempSession);
-      this.acpToSession.set(acpSessionId, tempKey);
-      const orchestrator = /orchestrator/i.test(modelID);
-      const effectiveVariant = orchestrator ? void 0 : args2.variant ?? args2.defaultVariant ?? defaultThoughtFromResult(result4);
-      try {
-        await proc.setConfigOption(acpSessionId, "model", modelID);
-      } catch {
-      }
-      if (effectiveVariant) {
-        try {
-          await proc.setConfigOption(acpSessionId, "thought_level", effectiveVariant);
-        } catch {
-        }
-      }
-      const promptText = buildOneShotPrompt(request3?.messages ?? []);
-      const blocks = [{ type: "text", text: promptText }];
-      const activeTurn = new NativeTurn(tempKey, acpSessionId);
-      tempSession.activeTurn = activeTurn;
-      turn = activeTurn;
-      const targetSessionId = acpSessionId;
-      const onAbort = () => this.cancelTurn(tempSession, "aborted by client");
-      if (options3?.signal) {
-        const signal = options3.signal;
-        if (signal.aborted) onAbort();
-        else signal.addEventListener("abort", onAbort, { once: true });
-      }
-      const removeAbort = () => options3?.signal?.removeEventListener?.("abort", onAbort);
-      const promptPromise = proc.prompt(targetSessionId, blocks);
-      promptPromise.then((result22) => {
-        if (activeTurn.finished) return;
-        if (activeTurn.controller.cancelFallback) {
-          clearTimeout(activeTurn.controller.cancelFallback);
-          activeTurn.controller.cancelFallback = void 0;
-        }
-        removeAbort();
-        activeTurn.finish(result22?.stopReason, result22?.usage);
-        if (tempSession.activeTurn === activeTurn) tempSession.activeTurn = void 0;
-      }).catch((error) => {
-        if (activeTurn.finished) return;
-        if (activeTurn.controller.cancelFallback) {
-          clearTimeout(activeTurn.controller.cancelFallback);
-          activeTurn.controller.cancelFallback = void 0;
-        }
-        removeAbort();
-        const err = error instanceof Error ? error : new Error(String(error));
-        const message = err.message || String(err);
-        const quotaOrAuth = /RESOURCE_EXHAUSTED|quota|rate.?limit|\(code 429\)|\(code 403\)|PERMISSION_DENIED|exceeded your current quota|429\b/i.test(
-          message
-        );
-        if (quotaOrAuth) {
-          activeTurn.errorText(
-            `Antigravity could not complete the request (quota, rate limit, or authentication):
-${message}`,
-            "antigravity_quota_or_auth"
-          );
-        } else {
-          activeTurn.fail(err);
-        }
-        if (tempSession.activeTurn === activeTurn) tempSession.activeTurn = void 0;
-      });
-      for await (const event of activeTurn.queue) {
-        yield event;
-      }
-      removeAbort();
-    } catch (error) {
-      if (turn && !turn.finished) {
-        turn.fail(error);
-        for await (const event of turn.queue) yield event;
-      } else {
-        throw error;
-      }
-    } finally {
-      if (tempSession.activeTurn === turn) tempSession.activeTurn = void 0;
-      await cleanup();
-    }
-  }
-  async maybeDisposeIdle() {
-    if (!this.proc || this.proc.isClosed) return;
-    for (const session of this.sessions.values()) {
-      if (session.activeTurn && !session.activeTurn.finished) return;
-    }
-    if (Date.now() - this.lastActivityAt < this.idleTimeoutMs) return;
-    const proc = this.proc;
-    this.proc = void 0;
-    this.procStarting = void 0;
-    for (const session of this.sessions.values()) {
-      if (session.attachedProc === proc) {
-        session.attachedProc = void 0;
-        session.lastModelKey = void 0;
-        session.lastMode = void 0;
-      }
-    }
-    await proc.dispose();
-  }
-};
-var manager;
-function getManager() {
-  if (!manager) manager = new AntigravityNativeManager();
-  return manager;
-}
-function model(modelID, settings = {}) {
-  const instance = getManager();
-  instance.configure(settings);
-  const variant = typeof settings.reasoningEffort === "string" && settings.reasoningEffort ? settings.reasoningEffort : void 0;
-  const defaultVariant = typeof settings.defaultVariant === "string" && settings.defaultVariant ? settings.defaultVariant : void 0;
-  const cwdOverride = typeof settings.cwd === "string" && settings.cwd ? settings.cwd : void 0;
-  const api = {
-    name: PROVIDER_ID,
-    kind: "language",
-    metadataKey: "antigravity",
-    compact: void 0,
-    baseURL: "https://antigravity.local",
-    run(request3, _runtime, _options) {
-      return Stream_exports.unwrap(
-        Effect_exports.gen(function* () {
-          const controller = yield* Effect_exports.acquireRelease(
-            Effect_exports.sync(() => new AbortController()),
-            (current) => Effect_exports.sync(() => current.abort())
-          );
-          const effectiveRequest = cwdOverride ? {
-            ...request3,
-            system: [{ type: "text", text: `Working directory: ${cwdOverride}` }, ...request3?.system ?? []]
-          } : request3;
-          const transport = resolveTransport(settings.transport);
-          const events = transport === "direct" ? getDirectManager().stream({
-            modelID,
-            variant,
-            defaultVariant,
-            request: effectiveRequest,
-            options: { signal: controller.signal },
-            modelInfo: resolveCatalogModelInfo(modelID)
-          }) : instance.stream({
-            modelID,
-            variant,
-            defaultVariant,
-            request: effectiveRequest,
-            options: { signal: controller.signal }
-          });
-          return Stream_exports.fromAsyncIterable(
-            events,
-            (error) => error instanceof Error ? error : new Error(String(error))
-          );
-        })
-      );
-    },
-    with(patch2) {
-      return { ...api, ...patch2 };
-    }
-  };
-  const modelInfo = resolveCatalogModelInfo(modelID);
-  const meta = resolveModelMeta(modelID, { modelInfo });
-  return {
-    kind: "language",
-    id: modelID,
-    provider: PROVIDER_ID,
-    auth: { type: "none" },
-    api,
-    options: void 0,
-    capabilities: {
-      tools: { supported: true, choice: ["auto", "none", "required", "tool"] },
-      reasoning: { supported: true },
-      cache: { implicit: true, affinity: true },
-      temperature: true
-    },
-    limits: { context: meta.context, output: meta.output },
-    modalities: { input: [...meta.inputModalities], output: [...meta.outputModalities] }
-  };
-}
 export {
-  buildHistoryHandoffText,
-  buildNativePromptBlocks,
-  buildOneShotPrompt,
-  buildOpenCodeContextText,
-  buildOpenCodeContextUpdateText,
-  extractSystemText2 as extractSystemText,
-  getDirectManager,
-  model,
-  systemPromptMeta
+  getDirectManager
 };

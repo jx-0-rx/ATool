@@ -5,15 +5,17 @@ import type {
   DialogSelectOptions,
 } from "@opencode/plugin/tui/context"
 import { normalizeTransport, readTransport, type AntigravityTransport } from "./mode.ts"
-import { formatPercentFraction, formatReleaseNotes, formatUsageView } from "./ui-format.ts"
+import {
+  formatPercentFraction,
+  formatReleaseNotes,
+  formatUsageView,
+  type UsageViewOptions,
+} from "./ui-format.ts"
 import {
   effortDisplayLabel,
-  orchestratorRoleLabel,
-  readAgyOrchestrator,
   readUiSettings,
   recordQuotaBaseline,
   sidebarRingPreset,
-  writeAgyOrchestrator,
   writeUiSettings,
   SIDEBAR_RING_HEIGHT,
   SIDEBAR_RING_SIZES,
@@ -36,7 +38,6 @@ import {
   type TaskTransportSetting,
 } from "./task-transport.ts"
 import { AntigravityRpc } from "./rpc.ts"
-import type { UsageMessageOptions } from "./usage-format.ts"
 import {
   checkForUpdateCached,
   compareVersions,
@@ -3177,7 +3178,7 @@ export default Plugin.define({
 
     const showUsage = async (
       title: string,
-      options: UsageMessageOptions = {},
+      options: UsageViewOptions = {},
       emptyMessage = "Could not read quota or usage. Did you sign in with `agy login`?",
     ) => {
       try {
@@ -3518,123 +3519,6 @@ export default Plugin.define({
           message: `Could not read task transport: ${error instanceof Error ? error.message : String(error)}`,
           variant: "error",
         })
-      }
-    }
-
-    const pickOrchestratorSettings = async (): Promise<boolean> => {
-      try {
-        const client = context.client as any
-        const catalog = await client.rpc(AntigravityRpc).catalog({})
-        const models: any[] = Array.isArray(catalog?.models) ? catalog.models : []
-        const candidates = models.filter((model) => model && typeof model.id === "string" && !String(model.id).startsWith("gemini-pro-orchestrator"))
-        if (candidates.length === 0) {
-          context.ui.toast.show({
-            title: "Antigravity",
-            message: "No Antigravity models are available to configure Orchestrator.",
-            variant: "warning",
-          })
-          return false
-        }
-        const current = readAgyOrchestrator() ?? readUiSettings().orchestrator ?? {}
-        const findCurrentModel = (label?: string) => {
-          if (!label) return undefined
-          return candidates.find((model: any) => {
-            const base = orchestratorRoleLabel(String(model.id), String(model.name))
-            return label === String(model.id) || label === String(model.name) || label === base || label.startsWith(`${base} (`)
-          })
-        }
-        const pickRole = async (role: "Planner" | "Executor", currentLabel?: string) => {
-          const currentModel = findCurrentModel(currentLabel)
-          const modelID = await showSelect<string>({
-            title: `Antigravity - Orchestrator ${role} model`,
-            placeholder: currentLabel ? `Current: ${currentLabel}` : `Choose the ${role.toLowerCase()} model`,
-            ...(currentModel ? { current: String(currentModel.id) } : {}),
-            options: candidates.map((model: any) => {
-              const variants = Array.isArray(model.variants) ? model.variants.map(String) : []
-              return {
-                title: orchestratorRoleLabel(String(model.id), String(model.name)),
-                value: String(model.id),
-                description: variants.length > 0 ? `Effort: ${variants.join(", ")}` : "No effort variants",
-              }
-            }),
-          })
-          if (!modelID) return undefined
-          const model = candidates.find((entry: any) => String(entry.id) === modelID)
-          const variants: string[] = Array.isArray(model?.variants) ? model.variants.map(String) : []
-          let effort: string | undefined
-          if (variants.length > 0) {
-            const labelMatch = /\(([^()]+)\)\s*$/.exec(currentLabel ?? "")
-            const currentEffort = labelMatch
-              ? variants.find(
-                  (variant) =>
-                    variant === labelMatch[1]!.trim().toLowerCase() ||
-                    effortDisplayLabel(variant).toLowerCase() === labelMatch[1]!.trim().toLowerCase(),
-                )
-              : undefined
-            const defaultVariant =
-              typeof model?.defaultVariant === "string" && variants.includes(model.defaultVariant)
-                ? model.defaultVariant
-                : variants.includes("medium")
-                  ? "medium"
-                  : variants.includes("high")
-                    ? "high"
-                    : variants[0]
-            const pickedEffort = await showSelect<string>({
-              title: `Antigravity - Orchestrator ${role} effort`,
-              placeholder: `Choose ${role.toLowerCase()} thinking effort`,
-              current: currentEffort ?? defaultVariant,
-              options: variants.map((variant) => ({
-                title: effortDisplayLabel(variant),
-                value: variant,
-              })),
-            })
-            if (!pickedEffort) return undefined
-            effort = pickedEffort
-          }
-          return {
-            modelID,
-            label: orchestratorRoleLabel(modelID, String(model?.name ?? modelID), effort),
-          }
-        }
-        const planner = await pickRole("Planner", current.planner)
-        if (!planner) return false
-        const executor = await pickRole("Executor", current.executor)
-        if (!executor) return false
-        const confirmed = await showConfirm({
-          title: "Antigravity - Orchestrator settings",
-          message: `Save Orchestrator models?\n\nPlanner: ${planner.label}\nExecutor: ${executor.label}\n\nThis writes the standard "orchestrator" block to Antigravity CLI settings.json (a .atool.bak backup is kept) and stores it for ATool.`,
-          label: { confirm: "Save", cancel: "Cancel" },
-        })
-        if (!confirmed) return false
-        let agySaved = false
-        try {
-          agySaved = writeAgyOrchestrator({ planner: planner.label, executor: executor.label }).written
-        } catch (error) {
-          context.ui.toast.show({
-            title: "Antigravity",
-            message: `Could not write Antigravity settings: ${error instanceof Error ? error.message : String(error)}`,
-            variant: "error",
-            duration: 9000,
-          })
-          return false
-        }
-        persistUiSettings({ orchestrator: { planner: planner.label, executor: executor.label } })
-        context.ui.toast.show({
-          title: "Antigravity",
-          message: `Orchestrator saved: Planner ${planner.label} · Executor ${executor.label}${
-            agySaved ? "" : " (Antigravity settings file was not modified)"
-          }`,
-          variant: "success",
-          duration: 10000,
-        })
-        return true
-      } catch (error) {
-        context.ui.toast.show({
-          title: "Antigravity",
-          message: `Could not configure Orchestrator: ${error instanceof Error ? error.message : String(error)}`,
-          variant: "error",
-        })
-        return false
       }
     }
 

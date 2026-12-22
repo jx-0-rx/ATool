@@ -631,10 +631,10 @@ export default Plugin.define({
       })
     }
 
-    // Passes sessionID, agent, variant, and request kind (primary/compaction/generate)
-    // to the native provider (and the legacy bridge) via headers. It must also be
-    // applied in companionOnly mode: the native provider reads them to map
-    // plan mode, context, and auxiliary requests.
+    // Passes sessionID, agent, variant, request kind (primary/compaction/generate)
+    // and the task transport to the AI SDK provider hooks via headers. It is
+    // also applied in companionOnly mode so Direct and ACP requests receive the
+    // same session metadata.
     const baselineSessions = new Set<string>()
     await ctx.session.hook(
       "model.request",
@@ -730,7 +730,7 @@ export default Plugin.define({
       })
     })
 
-    // Local titles: we do not spend an Antigravity turn auto-titling (also applies to the native provider).
+    // Local titles: we do not spend an Antigravity turn auto-titling.
     await ctx.session.hook(
       "title",
       (input) => {

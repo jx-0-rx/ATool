@@ -10,7 +10,7 @@
   <a href="https://www.apple.com/macos/"><img src="https://img.shields.io/badge/platform-macOS-111827.svg" alt="Platform: macOS"></a>
   <a href="https://antigravity.google/download/"><img src="https://img.shields.io/badge/agy-%3E%3D1.5-4285F4.svg" alt="Antigravity CLI >= 1.5"></a>
   <a href="https://jx-0-rx.github.io/ATool/"><img src="https://img.shields.io/badge/docs-website-0ea5e9.svg" alt="Website"></a>
-  <a href="https://github.com/jx-0-rx/ATool/releases/latest"><img src="https://img.shields.io/badge/release-v0.5.4-2563eb.svg" alt="Latest release: v0.5.4"></a>
+  <a href="https://github.com/jx-0-rx/ATool/releases/latest"><img src="https://img.shields.io/badge/release-v0.5.5-2563eb.svg" alt="Latest release: v0.5.5"></a>
   <img src="https://img.shields.io/badge/status-experimental-f59e0b.svg" alt="Status: experimental">
 </p>
 
@@ -70,7 +70,7 @@ Both demo modes make no model calls and request no credentials; the mock backend
 
 | Component | Role |
 | --- | --- |
-| `app/provider/provider.mjs` | Direct/ACP runtime bundle. Handles Direct SSE/tool/usage translation, typed errors, cache affinity and the ACP fallback transport. |
+| `app/provider/provider.mjs` | Direct runtime bundle. Handles Direct SSE/tool/usage translation, typed errors and cache affinity; ACP lives in `app/src/bridge.ts`. |
 | `app/src/` | Companion plugin. Registers the `aisdk:antigravity-local` SDK/language hooks, syncs the catalog dynamically, sets up the Google login method, handles the ACP permission bridge and title hook, and exposes RPC + TUI commands. |
 | `app/gui/` | OpenCode Desktop GUI plugin (Rune, `./gui-experimental` -> `gui/plugin.toml`): titlebar pill, inline composer-toolbar control + popover, ATool panel, Home card, settings page and palette commands. Window half only; talks to the companion plugin through the existing `antigravity-local/*` RPC methods. |
 | `app/scripts/` | Google sign-in helper using `agy`. |
@@ -422,7 +422,7 @@ opencode api post "/api/rpc/antigravity-local/installUpdate?location[directory]=
 - **Audio/video attachments on OpenCode 2.6.5**: OpenCode core only allows audio/video input media on the `generate-content`, `interactions` and `responses` APIs, and the AI SDK plugin route is named `ai-sdk`; OpenCode therefore rejects audio/video attachments before calling ATool even though the Direct codec lowers them correctly and unit tests cover them. Images and PDFs work in real OpenCode sessions. Remote media downloads are limited to 15 MiB / 15 seconds and block loopback and private network targets.
 - **Estimated cost**: costs are official-rate API equivalents, not an Antigravity invoice. Cache writes are counted only when the backend reports explicit cache-write fields; otherwise they remain `0` (which can slightly underestimate Claude costs).
 - **Updater**: installs only releases published on GitHub that include the matching `ATool-<tag>.sha256` checksum asset and require extraction via built-in Windows `tar`/PowerShell or Unix `tar`/`unzip` plus Node.js 18+ for the installer; updates are downloaded/verified automatically in the background but are never installed silently and require an explicit `/agy-update` install plus an OpenCode reload/restart. Custom release feeds via `ATOOL_RELEASE_API_URL` are trusted as configured (checksum verification binds the archive to that feed's checksum asset).
-- **Companion plugin required for full UI**: without the companion plugin there is no dynamic catalog, AI SDK runtime hook, or `/agy-*` TUI commands; the legacy `provider.mjs` native entrypoint remains available for old `file://` configurations until the installer migrates them.
+- **Companion plugin required for full UI**: without the companion plugin there is no dynamic catalog, AI SDK runtime hook, or `/agy-*` TUI commands. The v0.5.5 cleanup removed the legacy native `provider.mjs` entrypoint; the installer migrates old `file://` provider entries to `aisdk:antigravity-local` automatically.
 
 ## Troubleshooting
 
