@@ -160,7 +160,7 @@ importScripts("./mock-fixtures.js");
         return taskModePayload(state.task.sessionID || defaultSession().id);
       }
       case "usage": return usagePayload();
-      case "status": return { connected: true, modelCount: 8, binary: "C:\\AToolDemo\\bin\\agy.exe", transport: state.mode };
+      case "status": return { connected: true, modelCount: 8, binary: "C:\\AToolDemo\\bin\\agy.exe", agyVersion: "1.6.2", transport: state.mode };
       case "catalog": return catalogPayload();
       case "updateInfo": return updateInfoPayload();
       case "sessionSync": return { ...state.sync };
@@ -225,7 +225,7 @@ importScripts("./mock-fixtures.js");
         state.updates.checked = updateAvailable ? { latestVersion: state.updates.latest, updateAvailable: true } : { latestVersion: state.updates.latest, updateAvailable: false };
         return {
           currentVersion: state.updates.installed, latestVersion: state.updates.latest, updateAvailable,
-          releaseName: "ATool v" + state.updates.latest + " — Visual desktop demo, real-UI web playground and sync polish",
+          releaseName: "ATool v" + state.updates.latest + " - Dynamic Antigravity CLI detection, interactive site and Real UI Beta demo",
           releaseUrl: "https://github.com/jx-0-rx/ATool/releases/tag/v" + (updateAvailable ? state.updates.latest : state.updates.installed),
           publishedAt: new Date(F.now).toISOString(),
           notes: "Simulated release notes for the browser demo. No download or installation happens in this demo.",
@@ -292,7 +292,7 @@ importScripts("./mock-fixtures.js");
 
   function releaseNotes() {
     return [
-      { tag: "v0.5.2", version: "0.5.2", name: "ATool v0.5.2 — Visual desktop demo, real-UI web playground and sync polish", url: "https://github.com/jx-0-rx/ATool/releases/tag/v0.5.2", publishedAt: new Date(F.now).toISOString(), prerelease: false, notes: "Simulated release notes for the browser demo: real OpenCode web UI running with a mock in-browser backend, plus the ATool Desktop surfaces." },
+      { tag: "v0.5.2", version: "0.5.2", name: "ATool v0.5.2 - Dynamic Antigravity CLI detection, interactive site and Real UI Beta demo", url: "https://github.com/jx-0-rx/ATool/releases/tag/v0.5.2", publishedAt: new Date(F.now).toISOString(), prerelease: false, notes: "Simulated release notes for the browser demo: detects the installed agy version and client build, plus the interactive website and Real UI Beta demo running with a mock in-browser backend." },
       { tag: "v0.5.1", version: "0.5.1", name: "ATool v0.5.1 — Desktop GUI, delegation without MCP, sync overwrite and auto intro", url: "https://github.com/jx-0-rx/ATool/releases/tag/v0.5.1", publishedAt: "2026-12-21T20:00:00Z", prerelease: false, notes: "Native OpenCode Desktop GUI plugin, MCP-free delegation, overwrite mode for real-time session sync and automatic intro." },
       { tag: "v0.5.0", version: "0.5.0", name: "ATool v0.5.0 — Sync, update center, UI customization and Gemini tool calling", url: "https://github.com/jx-0-rx/ATool/releases/tag/v0.5.0", publishedAt: "2026-12-20T20:00:00Z", prerelease: false, notes: "Antigravity session import & sync, update center with rollback, sidebar/UI customization, native reasoning variants and remote commands." },
       { tag: "v0.4.1", version: "0.4.1", name: "ATool v0.4.1 — Configurable TUI entries and custom shortcuts", url: "https://github.com/jx-0-rx/ATool/releases/tag/v0.4.1", publishedAt: "2026-12-19T20:00:00Z", prerelease: false, notes: "Configurable TUI visibility, palette/slash/shortcut overrides and custom shortcut bindings." },

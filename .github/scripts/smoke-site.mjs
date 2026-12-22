@@ -142,7 +142,7 @@ check(openCodeIndex.includes('<script id="page"') && openCodeIndex.includes("app
 check(openCodeBoot.includes("/api/project") && openCodeBoot.includes("/api/session"), "OpenCode boot.js API probes are intact");
 check(idSet.has("demo-mode-real") && idSet.has("demo-mode-sim") && idSet.has("real-demo-frame") && idSet.has("real-demo-loading") && idSet.has("real-demo-reset-btn"), "real UI demo shell elements are present");
 check(js.includes('navigator.serviceWorker.register("./demo/opencode/sw.js"') && js.includes('scope: "./demo/opencode/"'), "site.js must register the mock service worker for the real UI scope");
-check(css.includes(".demo-mode-bar") && css.includes(".vm-window") && css.includes(".vm-loading") && css.includes(".real-demo-guide"), "site.css must style the real UI shell and guide");
+check(css.includes(".demo-mode-bar") && (css.includes(".lab-window") || css.includes(".vm-window")) && css.includes(".vm-loading") && css.includes(".real-demo-guide"), "site.css must style the real UI shell and guide");
 check(mockApi.includes("antigravity-local") && mockApi.includes("mock-fixtures.js") && mockApi.includes('"api/plugin/gui"') && mockApi.includes('"api/event"'), "mock backend must implement plugin GUI, RPCs and SSE events");
 check(mockApi.includes("MOCK_RESET") && js.includes("MOCK_RESET"), "real UI demo supports a mock-backend reset");
 check(!/fetch\(\s*["'`]https?:/i.test(mockApi), "mock backend must not fetch external URLs");

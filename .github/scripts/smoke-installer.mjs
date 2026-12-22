@@ -65,7 +65,7 @@ try {
   // A stale intro marker is cleared by install so the welcome intro appears
   // once after installation/update.
   const introMarker = path.join(configDir, "antigravity-intro.json")
-  fs.writeFileSync(introMarker, '{"version":1,"lastShownVersion":"0.5.0"}\n', "utf8")
+  fs.writeFileSync(introMarker, '{"version":1,"lastShownVersion":"0.5.1"}\n', "utf8")
   // Install with transport override.
   run(["install", "--config-dir", configDir, "--transport", "acp", "--no-reload"])
   assert.ok(!fs.existsSync(introMarker), "install clears the intro marker so the intro shows once after install")
@@ -124,7 +124,7 @@ try {
   assert.match(check.stdout, /Antigravity OpenCode bridge installed/, "check reports the Antigravity bridge plugin")
 
   // Uninstall removes the app, provider and companion plugin but keeps unrelated config.
-  fs.writeFileSync(introMarker, '{"version":1,"lastShownVersion":"0.5.1"}\n', "utf8")
+  fs.writeFileSync(introMarker, '{"version":1,"lastShownVersion":"0.5.2"}\n', "utf8")
   run(["uninstall", "--config-dir", configDir, "--no-reload"])
   assert.ok(!fs.existsSync(introMarker), "uninstall removes the intro marker")
   const cleaned = JSON.parse(fs.readFileSync(configPath, "utf8"))

@@ -1,5 +1,6 @@
 import fs from "node:fs"
 import { DirectTokenProvider } from "./agy-auth.ts"
+import { buildAgyCliUserAgent, detectAgyBuildInfo } from "./agy-version.ts"
 import type { AntigravityModel } from "./acp.ts"
 import {
   classifyModelFamily,
@@ -39,11 +40,9 @@ export interface AgentModelDetailsFetchOptions {
   readonly signal?: AbortSignal
 }
 
-function metadataUserAgent(): string {
-  const osType =
-    process.platform === "win32" ? "windows" : process.platform === "darwin" ? "darwin" : "linux"
-  const arch = process.arch === "arm64" ? "arm64" : "amd64"
-  return `antigravity/cli/1.6.1 (aidev_client; os_type=${osType}; arch=${arch}; cl=1048171266; auth_method=consumer; datacollection_opt_in=false; host_path=capture/1.0)`
+async function metadataUserAgent(): Promise<string> {
+  const info = await detectAgyBuildInfo()
+  return buildAgyCliUserAgent(info.version, { clientBuild: info.clientBuild })
 }
 
 /**
@@ -85,7 +84,7 @@ export async function fetchAgentModelDetails(
         Authorization: `Bearer ${token}`,
         "Content-Type": "application/json",
         Accept: "application/json",
-        "User-Agent": metadataUserAgent(),
+        "User-Agent": await metadataUserAgent(),
         "x-aicode-account-track": "consumer",
       },
       body: JSON.stringify({ project: "aicode-consumers" }),

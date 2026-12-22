@@ -90,6 +90,7 @@ jobs:
             'app/provider/direct.ts',
             'app/provider/provider.d.mts',
             'app/src/index.ts',
+            'app/src/agy-version.ts',
             'app/src/antigravity-delegate.ts',
             'app/src/opencode-service.ts',
             'app/src/intro-state.ts',

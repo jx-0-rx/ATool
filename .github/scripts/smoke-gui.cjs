@@ -133,7 +133,7 @@ const fixtures = {
       },
     ],
   },
-  status: { connected: false, modelCount: 8, binary: "C:/Tools/agy/bin/agy.exe", transport: "direct" },
+  status: { connected: false, modelCount: 8, binary: "C:/Tools/agy/bin/agy.exe", agyVersion: "1.6.2", transport: "direct" },
   catalog: { models: [{ id: "gemini-4-neon", name: "Gemini Neon", variants: ["low", "medium", "high", "xhigh"], defaultVariant: "medium" }, { id: "claude-opus-5-5", name: "Claude Opus 5.5", variants: ["low"], defaultVariant: "low" }] },
   updateInfo: { currentVersion: "0.5.1", installedVersion: "0.5.1", previousVersion: "0.4.1", rollbackAvailable: true, logPath: "C:/Tools/atool.log", stateFile: "C:/Tools/atool-state.json", backupDir: "C:/Tools/backups" },
   taskMode: { transport: "direct", effective: "direct", plan: "", pending: "", sessionID: "ses_1", active: false },
@@ -476,6 +476,7 @@ const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
   assert.equal(services.Dialog.alerts.length, 1, "auto intro opens the Welcome to ATool dialog");
   assert.equal(services.Dialog.alerts[0].title, "Welcome to ATool");
   assert.match(services.Dialog.alerts[0].body, /Delegation without MCP/);
+  assert.match(services.Dialog.alerts[0].body, /agy 1\.6\.2/);
   assert.equal(signals.stores.intro.Get().version, "0.5.1");
   rpcCalls.length = 0;
   await contributions.commands.find((c) => c.id === "refresh").run();
@@ -496,7 +497,7 @@ const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
     "Quota buckets disabled on this plan: Claude and GPT models (5-hour).",
     "This session", "gemini-4-neon · high", "271.7k / 1.0M tokens · 25.91% used", "cache hit 99.2%",
     "$0.047", "cumulative $1.55", "76 turns",
-    "Provider status", "8 available", "Gemini Neon", "Claude Opus 5.5", "gy.exe",
+    "Provider status", "8 available", "Gemini Neon", "Claude Opus 5.5", "agy version", "1.6.2", "gy.exe",
     "Updates", "Installed v0.5.1", "Rollback backup ready", "Previous v0.4.1", "Check for updates",
     "unofficial community project",
   ]) {
@@ -669,7 +670,7 @@ const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
   // 7. Home card
   const home = contributions.slot.render(makeView(), { server: "local", directory: "C:/proj" });
   const homeText = allText(home);
-  for (const needle of ["ATool", "v0.5.1", "Direct", "Ready", "Gemini Models", "Claude and GPT models", "74.2% left", "25.8% used", "72.2% left", "Reload models", "Settings", "Docs"]) {
+  for (const needle of ["ATool", "v0.5.1", "agy 1.6.2", "Direct", "Ready", "Gemini Models", "Claude and GPT models", "74.2% left", "25.8% used", "72.2% left", "Reload models", "Settings", "Docs"]) {
     assert.ok(homeText.includes(needle), "home card missing: " + needle + "\n" + homeText);
   }
   console.log("PASS 7 home welcome card render");

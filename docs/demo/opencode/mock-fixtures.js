@@ -223,7 +223,7 @@
   const plugins = [
     {
       id: "antigravity-local",
-      source: { type: "local", path: "C:\\AToolDemo\\plugins\\antigravity-local" },
+      source: { type: "local", path: "plugins/antigravity-local" },
       features: { server: true, tui: true, rpc: true, gui: true },
       state: { status: "active" },
     },

@@ -10,7 +10,7 @@
     String(value == null ? "" : value).replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
   const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
   const STORAGE_KEY = "atool-site-demo-v1";
-  const VERSION = "0.5.1";
+  const VERSION = "0.5.2";
 
   const QUOTA_GROUPS = [
     {
@@ -79,6 +79,7 @@
   ];
 
   const RELEASES = [
+    { tag: "v0.5.2", version: "0.5.2", date: "2026-12-22", name: "ATool v0.5.2 - Dynamic Antigravity CLI detection, interactive site and Real UI Beta demo", notes: "Detects the installed agy version and embedded client build (cl) for /agy-status, welcome intro, Desktop surfaces and Direct/model-catalog User-Agent headers (validated with 1.6.2); interactive website with lightweight simulation and the in-browser Real UI Beta demo." },
     { tag: "v0.5.1", version: "0.5.1", date: "2026-12-21", name: "ATool v0.5.1 — Desktop GUI, delegation without MCP, sync overwrite and auto intro", notes: "Native OpenCode Desktop GUI plugin (titlebar pill, inline composer control, panel with task plans, import/sync, orchestrator and full update center), MCP-free OpenCode ↔ Antigravity delegation, `/agy-sync overwrite on|off`, automatic install/update intro (no `/agy-intro` command), `/agy-quota` and quota notices for Remote/Mobile." },
     { tag: "v0.5.0", version: "0.5.0", date: "2026-12-20", name: "ATool v0.5.0 — Sync, update center, customizable UI and Gemini tool calling", notes: "Antigravity session import & sync, update center with rollback, sidebar/UI customization, native reasoning variants, remote/mobile commands and Gemini tool-calling hardening." },
     { tag: "v0.4.1", version: "0.4.1", date: "2026-12-20", name: "ATool v0.4.1 — Configurable TUI entries and custom shortcuts", notes: "Configurable TUI visibility, palette/slash/shortcut overrides and custom shortcut bindings." },
@@ -340,7 +341,7 @@ After the tool returns, verify the game files exist and reply with the tool's an
         state.updates.checked = true;
         state.updates.message = `ATool v${state.updates.available} is available (you have v${state.updates.installed}).`;
         state.updates.showReleases = true;
-        state.updates.selectedRelease = "v0.5.1";
+        state.updates.selectedRelease = "v0.5.2";
         toast("success", "ATool orchestrator", "Saved Planner Gemini 4 Neon (High) · Executor Claude Sonnet 5.5 (High).");
       },
     },
@@ -361,10 +362,10 @@ After the tool returns, verify the game files exist and reply with the tool's an
         installed: VERSION,
         previous: "",
         staged: "",
-        available: "0.5.2",
+        available: "0.5.3",
         checked: false,
         rollbackAvailable: false,
-        selectedRelease: "v0.5.1",
+        selectedRelease: "v0.5.2",
         showReleases: false,
         showLog: false,
         message: "",
@@ -378,6 +379,8 @@ After the tool returns, verify the game files exist and reply with the tool's an
       tour: { active: false, step: 0, completed: false, applied: false },
       heroMode: "acp",
       demoMode: "real",
+      labClient: "app",
+      startMenuOpen: false,
       notices: [],
       session: {
         seq: 1,
@@ -418,18 +421,84 @@ After the tool returns, verify the game files exist and reply with the tool's an
   let paletteEntriesCache = [];
   let demoHover = false;
 
-  // ---------- Real OpenCode UI demo controller ----------
-  // Loads the real OpenCode V2 web UI + real ATool plugin bundle in an iframe,
-  // backed by our client-side Service Worker mock (docs/demo/opencode/).
+  // ---------- Visual Lab: real OpenCode UI, CLI bridge and Remote views ----------
+  // The App/Remote views share one iframe running the real OpenCode V2 web UI
+  // + real ATool Rune plugin with the in-browser mock Service Worker. The CLI
+  // view is an interactive terminal front-end that talks to the same mock
+  // backend through bridge.html. No real backend, credentials or model exist.
+  const LAB_CLIENTS = {
+    app: { label: "OpenCode App", task: "OpenCode App · ATool plugin", note: "Real UI · synthetic data" },
+    cli: { label: "OpenCode CLI", task: "OpenCode CLI · interactive terminal", note: "Terminal view · shared mock state" },
+    remote: { label: "OpenCode Remote", task: "OpenCode Remote · Android view", note: "Real mobile UI · phone viewport" },
+  };
+  const LAB_MODEL_NAMES = {
+    "gemini-4-neon": "Gemini 4 Neon",
+    "gemini-4-carbon": "Gemini 4 Carbon",
+    "gemini-helium": "Gemini 4 Helium",
+    "gemini-4-hydrogen": "Gemini 4 Hydrogen",
+    "gemini-pro-orchestrator-neon": "Orchestrator (Neon)",
+    "gemini-pro-orchestrator": "Orchestrator (Carbon)",
+    "claude-opus-5-5": "Claude Opus 5.5",
+    "claude-sonnet-5-5": "Claude Sonnet 5.5",
+    "deepseek-v4.1-flash-free": "DeepSeek V4.1 Flash Free",
+  };
+  const LAB_PLANS = ["off", "direct", "acp", "direct->acp", "acp->direct", "direct<->acp", "acp<->direct"];
+  const LAB_SLASH = [
+    "/help", "/new", "/sessions", "/models", "/agents", "/clear",
+    "/agy-status", "/agy-usage", "/agy-stats", "/agy-mode", "/agy-task", "/agy-sync",
+    "/agy-quota", "/agy-update", "/agy-import", "/agy-reload",
+  ];
+
   const realDemo = {
     started: false,
     ready: false,
     supported: true,
     registration: null,
+    registrationPromise: null,
     poll: null,
     resetting: false,
     toastTimer: null,
+    state: "idle",
+    loadingStatus: "",
+    frameLoaded: false,
+    frameBound: false,
+    inView: false,
+    observer: null,
   };
+
+  const labBridge = {
+    loaded: false,
+    loading: false,
+    ready: false,
+    failed: false,
+    error: "",
+    seq: 0,
+    pending: new Map(),
+    readyWaiters: [],
+    timer: null,
+  };
+
+  const labCli = {
+    booted: false,
+    booting: null,
+    busy: false,
+    sessions: [],
+    currentSession: null,
+    mode: "direct",
+    effective: "direct",
+    plan: "",
+    pendingPlan: "",
+    weeklyRemaining: 0.712,
+    history: [],
+    historyIndex: 0,
+    agent: "Build",
+    model: "Gemini 4 Neon",
+    variant: "medium",
+  };
+
+  function normalizeLabClient(client) {
+    return LAB_CLIENTS[client] ? client : "app";
+  }
 
   function realDemoSupportReason() {
     if (!window.isSecureContext) return "This page is not in a secure context (HTTPS or localhost is required for Service Workers).";
@@ -455,17 +524,32 @@ After the tool returns, verify the game files exist and reply with the tool's an
     el.textContent = message;
     el.classList.remove("hidden");
     if (realDemo.toastTimer) clearTimeout(realDemo.toastTimer);
-    realDemo.toastTimer = setTimeout(() => el.classList.add("hidden"), 3600);
+    realDemo.toastTimer = setTimeout(() => el.classList.add("hidden"), 4200);
   }
 
-  function setRealStatus(kind, text) {
+  function applyRealStatus(kind, text) {
     const wrap = $("#real-demo-status");
     const label = $("#real-demo-status-text");
     if (wrap) {
       wrap.classList.toggle("ready", kind === "ready");
       wrap.classList.toggle("error", kind === "error");
+      wrap.title = text;
     }
     if (label) label.textContent = text;
+  }
+
+  function refreshLabStatus() {
+    if (normalizeLabClient(state.labClient) === "cli") {
+      if (labBridge.ready) applyRealStatus("ready", "CLI ready · local mock");
+      else if (labBridge.failed) applyRealStatus("error", "CLI backend unavailable");
+      else applyRealStatus("loading", "Connecting CLI…");
+      return;
+    }
+    if (!realDemo.supported || realDemo.state === "blocked") applyRealStatus("error", "Not supported");
+    else if (realDemo.state === "ready") applyRealStatus("ready", "Ready · local mock backend");
+    else if (realDemo.state === "error") applyRealStatus("error", "Load error");
+    else if (realDemo.state === "loading") applyRealStatus("loading", "Loading UI…");
+    else applyRealStatus("loading", "Preparing UI…");
   }
 
   function setRealProgress(percent) {
@@ -481,22 +565,52 @@ After the tool returns, verify the game files exist and reply with the tool's an
     el.classList.toggle("error", stateName === "error");
   }
 
-  function showRealLoading(text, step = 1) {
+  function syncLabVisibility() {
+    const client = normalizeLabClient(state.labClient);
+    const stage = $("#real-demo-stage");
+    const win = $("#real-demo-window");
+    if (stage) stage.dataset.client = client;
+    if (win) win.dataset.client = client;
+    $$(".lab-client").forEach((btn) => {
+      const active = btn.dataset.client === client;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-selected", active ? "true" : "false");
+    });
+    $$(".lab-menu-item[data-client]").forEach((btn) => btn.classList.toggle("active", btn.dataset.client === client));
+    const meta = LAB_CLIENTS[client] || LAB_CLIENTS.app;
+    const taskLabel = $("#lab-task-label");
+    if (taskLabel) taskLabel.textContent = meta.task;
+    const taskMode = $("#lab-task-mode");
+    if (taskMode) taskMode.textContent = meta.note;
+    const menu = $("#lab-start-menu");
+    if (menu) menu.classList.toggle("hidden", !state.startMenuOpen);
+    const startBtn = $("#lab-start-btn");
+    if (startBtn) startBtn.setAttribute("aria-expanded", state.startMenuOpen ? "true" : "false");
+
+    const showLoading = client !== "cli" && realDemo.supported && realDemo.state !== "ready" && realDemo.state !== "error" && realDemo.state !== "blocked";
     const loading = $("#real-demo-loading");
+    if (loading) loading.classList.toggle("hidden", !showLoading);
+    const showBlocked = client !== "cli" && (!realDemo.supported || realDemo.state === "error" || realDemo.state === "blocked");
     const blocked = $("#real-demo-blocked");
+    if (blocked) blocked.classList.toggle("hidden", !showBlocked);
+    const showFrame = realDemo.state === "ready";
     const frame = $("#real-demo-frame");
-    if (blocked) blocked.classList.add("hidden");
     if (frame) {
-      frame.hidden = true;
-      frame.style.visibility = "hidden";
+      frame.hidden = !showFrame;
+      frame.style.visibility = showFrame ? "visible" : "hidden";
     }
-    if (loading) loading.classList.remove("hidden");
+    updateCliBackendUi();
+    refreshLabStatus();
+  }
+
+  function showRealLoading(text, step = 1) {
     const label = $("#real-demo-loading-text");
     if (label) label.textContent = text;
     setRealStep("real-step-sw", step > 1 ? "done" : step === 1 ? "active" : "");
     setRealStep("real-step-ui", step > 2 ? "done" : step === 2 ? "active" : "");
     setRealStep("real-step-ready", step > 3 ? "done" : step === 3 ? "active" : "");
     setRealProgress(step >= 3 ? 88 : step === 2 ? 48 : 10);
+    syncLabVisibility();
   }
 
   function waitForWorkerActive(reg, timeoutMs = 12000) {
@@ -519,26 +633,55 @@ After the tool returns, verify the game files exist and reply with the tool's an
     });
   }
 
+  async function ensureServiceWorker() {
+    if (realDemo.registration) return realDemo.registration;
+    if (!realDemo.registrationPromise) {
+      realDemo.registrationPromise = (async () => {
+        const reg = await navigator.serviceWorker.register("./demo/opencode/sw.js", {
+          scope: "./demo/opencode/",
+          updateViaCache: "none",
+        });
+        await waitForWorkerActive(reg, 12000);
+        realDemo.registration = reg;
+        return reg;
+      })();
+      realDemo.registrationPromise.catch(() => {
+        realDemo.registrationPromise = null;
+      });
+    }
+    return realDemo.registrationPromise;
+  }
+
+  function frameLooksReady() {
+    const frame = $("#real-demo-frame");
+    let doc = null;
+    try {
+      doc = frame && frame.contentDocument;
+    } catch {
+      return false;
+    }
+    if (!doc || !doc.body) return false;
+    const text = (doc.body.innerText || "").replace(/\s+/g, " ").trim();
+    if (text.length < 40) return false;
+    const appShell = /(Inicio|Buscar sesiones|Pestañas|Nueva sesi[oó]n|New session|Add images|Habilitar el plugin|Enable the .*plugin|Welcome to ATool)/i;
+    if (!appShell.test(text)) return false;
+    const interactive = Boolean(doc.querySelector("textarea, input[type='text'], input:not([type]), [contenteditable='true']"));
+    return interactive || /(Habilitar el plugin|Enable the .*plugin|Welcome to ATool)/i.test(text);
+  }
+
   function finishRealLoad(timedOut) {
     if (realDemo.poll) {
       clearInterval(realDemo.poll);
       realDemo.poll = null;
     }
     realDemo.ready = true;
-    const loading = $("#real-demo-loading");
-    const frame = $("#real-demo-frame");
-    if (loading) loading.classList.add("hidden");
-    if (frame) {
-      frame.hidden = false;
-      frame.style.visibility = "visible";
-    }
+    realDemo.state = "ready";
+    realDemo.loadingStatus = "";
     setRealProgress(100);
     setRealStep("real-step-ready", "done");
-    if (timedOut) {
-      setRealStatus("ready", "Still loading — Reset demo if it stays blank");
-    } else {
-      setRealStatus("ready", "Ready · mock backend on your device");
-    }
+    syncLabVisibility();
+    ensureBridge();
+    if (timedOut) realToast("The real UI is still booting in the background. Press Reset demo if it stays blank.");
   }
 
   function startRealLoadPolling() {
@@ -546,124 +689,126 @@ After the tool returns, verify the game files exist and reply with the tool's an
     const started = Date.now();
     realDemo.ready = false;
     realDemo.poll = setInterval(() => {
-      const frame = $("#real-demo-frame");
-      let text = "";
-      try {
-        text = frame?.contentDocument?.body?.innerText || "";
-      } catch {}
-      if (text && /Inicio|Buscar sesiones|Habilitar el plugin|Welcome to ATool/.test(text)) {
+      if (frameLooksReady()) {
         finishRealLoad(false);
         return;
       }
-      if (Date.now() - started > 45000) finishRealLoad(true);
-    }, 350);
+      if (Date.now() - started > 60000) finishRealLoad(true);
+    }, 220);
   }
 
   async function ensureRealDemo() {
     if (realDemo.started || state.demoMode !== "real") return;
-    const frame = $("#real-demo-frame");
-    const blocked = $("#real-demo-blocked");
-    const blockedText = $("#real-demo-blocked-text");
+    if (normalizeLabClient(state.labClient) === "cli") return;
     const reason = realDemoSupportReason();
     if (reason) {
       realDemo.supported = false;
-      setRealStatus("error", "Not supported in this browser");
+      realDemo.state = "blocked";
+      const blockedText = $("#real-demo-blocked-text");
       if (blockedText) blockedText.textContent = `${reason} The lightweight simulation is the best fit here.`;
       setRealStep("real-step-sw", "error");
-      if (blocked) blocked.classList.remove("hidden");
+      syncLabVisibility();
       return;
     }
     realDemo.started = true;
+    realDemo.state = "loading";
+    realDemo.ready = false;
+    realDemo.loadingStatus = "Starting…";
     showRealLoading("Registering the in-browser mock backend (Service Worker)…", 1);
-    setRealStatus("loading", "Starting…");
     try {
-      const reg = await navigator.serviceWorker.register("./demo/opencode/sw.js", {
-        scope: "./demo/opencode/",
-        updateViaCache: "none",
-      });
-      await waitForWorkerActive(reg, 12000);
+      const reg = await ensureServiceWorker();
       realDemo.registration = reg;
       setRealStep("real-step-sw", "done");
       setRealStep("real-step-ui", "active");
       setRealProgress(52);
       const label = $("#real-demo-loading-text");
-      if (label) label.textContent = "Downloading and booting the real OpenCode V2 UI (first load ~45 MB)…";
-      setRealStatus("loading", "Loading UI…");
+      if (label) label.textContent = "Loading the real OpenCode V2 UI and ATool plugin (about 15 MB compressed on the first visit)…";
+      const frame = $("#real-demo-frame");
       if (!frame) throw new Error("Missing iframe");
-      frame.addEventListener("load", () => {
-        if (!realDemo.ready) {
-          setRealProgress(78);
-          setRealStep("real-step-ui", "done");
-          setRealStep("real-step-ready", "active");
-        }
-      });
-      frame.addEventListener("error", () => {
-        realDemo.started = false;
-        realDemo.ready = false;
-        if (realDemo.poll) clearInterval(realDemo.poll);
-        realDemo.poll = null;
-        setRealStatus("error", "Load error");
-        setRealStep("real-step-ui", "error");
-        setRealStep("real-step-ready", "");
-        const loading = $("#real-demo-loading");
-        if (loading) loading.classList.add("hidden");
-        if (blocked) blocked.classList.remove("hidden");
-        if (blockedText) blockedText.textContent = "The real OpenCode UI bundle could not be loaded. Check your connection or use the lightweight simulation.";
-      });
+      if (!realDemo.frameBound) {
+        realDemo.frameBound = true;
+        frame.addEventListener("load", () => {
+          realDemo.frameLoaded = true;
+          if (realDemo.state === "loading") {
+            setRealProgress(78);
+            setRealStep("real-step-ui", "done");
+            setRealStep("real-step-ready", "active");
+          }
+        });
+        frame.addEventListener("error", () => {
+          realDemo.state = "error";
+          realDemo.ready = false;
+          if (realDemo.poll) {
+            clearInterval(realDemo.poll);
+            realDemo.poll = null;
+          }
+          const blockedText = $("#real-demo-blocked-text");
+          if (blockedText) blockedText.textContent = "The real OpenCode UI bundle could not be loaded. Check your connection and press Reset demo, or use the lightweight simulation.";
+          syncLabVisibility();
+        });
+      }
+      realDemo.frameLoaded = false;
       frame.src = `./demo/opencode/index.html?embed=atool-site&_=${Date.now()}`;
       startRealLoadPolling();
+      syncLabVisibility();
     } catch (error) {
-      realDemo.started = false;
+      realDemo.started = true;
+      realDemo.state = "error";
       realDemo.ready = false;
-      if (realDemo.poll) clearInterval(realDemo.poll);
-      realDemo.poll = null;
-      setRealStatus("error", "Could not start");
       setRealStep("real-step-sw", "error");
-      const loading = $("#real-demo-loading");
-      if (loading) loading.classList.add("hidden");
-      if (blocked) blocked.classList.remove("hidden");
+      const blockedText = $("#real-demo-blocked-text");
       if (blockedText) blockedText.textContent = `The in-browser mock backend could not start: ${error && error.message ? error.message : String(error)}. The lightweight simulation works without Service Workers.`;
+      syncLabVisibility();
     }
   }
 
   async function resetRealDemo() {
-    if (realDemo.resetting || !realDemo.registration) return;
+    if (realDemo.resetting || !realDemo.supported) return;
     realDemo.resetting = true;
-    const frame = $("#real-demo-frame");
-    const reg = realDemo.registration;
-    showRealLoading("Resetting the mock backend and clearing local UI tabs…", 2);
-    setRealStatus("loading", "Resetting…");
     try {
-      if (frame) frame.src = "about:blank";
-      await new Promise((resolve) => setTimeout(resolve, 180));
+      const reg = await ensureServiceWorker();
+      realDemo.registration = reg;
       try {
-        const active = reg.active;
-        if (active) active.postMessage({ type: "MOCK_RESET" });
+        if (reg.active) reg.active.postMessage({ type: "MOCK_RESET" });
       } catch {}
-      try {
-        const keepPrefixes = ["plugin.srv:", "rune.plugin_trust:", "rune.dev:plugins.contributions", "atool-site-demo-v1"];
-        const remove = [];
-        for (let i = 0; i < localStorage.length; i++) {
-          const key = localStorage.key(i);
-          if (!key || keepPrefixes.some((prefix) => key.startsWith(prefix))) continue;
-          if (key.startsWith("opencode.") || key.startsWith("opencode.window.") || key.startsWith("rune.copies:") || key === "rune.dev:plugins.contributions") remove.push(key);
+      resetCliAfterMockReset();
+      if (realDemo.started) {
+        const frame = $("#real-demo-frame");
+        realDemo.state = "loading";
+        realDemo.ready = false;
+        realDemo.loadingStatus = "Restarting UI…";
+        showRealLoading("Resetting the mock backend and clearing local UI tabs…", 2);
+        if (frame) frame.src = "about:blank";
+        await new Promise((resolve) => setTimeout(resolve, 160));
+        try {
+          const keepPrefixes = ["plugin.srv:", "rune.plugin_trust:", "rune.dev:plugins.contributions", "atool-site-demo-v1"];
+          const remove = [];
+          for (let i = 0; i < localStorage.length; i++) {
+            const key = localStorage.key(i);
+            if (!key || keepPrefixes.some((prefix) => key.startsWith(prefix))) continue;
+            if (key.startsWith("opencode.") || key.startsWith("opencode.window.") || key.startsWith("rune.copies:") || key === "rune.dev:plugins.contributions") remove.push(key);
+          }
+          for (const key of remove) localStorage.removeItem(key);
+        } catch {}
+        setRealStep("real-step-sw", "done");
+        setRealStep("real-step-ui", "active");
+        setRealStep("real-step-ready", "");
+        setRealProgress(56);
+        const label = $("#real-demo-loading-text");
+        if (label) label.textContent = "Rebooting the real OpenCode V2 UI with fresh demo data…";
+        if (frame) {
+          realDemo.frameLoaded = false;
+          frame.src = `./demo/opencode/index.html?embed=atool-site&reset=${Date.now()}`;
         }
-        for (const key of remove) localStorage.removeItem(key);
-      } catch {}
-      realDemo.ready = false;
-      setRealStep("real-step-sw", "done");
-      setRealStep("real-step-ui", "active");
-      setRealStep("real-step-ready", "");
-      setRealProgress(56);
-      const label = $("#real-demo-loading-text");
-      if (label) label.textContent = "Rebooting the real OpenCode V2 UI with fresh demo data…";
-      setRealStatus("loading", "Restarting UI…");
-      if (frame) frame.src = `./demo/opencode/index.html?embed=atool-site&reset=${Date.now()}`;
-      startRealLoadPolling();
-      realToast("Demo reset: mock backend data and UI tabs were restored. ATool stays enabled.");
+        syncLabVisibility();
+        startRealLoadPolling();
+        realToast("Demo reset: mock backend, CLI scrollback and UI tabs restored. ATool stays enabled.");
+      } else {
+        realToast("Demo reset: mock backend and CLI state restored.");
+        syncLabVisibility();
+      }
     } catch (error) {
-      realDemo.ready = false;
-      setRealStatus("error", "Reset failed");
+      realToast(`Reset failed: ${error && error.message ? error.message : String(error)}`);
     } finally {
       realDemo.resetting = false;
     }
@@ -692,6 +837,14 @@ After the tool returns, verify the game files exist and reply with the tool's an
     const label = btn.querySelector(".tool-label");
     if (label) label.textContent = active ? "Exit fullscreen" : "Fullscreen";
     btn.title = active ? "Exit fullscreen" : "Toggle fullscreen";
+    btn.setAttribute("aria-label", btn.title);
+  }
+
+  function maybeStartRealUi() {
+    if (state.demoMode !== "real" || !realDemo.supported) return;
+    if (normalizeLabClient(state.labClient) === "cli") return;
+    if (!realDemo.inView) return;
+    ensureRealDemo();
   }
 
   function setDemoMode(mode) {
@@ -702,8 +855,15 @@ After the tool returns, verify the game files exist and reply with the tool's an
       return;
     }
     state.demoMode = next;
+    state.startMenuOpen = false;
     renderAll();
-    if (next === "real") ensureRealDemo();
+    if (next === "real") {
+      if (state.labClient === "cli") ensureBridge();
+      else {
+        maybeStartRealUi();
+        setTimeout(maybeStartRealUi, 120);
+      }
+    }
   }
 
   function renderDemoMode() {
@@ -725,6 +885,1081 @@ After the tool returns, verify the game files exist and reply with the tool's an
     if (realPanel) realPanel.classList.toggle("hidden", !real);
     if (simPanel) simPanel.classList.toggle("hidden", real);
     updateRealClock();
+    syncLabVisibility();
+  }
+
+  // ---------- Mock backend bridge (same-origin iframe inside SW scope) ----------
+  function updateCliBackendUi() {
+    const el = $("#cli-backend");
+    if (!el) return;
+    let kind = "loading";
+    let text = "Mock backend · connecting…";
+    if (labBridge.ready) {
+      kind = "ready";
+      text = "Mock backend · connected";
+    } else if (labBridge.failed) {
+      kind = "error";
+      text = `Mock backend · offline${labBridge.error ? ` (${labBridge.error})` : ""}`;
+    }
+    el.classList.toggle("ready", kind === "ready");
+    el.classList.toggle("error", kind === "error");
+    el.replaceChildren(Object.assign(document.createElement("i")), document.createTextNode(` ${text}`));
+  }
+
+  function ensureBridge() {
+    if (labBridge.loaded || labBridge.loading) return;
+    if (!realDemo.supported) {
+      labBridge.failed = true;
+      labBridge.error = "unsupported browser";
+      updateCliBackendUi();
+      return;
+    }
+    labBridge.loading = true;
+    const frame = $("#lab-bridge");
+    if (!frame) {
+      labBridge.failed = true;
+      labBridge.error = "bridge missing";
+      labBridge.loading = false;
+      updateCliBackendUi();
+      return;
+    }
+    const finishFail = (message) => {
+      if (labBridge.ready) return;
+      labBridge.failed = true;
+      labBridge.error = message;
+      labBridge.loading = false;
+      if (labBridge.timer) {
+        clearTimeout(labBridge.timer);
+        labBridge.timer = null;
+      }
+      const error = new Error(message);
+      for (const waiter of labBridge.readyWaiters.splice(0)) {
+        clearTimeout(waiter.timer);
+        waiter.reject(error);
+      }
+      for (const [, pending] of labBridge.pending) {
+        clearTimeout(pending.timer);
+        pending.reject(error);
+      }
+      labBridge.pending.clear();
+      updateCliBackendUi();
+      refreshLabStatus();
+    };
+    ensureServiceWorker()
+      .then(() => {
+        if (labBridge.loaded) return;
+        labBridge.loaded = true;
+        labBridge.timer = setTimeout(() => finishFail("timed out starting the mock backend"), 15000);
+        frame.addEventListener("load", () => {
+          // The bridge page posts "ready" itself; this listener is only a nudge
+          // for browsers that restore iframes from the back/forward cache.
+          if (labBridge.ready) return;
+        });
+        frame.src = `./demo/opencode/bridge.html?t=${Date.now()}`;
+      })
+      .catch((error) => {
+        finishFail(error && error.message ? error.message : String(error));
+      });
+  }
+
+  function bridgeReady(timeout = 15000) {
+    if (labBridge.ready) return Promise.resolve();
+    if (labBridge.failed) return Promise.reject(new Error(labBridge.error || "Mock backend unavailable"));
+    ensureBridge();
+    return new Promise((resolve, reject) => {
+      const waiter = { resolve, reject, timer: null };
+      waiter.timer = setTimeout(() => {
+        const index = labBridge.readyWaiters.indexOf(waiter);
+        if (index >= 0) labBridge.readyWaiters.splice(index, 1);
+        reject(new Error("Mock backend did not respond"));
+      }, timeout);
+      labBridge.readyWaiters.push(waiter);
+    });
+  }
+
+  function handleBridgeMessage(event) {
+    if (event.origin !== location.origin) return;
+    const frame = $("#lab-bridge");
+    if (!frame || event.source !== frame.contentWindow) return;
+    const data = event.data || {};
+    if (data.source !== "oc-bridge") return;
+    if (data.type === "ready") {
+      labBridge.ready = true;
+      labBridge.failed = false;
+      labBridge.error = "";
+      labBridge.loading = false;
+      if (labBridge.timer) {
+        clearTimeout(labBridge.timer);
+        labBridge.timer = null;
+      }
+      for (const waiter of labBridge.readyWaiters.splice(0)) {
+        clearTimeout(waiter.timer);
+        waiter.resolve();
+      }
+      updateCliBackendUi();
+      refreshLabStatus();
+      onBridgeReady();
+      return;
+    }
+    if (data.type === "error") {
+      labBridge.failed = true;
+      labBridge.error = data.message || "bridge error";
+      labBridge.loading = false;
+      if (labBridge.timer) {
+        clearTimeout(labBridge.timer);
+        labBridge.timer = null;
+      }
+      const error = new Error(labBridge.error);
+      for (const waiter of labBridge.readyWaiters.splice(0)) {
+        clearTimeout(waiter.timer);
+        waiter.reject(error);
+      }
+      updateCliBackendUi();
+      refreshLabStatus();
+      return;
+    }
+    if (data.type === "response" && data.id) {
+      const pending = labBridge.pending.get(data.id);
+      if (!pending) return;
+      labBridge.pending.delete(data.id);
+      clearTimeout(pending.timer);
+      if (data.ok) {
+        pending.resolve(data);
+      } else {
+        const message = (data.json && (data.json.message || data.json._tag)) || data.error || `Request failed (${data.status})`;
+        const error = new Error(message);
+        error.status = data.status;
+        error.payload = data.json;
+        pending.reject(error);
+      }
+    }
+  }
+
+  function bridgeRequest(path, opts = {}) {
+    return bridgeReady().then(() => {
+      const frame = $("#lab-bridge");
+      if (!frame || !frame.contentWindow) return Promise.reject(new Error("Mock backend bridge is not available"));
+      const id = `b${++labBridge.seq}`;
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+          labBridge.pending.delete(id);
+          reject(new Error("Mock backend request timed out"));
+        }, opts.timeout || 15000);
+        labBridge.pending.set(id, {
+          resolve,
+          reject,
+          timer,
+        });
+        frame.contentWindow.postMessage(
+          {
+            source: "atool-shell",
+            type: "fetch",
+            id,
+            path,
+            method: opts.method || "GET",
+            body: opts.body,
+          },
+          location.origin
+        );
+      });
+    });
+  }
+
+  async function bridgeJson(path, opts = {}) {
+    const response = await bridgeRequest(path, opts);
+    if (response.json !== null && response.json !== undefined) return response.json;
+    return response.text;
+  }
+
+  async function bridgeRpc(method, input = {}) {
+    const payload = await bridgeJson(`api/rpc/antigravity-local/${encodeURIComponent(method)}`, {
+      method: "POST",
+      body: { input },
+    });
+    if (payload && typeof payload === "object" && Object.prototype.hasOwnProperty.call(payload, "output")) return payload.output;
+    return payload;
+  }
+
+  function onBridgeReady() {
+    if (!labCli.booted) return;
+    // Refresh everything that comes from the mock backend once it is reachable.
+    if (!labCli.busy) {
+      refreshCliSessions();
+      refreshCliStatus(false);
+    }
+    if (labCli.currentSession && $("#cli-transcript")?.dataset.view === "session" && !$("#cli-transcript")?.children.length) {
+      selectCliSession(labCli.currentSession);
+    }
+  }
+
+  // ---------- OpenCode CLI terminal view ----------
+  function cliScrollBottom() {
+    const scroller = $("#cli-scroll");
+    if (scroller) scroller.scrollTop = scroller.scrollHeight;
+  }
+
+  function cliTranscript() {
+    return $("#cli-transcript");
+  }
+
+  function cliResetTranscript() {
+    const root = cliTranscript();
+    if (!root) return null;
+    root.replaceChildren();
+    delete root.dataset.view;
+    return root;
+  }
+
+  function cliOut(lines) {
+    const root = cliTranscript();
+    if (!root) return null;
+    const wrap = document.createElement("div");
+    wrap.className = "cli-out";
+    for (const item of lines) {
+      const line = typeof item === "string" ? { text: item, cls: "" } : item;
+      const row = document.createElement("div");
+      row.className = `cli-line${line.cls ? ` ${line.cls}` : ""}`;
+      row.textContent = line.text == null ? "" : String(line.text);
+      wrap.appendChild(row);
+    }
+    root.appendChild(wrap);
+    cliScrollBottom();
+    return wrap;
+  }
+
+  function cliEcho(text) {
+    const root = cliTranscript();
+    if (!root) return null;
+    if (root.dataset.view === "home") {
+      root.replaceChildren();
+      delete root.dataset.view;
+    }
+    const row = document.createElement("div");
+    row.className = "cli-echo";
+    const mark = document.createElement("span");
+    mark.textContent = "›";
+    const body = document.createElement("span");
+    body.textContent = text;
+    row.append(mark, body);
+    root.appendChild(row);
+    cliScrollBottom();
+    return row;
+  }
+
+  function renderCliWelcome() {
+    const root = cliTranscript();
+    if (!root) return;
+    root.dataset.view = "home";
+    root.innerHTML =
+      `<div class="cli-home">` +
+      `<div class="cli-wordmark"><span>open</span>code <small>v2.6.6</small></div>` +
+      `<div class="cli-home-sub">OpenCode CLI · interactive terminal view on the shared in-browser mock backend</div>` +
+      `<div class="cli-home-grid">` +
+      `<div class="cli-home-card"><div class="cli-home-title">Start a session</div><p>Type a prompt and press <b>Enter</b>. Try <code>Check the Antigravity quota</code> or <code>Explain ACP vs Direct</code>. Replies are simulated locally.</p></div>` +
+      `<div class="cli-home-card"><div class="cli-home-title">ATool commands</div><p>Type <code>/help</code> for the full list, or click a chip below the prompt. Mode, quota, tasks and updates are shared with the App and Remote views.</p></div>` +
+      `</div>` +
+      `<div class="cli-home-tip">Tip: click a session in the sidebar to reopen it, or run <code>/agy-status</code> to read the live mock state. ↑/↓ recalls history · Tab completes commands.</div>` +
+      `</div>`;
+    cliScrollBottom();
+  }
+
+  function cliModelLabel(model) {
+    if (!model || typeof model !== "object") return labCli.model;
+    const id = model.id || "";
+    const name = LAB_MODEL_NAMES[id] || id || labCli.model;
+    const provider = model.providerID === "antigravity" ? "Antigravity" : model.providerID === "opencode" ? "OpenCode" : model.providerID || "";
+    const variant = model.variant ? ` · ${model.variant}` : "";
+    return `${name}${provider ? ` · ${provider}` : ""}${variant}`;
+  }
+
+  function cliMessageElement(item) {
+    const wrap = document.createElement("div");
+    if (item.type === "user") {
+      wrap.className = "cli-msg user";
+      const role = document.createElement("div");
+      role.className = "cli-msg-role";
+      role.textContent = "You";
+      const text = document.createElement("div");
+      text.className = "cli-msg-text";
+      text.textContent = item.text || "";
+      wrap.append(role, text);
+      return wrap;
+    }
+    if (item.type === "assistant") {
+      wrap.className = "cli-msg assistant";
+      const role = document.createElement("div");
+      role.className = "cli-msg-role";
+      const who = document.createElement("span");
+      who.textContent = "OpenCode";
+      const meta = document.createElement("small");
+      const agent = item.agent ? item.agent.charAt(0).toUpperCase() + item.agent.slice(1) : "Build";
+      meta.textContent = `${agent} · ${cliModelLabel(item.model)}`;
+      role.append(who, meta);
+      wrap.appendChild(role);
+      const content = Array.isArray(item.content) ? item.content : [];
+      const reasoning = content.filter((part) => part && part.type === "reasoning").map((part) => part.text || "").filter(Boolean).join("\n\n");
+      const text = content.filter((part) => part && part.type === "text").map((part) => part.text || "").join("\n");
+      if (reasoning) {
+        const details = document.createElement("details");
+        details.className = "cli-reason";
+        const summary = document.createElement("summary");
+        summary.textContent = "Reasoning summary";
+        const body = document.createElement("p");
+        body.textContent = reasoning;
+        details.append(summary, body);
+        wrap.appendChild(details);
+      }
+      const textNode = document.createElement("div");
+      textNode.className = "cli-msg-text";
+      textNode.textContent = text || "(no text content)";
+      wrap.appendChild(textNode);
+      return wrap;
+    }
+    return null;
+  }
+
+  function renderCliMessages(items) {
+    const root = cliTranscript();
+    if (!root) return;
+    root.replaceChildren();
+    root.dataset.view = "session";
+    // The API returns messages newest-first; the terminal reads chronologically.
+    const chronological = (Array.isArray(items) ? items.slice() : []).reverse();
+    let shown = 0;
+    for (const item of chronological) {
+      if (!item || item.type === "idle") continue;
+      const node = cliMessageElement(item);
+      if (!node) continue;
+      root.appendChild(node);
+      shown += 1;
+    }
+    if (shown === 0) {
+      const empty = document.createElement("div");
+      empty.className = "cli-line dim";
+      empty.textContent = "This session has no messages yet. Type a prompt below to start it.";
+      root.appendChild(empty);
+    }
+    cliScrollBottom();
+  }
+
+  function renderCliSessions() {
+    const root = $("#cli-sessions");
+    if (!root) return;
+    root.replaceChildren();
+    const sessions = labCli.sessions.slice(0, 30);
+    if (!sessions.length) {
+      const empty = document.createElement("div");
+      empty.className = "cli-line dim";
+      empty.style.padding = "2px 6px";
+      empty.textContent = labBridge.ready ? "No sessions yet" : "Connecting…";
+      root.appendChild(empty);
+      return;
+    }
+    for (const session of sessions) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `cli-session${session.id === labCli.currentSession ? " active" : ""}`;
+      btn.dataset.action = "lab-cli-session";
+      btn.dataset.session = session.id;
+      btn.title = `${session.title || session.id}\n${session.id}`;
+      const dot = document.createElement("span");
+      dot.className = "s-dot";
+      const title = document.createElement("span");
+      title.className = "s-title";
+      title.textContent = session.title || session.id;
+      btn.append(dot, title);
+      root.appendChild(btn);
+    }
+  }
+
+  async function refreshCliSessions() {
+    if (!labBridge.ready) {
+      renderCliSessions();
+      return;
+    }
+    try {
+      const payload = await bridgeJson("api/session");
+      const list = payload && Array.isArray(payload.data) ? payload.data : [];
+      labCli.sessions = list;
+      renderCliSessions();
+    } catch {
+      renderCliSessions();
+    }
+  }
+
+  function updateCliQuickState(list) {
+    // Reserved for future quick-state hints; keeps sessions list as the single source.
+    return list;
+  }
+
+  function formatCliReset(iso) {
+    if (!iso) return "";
+    const target = new Date(iso).getTime();
+    if (!Number.isFinite(target)) return "";
+    let ms = target - Date.now();
+    if (ms <= 0) return "now";
+    const days = Math.floor(ms / 86400000);
+    ms -= days * 86400000;
+    const hours = Math.floor(ms / 3600000);
+    ms -= hours * 3600000;
+    const mins = Math.floor(ms / 60000);
+    if (days > 0) return `${days}d ${hours}h`;
+    if (hours > 0) return `${hours}h ${mins}m`;
+    return `${mins}m`;
+  }
+
+  function cliPct(value, digits = 1) {
+    return `${(Number(value) * 100).toFixed(digits)}%`;
+  }
+
+  async function refreshCliStatus(showError = false) {
+    if (!labBridge.ready) {
+      updateCliFooter();
+      return;
+    }
+    try {
+      const [mode, usage, task] = await Promise.all([
+        bridgeRpc("mode").catch(() => null),
+        bridgeRpc("usage").catch(() => null),
+        bridgeRpc("taskMode", labCli.currentSession ? { sessionID: labCli.currentSession } : {}).catch(() => null),
+      ]);
+      if (mode && mode.transport) labCli.mode = mode.transport === "acp" ? "acp" : "direct";
+      if (task) {
+        labCli.effective = task.effective === "acp" ? "acp" : "direct";
+        labCli.plan = task.plan || "";
+        labCli.pendingPlan = task.pending || "";
+      }
+      if (usage && Array.isArray(usage.groups)) {
+        const first = usage.groups[0]?.buckets?.find((bucket) => !bucket.disabled);
+        if (first && typeof first.remaining === "number") labCli.weeklyRemaining = first.remaining;
+      }
+      updateCliFooter();
+    } catch (error) {
+      if (showError) cliOut([{ text: `ATool status unavailable: ${error.message || error}`, cls: "warn" }]);
+    }
+  }
+
+  function updateCliFooter() {
+    const pill = $("#cli-atool-pill");
+    if (pill) {
+      const modeLabel = labCli.effective === "acp" ? "ACP" : "Direct";
+      const planNote = labCli.plan && LAB_PLANS.includes(labCli.plan) ? ` · task ${labCli.plan}` : "";
+      pill.textContent = `ATool ${modeLabel} · ${Math.round(labCli.weeklyRemaining * 100)}% left${planNote}`;
+      pill.classList.toggle("acp", labCli.effective === "acp");
+    }
+    const sideMode = $("#cli-side-mode");
+    if (sideMode) sideMode.textContent = labCli.mode === "acp" ? "ACP" : "Direct";
+    const agent = $("#cli-agent");
+    if (agent) agent.textContent = labCli.agent;
+  }
+
+  function initCliUi() {
+    if (labCli.booted) return;
+    labCli.booted = true;
+    renderCliWelcome();
+    updateCliFooter();
+    updateCliBackendUi();
+    renderCliSessions();
+    ensureBridge();
+  }
+
+  function resetCliAfterMockReset() {
+    labCli.busy = false;
+    labCli.sessions = [];
+    labCli.currentSession = null;
+    labCli.mode = "direct";
+    labCli.effective = "direct";
+    labCli.plan = "";
+    labCli.pendingPlan = "";
+    labCli.weeklyRemaining = 0.712;
+    labCli.history = [];
+    labCli.historyIndex = 0;
+    if (labCli.booted) {
+      renderCliWelcome();
+      renderCliSessions();
+      updateCliFooter();
+    }
+    setTimeout(() => {
+      if (!labBridge.ready) return;
+      refreshCliSessions();
+      refreshCliStatus(false);
+    }, 160);
+  }
+
+  async function createCliSession(title) {
+    const payload = await bridgeJson("api/session", {
+      method: "POST",
+      body: {
+        title: title || "New CLI session",
+        agent: "build",
+        model: { id: "gemini-4-neon", providerID: "antigravity", variant: "medium" },
+      },
+    });
+    const session = payload && payload.data;
+    if (!session || !session.id) throw new Error("The mock backend did not return a session");
+    return session;
+  }
+
+  async function selectCliSession(id) {
+    if (!id) return;
+    labCli.currentSession = id;
+    labCli.busy = false;
+    renderCliSessions();
+    try {
+      const payload = await bridgeJson(`api/session/${encodeURIComponent(id)}/message`);
+      renderCliMessages(payload && payload.data);
+      await refreshCliStatus(false);
+    } catch (error) {
+      cliResetTranscript();
+      cliOut([{ text: `Could not load the session: ${error.message || error}`, cls: "err" }]);
+    }
+    focusCliInput();
+  }
+
+  function focusCliInput() {
+    if (normalizeLabClient(state.labClient) !== "cli") return;
+    const input = $("#cli-input");
+    if (!input) return;
+    try {
+      input.focus({ preventScroll: true });
+    } catch {}
+  }
+
+  function cliHistoryPush(text) {
+    if (!text) return;
+    if (labCli.history[labCli.history.length - 1] !== text) labCli.history.push(text);
+    if (labCli.history.length > 80) labCli.history = labCli.history.slice(-80);
+    labCli.historyIndex = labCli.history.length;
+  }
+
+  async function sendCliPrompt(text) {
+    const prompt = text.trim();
+    if (!prompt) return;
+    if (labCli.busy) {
+      cliEcho(prompt);
+      cliOut([{ text: "Wait for the current reply to finish, or press Reset demo to restart the mock backend.", cls: "dim" }]);
+      return;
+    }
+    labCli.busy = true;
+    let pending = null;
+    try {
+      let sessionId = labCli.currentSession;
+      if (!sessionId) {
+        const title = prompt.replace(/\s+/g, " ").slice(0, 58);
+        const session = await createCliSession(title);
+        sessionId = session.id;
+        labCli.currentSession = sessionId;
+        const root = cliResetTranscript();
+        if (root) root.dataset.view = "session";
+        refreshCliSessions();
+      } else {
+        const root = cliTranscript();
+        if (root && root.dataset.view === "home") {
+          root.replaceChildren();
+          root.dataset.view = "session";
+        }
+      }
+      const root = cliTranscript();
+      if (!root) return;
+      root.appendChild(cliMessageElement({ type: "user", text: prompt }));
+      const pendingNode = document.createElement("div");
+      pendingNode.className = "cli-msg assistant cli-pending-wrap";
+      const role = document.createElement("div");
+      role.className = "cli-msg-role";
+      role.textContent = "OpenCode";
+      const pendingText = document.createElement("div");
+      pendingText.className = "cli-msg-text cli-pending";
+      pendingText.textContent = "Thinking";
+      pendingNode.append(role, pendingText);
+      root.appendChild(pendingNode);
+      pending = pendingNode;
+      cliScrollBottom();
+
+      const before = await bridgeJson(`api/session/${encodeURIComponent(sessionId)}/message`)
+        .then((payload) => new Set((payload && payload.data ? payload.data : []).map((item) => item.id)))
+        .catch(() => new Set());
+      await bridgeJson(`api/session/${encodeURIComponent(sessionId)}/prompt`, {
+        method: "POST",
+        body: { text: prompt, delivery: "steer" },
+      });
+      let reply = null;
+      const started = Date.now();
+      while (Date.now() - started < 15000) {
+        await new Promise((resolve) => setTimeout(resolve, 220));
+        const payload = await bridgeJson(`api/session/${encodeURIComponent(sessionId)}/message`).catch(() => null);
+        const items = payload && Array.isArray(payload.data) ? payload.data : [];
+        const found = items.find((item) => item.type === "assistant" && !before.has(item.id));
+        if (found) {
+          reply = found;
+          break;
+        }
+      }
+      if (!pending || !pending.isConnected) return;
+      pending.remove();
+      pending = null;
+      if (!reply) {
+        cliOut([{ text: "The mock backend did not return an assistant message in time. Try Reset demo.", cls: "warn" }]);
+      } else {
+        root.appendChild(cliMessageElement(reply));
+        cliScrollBottom();
+      }
+      await refreshCliSessions();
+      await refreshCliStatus(false);
+    } catch (error) {
+      if (pending && pending.isConnected) pending.remove();
+      cliOut([{ text: `Prompt failed: ${error && error.message ? error.message : String(error)}`, cls: "err" }]);
+    } finally {
+      labCli.busy = false;
+    }
+  }
+
+  function cliUsageLines(usage) {
+    const lines = [];
+    if (!usage || !Array.isArray(usage.groups)) return [{ text: "No quota data from the mock backend.", cls: "warn" }];
+    for (const group of usage.groups) {
+      lines.push({ text: group.name, cls: "accent" });
+      const buckets = Array.isArray(group.buckets) ? group.buckets : [];
+      for (const bucket of buckets) {
+        const label = bucket.window === "5h" ? "5-hour" : "Weekly";
+        if (bucket.disabled) {
+          lines.push({ text: `  ${label.padEnd(7)} disabled on this plan`, cls: "dim" });
+          continue;
+        }
+        const remaining = Number(bucket.remaining) || 0;
+        const filled = Math.round(clamp(remaining, 0, 1) * 10);
+        const bar = "█".repeat(filled) + "░".repeat(10 - filled);
+        const reset = formatCliReset(bucket.resetAt);
+        lines.push({
+          text: `  ${label.padEnd(7)} [${bar}] ${cliPct(remaining)} left · ${cliPct(1 - remaining)} used${reset ? ` · resets in ${reset}` : ""}`,
+          cls: remaining <= 0 ? "warn" : "",
+        });
+      }
+    }
+    return lines;
+  }
+
+  function cliCompactQuotaLines(usage) {
+    const lines = [];
+    if (!usage || !Array.isArray(usage.groups)) return lines;
+    for (const group of usage.groups) {
+      const shortGroup = /Claude/i.test(group.name) ? "Claude/GPT" : /Gemini/i.test(group.name) ? "Gemini" : group.name;
+      for (const bucket of Array.isArray(group.buckets) ? group.buckets : []) {
+        const windowLabel = bucket.window === "5h" ? "5-hour" : "Weekly";
+        if (bucket.disabled) {
+          lines.push(`  ${shortGroup} ${windowLabel}: disabled`);
+          continue;
+        }
+        const reset = formatCliReset(bucket.resetAt);
+        lines.push(`  ${shortGroup} ${windowLabel}: ${Math.round((Number(bucket.remaining) || 0) * 100)}% left${reset ? ` · ${reset}` : ""}`);
+      }
+    }
+    return lines;
+  }
+
+  async function runCliCommand(raw) {
+    const text = raw.trim();
+    if (!text) return;
+    const parts = text.split(/\s+/);
+    const cmd = parts[0].toLowerCase();
+    const args = parts.slice(1);
+    cliHistoryPush(text);
+    cliEcho(text);
+    try {
+      switch (cmd) {
+        case "/help": {
+          cliOut([
+            { text: "OpenCode CLI · interactive demo commands", cls: "accent" },
+            { text: "  /help                     Show this help" },
+            { text: "  /new [title]              Start a new session" },
+            { text: "  /sessions                 List sessions from the mock backend" },
+            { text: "  /models                   Show the available models and variants" },
+            { text: "  /agents                   Show the primary agents" },
+            { text: "  /clear                    Clear the terminal scrollback" },
+            { text: "  /agy-status               ATool provider, transport, agy version and sync" },
+            { text: "  /agy-usage                Quota buckets and reset countdowns" },
+            { text: "  /agy-stats                Token, cache and cost stats for the current session" },
+            { text: "  /agy-mode [direct|acp]    Show or switch the global ATool transport" },
+            { text: "  /agy-task [next|session] [plan]  Show or assign a task plan" },
+            { text: "  /agy-sync [off|cli|app|all] [overwrite on|off]  Session sync" },
+            { text: "  /agy-quota                Post compact display-only quota notices" },
+            { text: "  /agy-update [check|download|install|rollback|notes|status|log]" },
+            { text: "  /agy-import [id]          List or import an Antigravity conversation" },
+            { text: "  /agy-reload               Reload the model catalog" },
+            { text: "" },
+            { text: "Plain text is sent to the in-browser mock backend; !cmd simulates a shell command.", cls: "dim" },
+          ]);
+          break;
+        }
+        case "/clear": {
+          cliResetTranscript();
+          break;
+        }
+        case "/new": {
+          const title = args.length ? args.join(" ") : "New CLI session";
+          const session = await createCliSession(title);
+          labCli.currentSession = session.id;
+          const root = cliResetTranscript();
+          if (root) root.dataset.view = "session";
+          cliOut([
+            { text: `Started new session: ${session.title || title}`, cls: "ok" },
+            { text: `  id ${session.id}` },
+            { text: "Type a prompt below, or click a session in the sidebar to switch.", cls: "dim" },
+          ]);
+          await refreshCliSessions();
+          await refreshCliStatus(false);
+          break;
+        }
+        case "/sessions": {
+          const payload = await bridgeJson("api/session");
+          const list = payload && Array.isArray(payload.data) ? payload.data : [];
+          const lines = [{ text: `${list.length} session${list.length === 1 ? "" : "s"} in the mock backend`, cls: "accent" }];
+          for (const session of list.slice(0, 10)) {
+            const active = session.id === labCli.currentSession ? "●" : "○";
+            lines.push({ text: `${active} ${(session.title || "(untitled)").slice(0, 46)}  ${session.id.slice(0, 16)}…`, cls: session.id === labCli.currentSession ? "ok" : "" });
+          }
+          if (!list.length) lines.push({ text: "No sessions yet. Type a prompt to create one.", cls: "dim" });
+          else lines.push({ text: "Click a session in the sidebar to open it in this terminal.", cls: "dim" });
+          cliOut(lines);
+          break;
+        }
+        case "/models": {
+          const catalog = await bridgeRpc("catalog");
+          const models = catalog && Array.isArray(catalog.models) ? catalog.models : [];
+          const lines = [{ text: `${models.length} models available in the mock catalog`, cls: "accent" }];
+          for (const model of models) {
+            const current = model.id === "gemini-4-neon" ? " (active)" : "";
+            const variants = Array.isArray(model.variants) && model.variants.length ? ` · ${model.variants.join("/")}` : "";
+            lines.push({ text: `  ${model.name}${current}${variants}` });
+          }
+          lines.push({ text: "The CLI view keeps Gemini 4 Neon for its prompts; switch models in the App composer.", cls: "dim" });
+          cliOut(lines);
+          break;
+        }
+        case "/agents": {
+          cliOut([
+            { text: "Primary agents", cls: "accent" },
+            { text: "  Build (active)  Executes tools based on configured permissions" },
+            { text: "  Plan            Read-only analysis before implementation" },
+            { text: "The CLI view uses Build; switch agents in the App with Shift+Tab.", cls: "dim" },
+          ]);
+          break;
+        }
+        case "/agy-status": {
+          const [status, mode, sync, task, info] = await Promise.all([
+            bridgeRpc("status"),
+            bridgeRpc("mode"),
+            bridgeRpc("sessionSync"),
+            bridgeRpc("taskMode", labCli.currentSession ? { sessionID: labCli.currentSession } : {}),
+            bridgeRpc("updateInfo").catch(() => null),
+          ]);
+          const transport = mode && mode.transport === "acp" ? "ACP" : "Direct";
+          const effective = task && task.effective === "acp" ? "ACP" : "Direct";
+          const plan = task && task.plan ? task.plan : "off";
+          const pending = task && task.pending ? task.pending : "";
+          const syncLabel = sync && sync.scope && sync.scope !== "off" ? `${sync.scope}${sync.overwrite ? " · overwrite" : ""}` : "off";
+          cliOut([
+            { text: `ATool ${info && info.installedVersion ? "v" + info.installedVersion : "companion plugin"} · mock provider status`, cls: "accent" },
+            { text: `  transport:   ${transport}${plan !== "off" ? ` · task plan ${plan} (effective ${effective})` : ""}${pending ? ` · next task ${pending}` : ""}` },
+            { text: `  provider:    ${status && status.connected ? "connected" : "offline"} · ${status && status.modelCount ? status.modelCount : 0} models · agy ${status && status.agyVersion ? status.agyVersion : "unknown"}` },
+            { text: `  binary:      ${status && status.binary ? status.binary : "unknown"}` },
+            { text: `  session sync: ${syncLabel}${sync && sync.watcher ? " · watcher on" : ""}` },
+            { text: `  updates:     installed v${info && info.installedVersion ? info.installedVersion : "0.5.2"} · rollback ${info && info.rollbackAvailable ? "available" : "none"}` },
+            { text: "Simulated state from the in-browser mock backend; no provider was contacted.", cls: "dim" },
+          ]);
+          labCli.mode = mode && mode.transport === "acp" ? "acp" : "direct";
+          labCli.effective = effective === "ACP" ? "acp" : "direct";
+          labCli.plan = plan === "off" ? "" : plan;
+          labCli.pendingPlan = pending;
+          updateCliFooter();
+          break;
+        }
+        case "/agy-usage": {
+          const usage = await bridgeRpc("usage");
+          const lines = cliUsageLines(usage);
+          const first = usage && usage.groups && usage.groups[0] && usage.groups[0].buckets ? usage.groups[0].buckets.find((bucket) => !bucket.disabled) : null;
+          if (first && typeof first.remaining === "number") labCli.weeklyRemaining = first.remaining;
+          lines.push({ text: "Quota data is synthetic from the browser demo fixture.", cls: "dim" });
+          cliOut(lines);
+          updateCliFooter();
+          break;
+        }
+        case "/agy-stats": {
+          const usage = await bridgeRpc("usage");
+          const sessions = usage && Array.isArray(usage.sessions) ? usage.sessions : [];
+          const current = sessions.find((session) => session.sessionID === labCli.currentSession);
+          const stats = current || sessions[0];
+          if (!stats) {
+            cliOut([{ text: "No session stats yet.", cls: "dim" }]);
+            break;
+          }
+          const sample = current ? "" : " (sample session from the fixture)";
+          cliOut([
+            { text: `Session stats${sample}`, cls: "accent" },
+            { text: `  model:   ${LAB_MODEL_NAMES[stats.modelID] || stats.modelID} · ${stats.variant || "medium"} · ${stats.transport === "acp" ? "ACP" : "Direct"}` },
+            { text: `  context: ${formatTokens(stats.contextUsed)} / ${formatTokens(stats.contextSize)} tokens (${Number(stats.contextPercent || 0).toFixed(2)}%) · cache hit ${Number(stats.cacheHitPercent || 0).toFixed(1)}%` },
+            { text: `  tokens:  input ${formatTokens(stats.inputTokens)} (cached ${formatTokens(stats.cacheReadInputTokens || 0)}) · output ${formatTokens(stats.outputTokens)} · reasoning ${formatTokens(stats.reasoningTokens || 0)} · total ${formatTokens(stats.totalTokens)}` },
+            { text: `  cost:    $${Number(stats.costUsd || 0).toFixed(4)} equivalent API cost · ${stats.turns || 0} turn${stats.turns === 1 ? "" : "s"}` },
+            { text: "Synthetic usage from the mock backend.", cls: "dim" },
+          ]);
+          break;
+        }
+        case "/agy-mode": {
+          if (args.length === 0) {
+            const mode = await bridgeRpc("mode");
+            cliOut([{ text: `ATool transport: ${mode && mode.transport === "acp" ? "ACP" : "Direct"}` }]);
+            break;
+          }
+          const next = args[0].toLowerCase() === "acp" ? "acp" : args[0].toLowerCase() === "direct" ? "direct" : "";
+          if (!next) {
+            cliOut([{ text: "Usage: /agy-mode [direct|acp]", cls: "warn" }]);
+            break;
+          }
+          const result = await bridgeRpc("setMode", { transport: next });
+          labCli.mode = result && result.transport === "acp" ? "acp" : "direct";
+          await refreshCliStatus(false);
+          cliOut([
+            { text: `ATool transport switched to ${next === "acp" ? "ACP" : "Direct"} (${result && result.modelCount ? result.modelCount + " models" : "mock provider"}).`, cls: "ok" },
+            { text: next === "acp" ? "ACP runs agy acp's own harness — the ToS-compliant route." : "Note: Direct uses Antigravity OAuth inside OpenCode's loop and is not ToS-compliant. Prefer ACP or an official Gemini API key.", cls: next === "acp" ? "dim" : "warn" },
+            { text: "Shared state: open the ATool panel in the App view to see the same mode.", cls: "dim" },
+          ]);
+          break;
+        }
+        case "/agy-task": {
+          let target = "session";
+          let index = 0;
+          if (args[0] === "next" || args[0] === "session") {
+            target = args[0];
+            index = 1;
+          }
+          const plan = args[index] ? args[index].toLowerCase() : "";
+          if (!plan) {
+            const task = await bridgeRpc("taskMode", labCli.currentSession ? { sessionID: labCli.currentSession } : {});
+            cliOut([
+              { text: "Task plan", cls: "accent" },
+              { text: `  global transport: ${task && task.transport === "acp" ? "ACP" : "Direct"}` },
+              { text: `  session plan:     ${task && task.plan ? task.plan : "off"} · effective ${task && task.effective === "acp" ? "ACP" : "Direct"}` },
+              { text: `  next task:        ${task && task.pending ? task.pending : "off"}` },
+              { text: "Usage: /agy-task [next|session] <off|direct|acp|direct->acp|acp->direct|direct<->acp|acp<->direct>", cls: "dim" },
+            ]);
+            break;
+          }
+          if (!LAB_PLANS.includes(plan)) {
+            cliOut([{ text: `Unknown plan "${plan}". Use: ${LAB_PLANS.join(", ")}`, cls: "warn" }]);
+            break;
+          }
+          const input = { plan };
+          if (target === "session" && labCli.currentSession) input.sessionID = labCli.currentSession;
+          const result = await bridgeRpc("setTaskMode", input);
+          labCli.plan = result && result.plan ? result.plan : "";
+          labCli.pendingPlan = result && result.pending ? result.pending : "";
+          labCli.effective = result && result.effective === "acp" ? "acp" : "direct";
+          updateCliFooter();
+          cliOut([
+            { text: `Task plan updated (${target === "next" || !labCli.currentSession ? "next task" : "this session"}): ${plan}.`, cls: "ok" },
+            { text: `  global ${result && result.transport === "acp" ? "ACP" : "Direct"} · active plan ${result && result.plan ? result.plan : "off"} · effective ${result && result.effective === "acp" ? "ACP" : "Direct"}${result && result.pending ? ` · pending next ${result.pending}` : ""}` },
+            { text: "Open the ATool panel in App to see the Task plan card in sync.", cls: "dim" },
+          ]);
+          break;
+        }
+        case "/agy-sync": {
+          let scope;
+          let overwrite;
+          for (let i = 0; i < args.length; i++) {
+            const arg = args[i].toLowerCase();
+            if (["off", "cli", "app", "all"].includes(arg)) scope = arg;
+            if (arg === "overwrite" && args[i + 1]) {
+              const value = args[i + 1].toLowerCase();
+              if (value === "on") overwrite = true;
+              else if (value === "off") overwrite = false;
+              i += 1;
+            }
+          }
+          if (scope === undefined && overwrite === undefined) {
+            const sync = await bridgeRpc("sessionSync");
+            cliOut([
+              { text: "Session sync", cls: "accent" },
+              { text: `  scope: ${sync && sync.scope ? sync.scope : "off"} · enabled ${sync && sync.enabled ? "yes" : "no"} · watcher ${sync && sync.watcher ? "on" : "off"}` },
+              { text: `  stores: ${sync && Array.isArray(sync.stores) && sync.stores.length ? sync.stores.join(", ") : "none"} · overwrite ${sync && sync.overwrite ? "on" : "off"} · linked ${sync && sync.links ? sync.links : 0}` },
+              { text: "Usage: /agy-sync <off|cli|app|all> [overwrite on|off]", cls: "dim" },
+            ]);
+            break;
+          }
+          const input = {};
+          if (scope !== undefined) input.scope = scope;
+          if (overwrite !== undefined) input.overwrite = overwrite;
+          const sync = await bridgeRpc("setSessionSync", input);
+          cliOut([
+            { text: `Session sync updated: scope ${sync && sync.scope ? sync.scope : "off"} · overwrite ${sync && sync.overwrite ? "on" : "off"} · watcher ${sync && sync.watcher ? "running" : "idle"}.`, cls: "ok" },
+            { text: "Antigravity stores stay read-only; this is a simulated watcher state.", cls: "dim" },
+          ]);
+          break;
+        }
+        case "/agy-quota": {
+          const [report, usage] = await Promise.all([bridgeRpc("quotaReport"), bridgeRpc("usage")]);
+          const compact = cliCompactQuotaLines(usage);
+          cliOut([
+            { text: `Posted ${report && typeof report.posted === "number" ? report.posted : compact.length} display-only quota notices to the session (resume: false).`, cls: "ok" },
+            ...compact.map((line) => ({ text: line })),
+            { text: "This is the compact format Remote/Mobile clients receive from the server command.", cls: "dim" },
+          ]);
+          break;
+        }
+        case "/agy-update": {
+          const op = (args[0] || "status").toLowerCase();
+          if (op === "status" || op === "info") {
+            const [info, checked] = await Promise.all([bridgeRpc("updateInfo"), bridgeRpc("checkUpdate").catch(() => null)]);
+            cliOut([
+              { text: "ATool update center (simulated)", cls: "accent" },
+              { text: `  installed: v${info && info.installedVersion ? info.installedVersion : "?"} · previous v${info && info.previousVersion ? info.previousVersion : "-"} · rollback ${info && info.rollbackAvailable ? "available" : "none"}` },
+              { text: `  staged:    ${info && info.stagedVersion ? "v" + info.stagedVersion : "none"} · latest v${checked && checked.latestVersion ? checked.latestVersion : "?"}${checked && checked.updateAvailable ? " (update available)" : " (up to date)"}` },
+              { text: `  log:       ${info && info.logPath ? info.logPath : "C:\\AToolDemo\\config\\antigravity-update.log"}` },
+            ]);
+            break;
+          }
+          if (op === "check") {
+            const result = await bridgeRpc("checkUpdate");
+            cliOut([
+              { text: result && result.updateAvailable ? `Update available: v${result.latestVersion} (installed v${result.currentVersion}).` : `ATool is up to date (v${result && result.currentVersion ? result.currentVersion : "?"}).`, cls: result && result.updateAvailable ? "ok" : "" },
+              ...(result && result.releaseName ? [{ text: `  ${result.releaseName}` }, { text: `  ${result.releaseUrl || ""}`, cls: "dim" }] : []),
+              { text: "Simulated check: nothing was downloaded from GitHub.", cls: "dim" },
+            ]);
+            break;
+          }
+          if (op === "download") {
+            const result = await bridgeRpc("downloadUpdate");
+            cliOut([{ text: `Downloaded and verified v${result && result.latestVersion ? result.latestVersion : "?"} into the simulated update cache.`, cls: "ok" }, { text: "Run /agy-update install to apply it.", cls: "dim" }]);
+            break;
+          }
+          if (op === "install") {
+            const result = await bridgeRpc("installUpdate");
+            cliOut([{ text: `Installed v${result && result.installedVersion ? result.installedVersion : "?"} (was v${result && result.previousVersion ? result.previousVersion : "?"}).`, cls: "ok" }, { text: "The real UI keeps running the plugin files shipped in the bundle; this updates the mock state only.", cls: "dim" }]);
+            break;
+          }
+          if (op === "rollback") {
+            const result = await bridgeRpc("rollbackUpdate");
+            cliOut([{ text: `Rolled back to v${result && result.installedVersion ? result.installedVersion : "?"}.`, cls: "ok" }]);
+            break;
+          }
+          if (op === "notes" || op === "releases") {
+            const payload = await bridgeRpc("releaseNotes");
+            const releases = payload && Array.isArray(payload.releases) ? payload.releases : [];
+            cliOut([{ text: "Recent releases (simulated feed)", cls: "accent" }, ...releases.slice(0, 4).map((release) => ({ text: `  ${release.tag || release.version}  ${release.name || ""}` }))]);
+            break;
+          }
+          if (op === "log") {
+            const payload = await bridgeRpc("readUpdateLog");
+            const lines = String((payload && payload.content) || "").split("\n").slice(-8);
+            cliOut([{ text: `Update log · ${payload && payload.path ? payload.path : ""}`, cls: "accent" }, ...lines.map((line) => ({ text: `  ${line}` }))]);
+            break;
+          }
+          cliOut([{ text: `Update actions: check · download · install · rollback · notes · status · log`, cls: "warn" }]);
+          break;
+        }
+        case "/agy-import": {
+          const payload = await bridgeRpc("sessions", { limit: 12 });
+          const list = payload && Array.isArray(payload.sessions) ? payload.sessions : [];
+          if (!args.length) {
+            cliOut([
+              { text: `${list.length} Antigravity conversations available (read-only mock catalog)`, cls: "accent" },
+              ...list.map((item) => ({ text: `  ${item.id}  ${item.store.padEnd(16)}  ${String(item.stepCount).padStart(2)} steps  ${item.title}` })),
+              { text: "Import one with /agy-import <id>, or use the Antigravity sessions card in the App panel.", cls: "dim" },
+            ]);
+            break;
+          }
+          const id = args[0];
+          const item = list.find((entry) => entry.id === id);
+          if (!item) {
+            cliOut([{ text: `Session "${id}" was not found. Run /agy-import to list available ids.`, cls: "warn" }]);
+            break;
+          }
+          const result = await bridgeRpc("importSession", { id: item.id, store: item.store });
+          await refreshCliSessions();
+          if (result && result.sessionID) {
+            cliOut([{ text: `Imported "${item.title}" as ${result.sessionID}. Opening it now.`, cls: "ok" }]);
+            await selectCliSession(result.sessionID);
+          } else {
+            cliOut([{ text: "Import returned no session id.", cls: "warn" }]);
+          }
+          break;
+        }
+        case "/agy-reload": {
+          const result = await bridgeRpc("reloadModels");
+          cliOut([{ text: `Reloaded ${result && result.modelCount ? result.modelCount : "the"} models from the mock catalog.`, cls: "ok" }]);
+          break;
+        }
+        default: {
+          cliOut([{ text: `Unknown command "${cmd}". Type /help for the available commands.`, cls: "err" }]);
+        }
+      }
+    } catch (error) {
+      cliOut([{ text: `${cmd} failed: ${error && error.message ? error.message : String(error)}`, cls: "err" }]);
+    }
+  }
+
+  function cliShellSim(command) {
+    const cmd = command.trim();
+    if (!cmd) {
+      cliOut([{ text: "Usage: !<command> (for example !git status). Shell execution is simulated in this browser demo.", cls: "dim" }]);
+      return;
+    }
+    if (/^git\s+status/i.test(cmd)) {
+      cliOut([
+        { text: "On branch main", cls: "dim" },
+        { text: "Your branch is up to date with 'origin/main'.", cls: "dim" },
+        { text: "nothing to commit, working tree clean", cls: "ok" },
+        { text: "(simulated output — no shell was executed)", cls: "dim" },
+      ]);
+      return;
+    }
+    cliOut([
+      { text: `simulated: ${cmd}: command not executed in the browser demo`, cls: "dim" },
+      { text: "This terminal view has no shell access; use the in-browser mock API only.", cls: "dim" },
+    ]);
+  }
+
+  async function submitCliInput(raw) {
+    const text = String(raw == null ? "" : raw).trim();
+    if (!text) return;
+    focusCliInput();
+    if (text.startsWith("/")) {
+      await runCliCommand(text);
+      return;
+    }
+    if (text.startsWith("!")) {
+      cliHistoryPush(text);
+      const root = cliTranscript();
+      if (root && root.dataset.view === "home") {
+        root.replaceChildren();
+        delete root.dataset.view;
+      }
+      cliEcho(text);
+      cliShellSim(text.slice(1));
+      return;
+    }
+    cliHistoryPush(text);
+    await sendCliPrompt(text);
+  }
+
+  function setLabClient(client) {
+    const next = normalizeLabClient(client);
+    state.labClient = next;
+    state.startMenuOpen = false;
+    if (next === "cli") ensureBridge();
+    initCliUi();
+    syncLabVisibility();
+    updateFullscreenUi();
+    if (next === "cli") {
+      refreshCliBackendUiOnly();
+      refreshCliStatus(false);
+      refreshCliSessions();
+      focusCliInput();
+    } else {
+      maybeStartRealUi();
+    }
+  }
+
+  function refreshCliBackendUiOnly() {
+    updateCliBackendUi();
   }
 
   function loadPersisted() {
@@ -1300,7 +2535,7 @@ After the tool returns, verify the game files exist and reply with the tool's an
         updatesBody += `<div class="release-notes"><strong>${esc(picked.name)}</strong><br>${esc(picked.notes)}</div>`;
       }
       if (updates.showLog) {
-        updatesBody += `<div class="log-box">2026-12-21T18:07:00Z [update] OK version=0.5.1 source=github\n2026-12-21T18:07:00Z [mode] OK transport=direct\n2026-12-21T18:07:00Z [orchestrator] OK planner="Gemini 4 Neon (High)" executor="Claude Sonnet 5.5 (High)"\n2026-12-21T18:07:00Z (simulated log tail)</div>`;
+        updatesBody += `<div class="log-box">2026-12-22T03:00:00Z [update] OK version=0.5.2 source=github\n2026-12-22T03:00:00Z [mode] OK transport=direct\n2026-12-22T03:00:00Z [orchestrator] OK planner="Gemini 4 Neon (High)" executor="Claude Sonnet 5.5 (High)"\n2026-12-22T03:00:00Z (simulated log tail)</div>`;
       }
       updatesBody +=
         `<div style="border-top:1px solid #1e2d43;padding-top:8px"><p class="panel-hint" style="margin-bottom:6px">Uninstall removes the Antigravity provider, companion plugin, Desktop GUI link, Antigravity bridge plugin and ATool data files from this machine.</p><button type="button" class="p-btn" style="color:#fca5a5;border-color:rgba(248,113,113,.45)" data-action="uninstall-atool">Uninstall ATool</button></div>`;
@@ -2071,7 +3306,7 @@ After the tool returns, verify the game files exist and reply with the tool's an
         } else if (op === "uninstall") {
           pushTerm("Simulation: uninstall is disabled in the browser demo.", "warn");
         } else if (op === "log" || op === "openlog") {
-          pushTerm("ATool log tail: [update] OK version=0.5.1 · [mode] OK transport=direct (simulated)", "dim");
+          pushTerm("ATool log tail: [update] OK version=0.5.2 · [mode] OK transport=direct (simulated)", "dim");
         } else {
           pushTerm("Update actions: check · install [tag] · download [tag] · notes · status · rollback · uninstall · log · help", "dim");
         }
@@ -2315,12 +3550,12 @@ After the tool returns, verify the game files exist and reply with the tool's an
       return `git clone https://github.com/jx-0-rx/ATool.git\ncd ATool\nnode install.mjs install${i.os === "windows" ? winFlags : unixFlags}`;
     }
     if (i.os === "windows") {
-      return `Invoke-WebRequest https://github.com/jx-0-rx/ATool/releases/latest/download/ATool.zip -OutFile ATool.zip\nInvoke-WebRequest https://github.com/jx-0-rx/ATool/releases/latest/download/ATool-v0.5.1.sha256 -OutFile ATool-v0.5.1.sha256\n$expected = ((Get-Content ATool-v0.5.1.sha256 | Select-String 'ATool.zip').Line -split '\\s+')[0]\nif ((Get-FileHash ATool.zip -Algorithm SHA256).Hash -ne $expected.ToUpper()) { throw 'ATool.zip checksum mismatch' }\nExpand-Archive ATool.zip -DestinationPath ATool -Force\ncd ATool\nnode install.mjs install${winFlags}`;
+      return `Invoke-WebRequest https://github.com/jx-0-rx/ATool/releases/latest/download/ATool.zip -OutFile ATool.zip\nInvoke-WebRequest https://github.com/jx-0-rx/ATool/releases/latest/download/ATool-v0.5.2.sha256 -OutFile ATool-v0.5.2.sha256\n$expected = ((Get-Content ATool-v0.5.2.sha256 | Select-String 'ATool.zip').Line -split '\\s+')[0]\nif ((Get-FileHash ATool.zip -Algorithm SHA256).Hash -ne $expected.ToUpper()) { throw 'ATool.zip checksum mismatch' }\nExpand-Archive ATool.zip -DestinationPath ATool -Force\ncd ATool\nnode install.mjs install${winFlags}`;
     }
     const hashCheck = i.os === "macos"
-      ? "grep 'ATool.tar.gz' ATool-v0.5.1.sha256 | shasum -a 256 -c -"
-      : "grep 'ATool.tar.gz' ATool-v0.5.1.sha256 | sha256sum -c -";
-    return `curl -fL -O https://github.com/jx-0-rx/ATool/releases/latest/download/ATool.tar.gz\ncurl -fL -O https://github.com/jx-0-rx/ATool/releases/latest/download/ATool-v0.5.1.sha256\n${hashCheck}\nmkdir -p ATool\ntar -xzf ATool.tar.gz -C ATool\ncd ATool\nnode install.mjs install${unixFlags}`;
+      ? "grep 'ATool.tar.gz' ATool-v0.5.2.sha256 | shasum -a 256 -c -"
+      : "grep 'ATool.tar.gz' ATool-v0.5.2.sha256 | sha256sum -c -";
+    return `curl -fL -O https://github.com/jx-0-rx/ATool/releases/latest/download/ATool.tar.gz\ncurl -fL -O https://github.com/jx-0-rx/ATool/releases/latest/download/ATool-v0.5.2.sha256\n${hashCheck}\nmkdir -p ATool\ntar -xzf ATool.tar.gz -C ATool\ncd ATool\nnode install.mjs install${unixFlags}`;
   }
   function renderInstallCode() {
     const code = $("#install-code");
@@ -2386,16 +3621,18 @@ After the tool returns, verify the game files exist and reply with the tool's an
     const demoWindow = $("#demo-window");
     if (demoWindow) demoWindow.classList.toggle("density-compact", state.prefs.density === "compact");
     savePersisted();
-    if (state.demoMode === "real" && realDemo.supported) ensureRealDemo();
+    maybeStartRealUi();
   }
 
   function resetDemo() {
     clearDelegationTimer();
     const theme = state.theme;
     const demoMode = state.demoMode;
+    const labClient = state.labClient;
     state = defaultState();
     state.theme = theme;
     state.demoMode = demoMode;
+    state.labClient = labClient;
     try {
       localStorage.removeItem(STORAGE_KEY);
     } catch {}
@@ -2438,6 +3675,14 @@ After the tool returns, verify the game files exist and reply with the tool's an
     "demo-mode": (d) => setDemoMode(d.mode),
     "real-demo-reset": () => resetRealDemo(),
     "real-demo-fullscreen": () => toggleRealFullscreen(),
+    "lab-client": (d) => setLabClient(d.client),
+    "lab-start-menu": () => {
+      state.startMenuOpen = !state.startMenuOpen;
+      syncLabVisibility();
+    },
+    "lab-cli-new": () => submitCliInput("/new"),
+    "lab-cli-chip": (d) => submitCliInput(d.cmd || ""),
+    "lab-cli-session": (d) => selectCliSession(d.session || ""),
     "hero-mode": (d) => {
       state.heroMode = d.mode;
       renderHero();
@@ -2608,6 +3853,10 @@ After the tool returns, verify the game files exist and reply with the tool's an
     }
     const actionEl = event.target.closest("[data-action]");
     const action = actionEl ? actionEl.dataset.action : "";
+    if (state.startMenuOpen && action !== "lab-start-menu") {
+      state.startMenuOpen = false;
+      syncLabVisibility();
+    }
     const insidePopover = Boolean(event.target.closest("#quota-popover"));
     if (state.popoverOpen && !insidePopover && action !== "toggle-popover") {
       state.popoverOpen = false;
@@ -2671,6 +3920,10 @@ After the tool returns, verify the game files exist and reply with the tool's an
 
   function handleInput(event) {
     const el = event.target;
+    if (el.id === "cli-input") {
+      labCli.historyIndex = labCli.history.length;
+      return;
+    }
     if (el.id === "palette-search") {
       state.paletteQuery = el.value;
       renderPaletteList();
@@ -2690,6 +3943,16 @@ After the tool returns, verify the game files exist and reply with the tool's an
   }
 
   function handleSubmit(event) {
+    if (event.target.id === "cli-form") {
+      event.preventDefault();
+      const input = $("#cli-input");
+      if (!input) return;
+      const value = input.value;
+      input.value = "";
+      if (value.trim()) submitCliInput(value);
+      else focusCliInput();
+      return;
+    }
     if (event.target.id === "tui-form") {
       event.preventDefault();
       const input = $("#tui-input");
@@ -2702,7 +3965,60 @@ After the tool returns, verify the game files exist and reply with the tool's an
 
   function handleKeydown(event) {
     const key = event.key;
+    if (event.target && event.target.id === "cli-input") {
+      if (key === "ArrowUp" || key === "ArrowDown") {
+        if (!labCli.history.length) return;
+        event.preventDefault();
+        if (key === "ArrowUp") labCli.historyIndex = Math.max(0, labCli.historyIndex - 1);
+        else labCli.historyIndex = Math.min(labCli.history.length, labCli.historyIndex + 1);
+        const input = event.target;
+        input.value = labCli.historyIndex >= labCli.history.length ? "" : labCli.history[labCli.historyIndex];
+        try {
+          input.setSelectionRange(input.value.length, input.value.length);
+        } catch {}
+        return;
+      }
+      if (key === "Tab") {
+        const value = event.target.value;
+        if (value.startsWith("/") && !/\s/.test(value)) {
+          const matches = LAB_SLASH.filter((cmd) => cmd.startsWith(value.toLowerCase()));
+          if (matches.length === 1) {
+            event.preventDefault();
+            event.target.value = `${matches[0]} `;
+            return;
+          }
+          if (matches.length > 1) {
+            event.preventDefault();
+            let prefix = matches[0];
+            for (const item of matches) {
+              while (!item.startsWith(prefix)) prefix = prefix.slice(0, -1);
+            }
+            if (prefix.length > value.length) {
+              event.target.value = prefix;
+              return;
+            }
+            const root = cliTranscript();
+            if (root) {
+              const out = document.createElement("div");
+              out.className = "cli-out";
+              const line = document.createElement("div");
+              line.className = "cli-line dim";
+              line.textContent = matches.join("   ");
+              out.appendChild(line);
+              root.appendChild(out);
+              cliScrollBottom();
+            }
+            return;
+          }
+        }
+      }
+    }
     if (key === "Escape") {
+      if (state.startMenuOpen) {
+        state.startMenuOpen = false;
+        syncLabVisibility();
+        return;
+      }
       if (state.paletteOpen) {
         state.paletteOpen = false;
         renderAll();
@@ -2749,15 +4065,16 @@ After the tool returns, verify the game files exist and reply with the tool's an
     initTerminal();
     state.cmdExample = "/agy-status";
     const realReason = realDemoSupportReason();
-    const narrowScreen = Boolean(window.matchMedia && window.matchMedia("(max-width: 760px)").matches);
+    const narrowScreen = Boolean(window.matchMedia && window.matchMedia("(max-width: 720px)").matches);
     if (realReason) {
       realDemo.supported = false;
+      realDemo.state = "blocked";
       state.demoMode = "sim";
-    } else if (narrowScreen) {
-      // The real UI bundle is ~45 MB; start phones on the instant simulation.
-      state.demoMode = "sim";
-    } else if (state.demoMode !== "sim") {
-      state.demoMode = "real";
+      const blockedText = $("#real-demo-blocked-text");
+      if (blockedText) blockedText.textContent = `${realReason} The lightweight simulation is the best fit here.`;
+    } else {
+      if (state.demoMode !== "sim") state.demoMode = "real";
+      state.labClient = narrowScreen ? "remote" : "app";
     }
     document.addEventListener("click", handleClick);
     document.addEventListener("change", handleChange);
@@ -2765,6 +4082,7 @@ After the tool returns, verify the game files exist and reply with the tool's an
     document.addEventListener("submit", handleSubmit);
     document.addEventListener("keydown", handleKeydown);
     document.addEventListener("fullscreenchange", updateFullscreenUi);
+    window.addEventListener("message", handleBridgeMessage);
     updateRealClock();
     setInterval(updateRealClock, 30000);
     const demo = $("#demo-window");
@@ -2779,7 +4097,29 @@ After the tool returns, verify the game files exist and reply with the tool's an
     window.addEventListener("resize", () => {
       if (state.popoverOpen) renderPopover();
     });
+    const demoPanel = $("#demo-mode-real");
+    if (demoPanel && "IntersectionObserver" in window) {
+      realDemo.observer = new IntersectionObserver(
+        (entries) => {
+          realDemo.inView = entries.some((entry) => entry.isIntersecting);
+          maybeStartRealUi();
+        },
+        { rootMargin: "600px 0px 600px 0px", threshold: 0.01 }
+      );
+      realDemo.observer.observe(demoPanel);
+    } else {
+      realDemo.inView = true;
+    }
     renderAll();
+    updateFullscreenUi();
+    if (realDemo.supported) {
+      const warm = () => ensureBridge();
+      if ("requestIdleCallback" in window) window.requestIdleCallback(warm, { timeout: 2500 });
+      else setTimeout(warm, 900);
+    }
+    setTimeout(() => {
+      maybeStartRealUi();
+    }, 90);
   }
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);

@@ -578,6 +578,16 @@ function providerContent(env, view, options) {
       const shown = names.slice(0, 10);
       rows.push(ui.text(shown.join(" · ") + (names.length > shown.length ? " · +" + (names.length - shown.length) + " more" : ""), SMALL, { selectable: true }));
     }
+    const agyVersion = typeof info.status.agyVersion === "string" ? info.status.agyVersion.trim() : "";
+    rows.push(
+      kv("agy version", agyVersion || "not detected", {
+        mono: Boolean(agyVersion),
+        size: 11.5,
+        lineHeight: 17,
+        color: agyVersion ? "text-weak" : "status-warning",
+        selectable: true,
+      })
+    );
     if (info.status.binary) rows.push(kv("agy binary", String(info.status.binary), { mono: true, size: 11.5, lineHeight: 17, color: "text-weak", selectable: true }));
     if (info.status.lastError) {
       rows.push(kv("Last provider error", String(info.status.lastError), { size: 12, lineHeight: 18, color: "status-danger-strong", maxLines: 5, selectable: true }));
@@ -1268,7 +1278,7 @@ function panel(env, view, props) {
   }
   if (prefs.showPanelProvider !== false) {
     children.push(
-      sectionCard(env, "Provider status", "Model catalog and agy runtime used by ATool.", null, providerContent(env, view))
+      sectionCard(env, "Provider status", "Model catalog, agy version and runtime used by ATool.", null, providerContent(env, view))
     );
   }
   children.push(
@@ -1323,6 +1333,9 @@ function homeCard(env, view) {
           ui.row({ gap: 8, align: "center", wrap: true }, [
             ui.text("ATool", { size: 16, lineHeight: 22, weight: "semibold", color: "text-strong" }),
             version ? ui.badge({ text: "v" + version, variant: "subtle", mono: true }) : null,
+            state.status && typeof state.status.agyVersion === "string" && state.status.agyVersion.trim()
+              ? ui.badge({ text: "agy " + state.status.agyVersion.trim(), variant: "subtle", mono: true })
+              : null,
             ui.badge({ text: fmt.modeLabel(effective), variant: effective === "acp" ? "warning" : "accent" }),
             statusBadge(env),
           ].filter(Boolean)),
@@ -1512,7 +1525,7 @@ function settingsPage(env, view) {
   children.push(
     ui.settingsList({ key: "atool-panel-list", title: "ATool panel" }, [
       settingSwitchRow(env, view, "atool-panel-session", "This session", "Show the open session's model, context, tokens, cache and equivalent API cost in the panel.", "showPanelSession"),
-      settingSwitchRow(env, view, "atool-panel-provider", "Provider status", "Show the model catalog, agy binary path and Reload models controls in the panel.", "showPanelProvider"),
+      settingSwitchRow(env, view, "atool-panel-provider", "Provider status", "Show the model catalog, agy version/binary and Reload models controls in the panel.", "showPanelProvider"),
       settingSwitchRow(env, view, "atool-panel-updates", "Updates", "Show installed version, rollback backup and GitHub release checks in the panel.", "showPanelUpdates"),
     ])
   );
@@ -1527,7 +1540,7 @@ function settingsPage(env, view) {
     )
   );
   children.push(
-    sectionCard(env, "Provider status", "Model catalog and agy runtime used by ATool.", null, providerContent(env, view, { compact: true }))
+    sectionCard(env, "Provider status", "Model catalog, agy version and runtime used by ATool.", null, providerContent(env, view, { compact: true }))
   );
   children.push(
     sectionCard(env, "Updates", "Installed build, staged downloads and GitHub releases.", null, updatesContent(env, view))

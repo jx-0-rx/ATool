@@ -467,6 +467,7 @@ export const AntigravityRpc = Rpc.define({
           connected: { type: "boolean" },
           modelCount: { type: "number" },
           binary: { type: "string" },
+          agyVersion: { type: "string" },
           transport: { type: "string", enum: ["acp", "direct"] },
           lastError: { type: "string" },
         },

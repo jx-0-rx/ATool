@@ -5,7 +5,7 @@ var __export = (target, all5) => {
 };
 
 // app/provider/provider.ts
-import fs6 from "node:fs";
+import fs7 from "node:fs";
 import os5 from "node:os";
 import path6 from "node:path";
 
@@ -30941,7 +30941,7 @@ var fileContentLength = /* @__PURE__ */ fnUntraced2(function* (size8, method, op
   }
   return Number(length3);
 });
-var file = (path7, options3) => flatMap4(FileSystem, (fs7) => flatMap4(fs7.stat(path7), (info) => map8(fileContentLength(info.size, "file", options3), (contentLength) => stream(fs7.stream(path7, options3), options3?.contentType, contentLength))));
+var file = (path7, options3) => flatMap4(FileSystem, (fs8) => flatMap4(fs8.stat(path7), (info) => map8(fileContentLength(info.size, "file", options3), (contentLength) => stream(fs8.stream(path7, options3), options3?.contentType, contentLength))));
 
 // ../../dev/opencode-antigravity-local/node_modules/effect/dist/http/HttpClientError.js
 var TypeId48 = "~effect/http/HttpClientError";
@@ -39352,6 +39352,160 @@ var DirectTokenProvider = class {
   }
 };
 
+// app/src/agy-version.ts
+import { spawn as spawn2 } from "node:child_process";
+import fs6 from "node:fs";
+var AGY_USER_AGENT_FALLBACK_VERSION = "1.6.1";
+var AGY_USER_AGENT_CLIENT_BUILD = "1048171266";
+var DEFAULT_TIMEOUT_MS = 5e3;
+var DEFAULT_CACHE_TTL_MS = 3e4;
+var MAX_VERSION_OUTPUT_CHARS = 2048;
+var buildCache = /* @__PURE__ */ new Map();
+var inflight = /* @__PURE__ */ new Map();
+function parseAgyVersion(output) {
+  const text2 = String(output ?? "");
+  const match9 = /(?:^|[^\d.])v?(\d+\.\d+(?:\.\d+)?(?:[-+][0-9A-Za-z.-]+)?)(?![\d.])/m.exec(text2);
+  return match9 ? match9[1] : void 0;
+}
+function buildAgyCliUserAgent(version, options3 = {}) {
+  const osType = options3.osType ?? (process.platform === "win32" ? "windows" : process.platform === "darwin" ? "darwin" : "linux");
+  const arch = options3.arch ?? (process.arch === "arm64" ? "arm64" : "amd64");
+  const detected = typeof version === "string" ? version.trim().replace(/^v/i, "") : "";
+  const cliVersion = detected || AGY_USER_AGENT_FALLBACK_VERSION;
+  const clientBuild = options3.clientBuild ?? AGY_USER_AGENT_CLIENT_BUILD;
+  return `antigravity/cli/${cliVersion} (aidev_client; os_type=${osType}; arch=${arch}; cl=${clientBuild}; auth_method=consumer; datacollection_opt_in=false; host_path=capture/1.0)`;
+}
+function cacheKeyFor(binary) {
+  try {
+    const stat = fs6.statSync(binary);
+    return `${binary}|${stat.mtimeMs}|${stat.size}`;
+  } catch {
+    return binary;
+  }
+}
+function runAgyVersion(binary, env, timeoutMs) {
+  return new Promise((resolve3) => {
+    let settled = false;
+    let stdout = "";
+    let child;
+    const finish = (value3) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve3(value3);
+    };
+    const timer = setTimeout(() => {
+      try {
+        child?.kill();
+      } catch {
+      }
+      finish(void 0);
+    }, timeoutMs);
+    timer.unref?.();
+    try {
+      if (process.platform === "win32" && /\.(cmd|bat)$/i.test(binary)) {
+        const comspec = env.ComSpec || env.COMSPEC || "cmd.exe";
+        child = spawn2(comspec, ["/d", "/s", "/c", `""${binary}" --version"`], {
+          env,
+          windowsHide: true,
+          windowsVerbatimArguments: true,
+          stdio: ["ignore", "pipe", "ignore"]
+        });
+      } else {
+        child = spawn2(binary, ["--version"], {
+          env,
+          windowsHide: true,
+          stdio: ["ignore", "pipe", "ignore"]
+        });
+      }
+    } catch {
+      finish(void 0);
+      return;
+    }
+    child.stdout?.setEncoding("utf8");
+    child.stdout?.on("data", (chunk) => {
+      if (stdout.length >= MAX_VERSION_OUTPUT_CHARS) return;
+      stdout += chunk.slice(0, MAX_VERSION_OUTPUT_CHARS - stdout.length);
+    });
+    child.on("error", () => finish(void 0));
+    child.on("close", (code) => {
+      finish(code === 0 ? parseAgyVersion(stdout) : void 0);
+    });
+  });
+}
+async function readAgyClientBuild(binary) {
+  let handle;
+  try {
+    handle = await fs6.promises.open(binary, "r");
+    const stat = await handle.stat();
+    const fileSize = stat.size;
+    const marker = Buffer.from("Built on ");
+    const chunkSize = 4 * 1024 * 1024;
+    const overlap = 256;
+    const buffer4 = Buffer.allocUnsafe(chunkSize + overlap);
+    let position = 0;
+    let carry = 0;
+    while (position < fileSize) {
+      const toRead = Math.min(chunkSize, fileSize - position);
+      const { bytesRead } = await handle.read(buffer4, carry, toRead, position);
+      if (bytesRead <= 0) break;
+      const total2 = carry + bytesRead;
+      const view = buffer4.subarray(0, total2);
+      let searchFrom = 0;
+      while (true) {
+        const markerIndex = view.indexOf(marker, searchFrom);
+        if (markerIndex === -1) break;
+        if (markerIndex >= 48) {
+          const first = view.readUInt32LE(markerIndex - 48);
+          const second = view.readUInt32LE(markerIndex - 16);
+          if (first === second && first >= 1e8 && first < 2147483647) {
+            return String(first);
+          }
+        }
+        searchFrom = markerIndex + 1;
+      }
+      carry = Math.min(overlap, total2);
+      if (carry > 0) view.copy(buffer4, 0, total2 - carry, total2);
+      position += bytesRead;
+    }
+  } catch {
+    return void 0;
+  } finally {
+    try {
+      await handle?.close();
+    } catch {
+    }
+  }
+  return void 0;
+}
+async function detectAgyBuildInfo(options3 = {}) {
+  const env = options3.env ?? process.env;
+  const binary = options3.binary?.trim() || resolveAgyBinary({ env });
+  const key5 = cacheKeyFor(binary);
+  const ttlMs = options3.cacheTtlMs ?? DEFAULT_CACHE_TTL_MS;
+  if (!options3.force) {
+    const cached3 = buildCache.get(key5);
+    if (cached3 && Date.now() - cached3.checkedAt < ttlMs) return cached3.info;
+  }
+  const existing = inflight.get(key5);
+  if (existing) return existing;
+  const pending = Promise.all([
+    runAgyVersion(binary, env, options3.timeoutMs ?? DEFAULT_TIMEOUT_MS),
+    readAgyClientBuild(binary)
+  ]).then(([version, clientBuild]) => {
+    const info = {
+      ...version ? { version } : {},
+      ...clientBuild ? { clientBuild } : {}
+    };
+    buildCache.set(key5, { checkedAt: Date.now(), info });
+    return info;
+  }).finally(() => {
+    if (inflight.get(key5) === pending) inflight.delete(key5);
+  });
+  inflight.set(key5, pending);
+  return pending;
+}
+
 // app/provider/direct.ts
 var SE = PromiseStreamEvent;
 var DIRECT_ENDPOINT = "https://daily-cloudcode-pa.googleapis.com/v1internal:streamGenerateContent?alt=sse";
@@ -41032,10 +41186,9 @@ async function* parseSseJson(body) {
     }
   }
 }
-function directUserAgent() {
-  const osType = process.platform === "win32" ? "windows" : process.platform === "darwin" ? "darwin" : "linux";
-  const arch = process.arch === "arm64" ? "arm64" : "amd64";
-  return `antigravity/cli/1.6.1 (aidev_client; os_type=${osType}; arch=${arch}; cl=1048171266; auth_method=consumer; datacollection_opt_in=false; host_path=capture/1.0)`;
+async function directUserAgent() {
+  const info = await detectAgyBuildInfo();
+  return buildAgyCliUserAgent(info.version, { clientBuild: info.clientBuild });
 }
 var DirectManager = class {
   endpoint;
@@ -41063,6 +41216,7 @@ var DirectManager = class {
   }
   async requestHop(bodyText2, signal, extraHeaders) {
     let response2;
+    const userAgent = await directUserAgent();
     for (let attempt2 = 0; attempt2 < 2; attempt2++) {
       let token;
       try {
@@ -41078,7 +41232,7 @@ var DirectManager = class {
             Authorization: `Bearer ${token}`,
             "Content-Type": "application/json",
             Accept: "text/event-stream",
-            "User-Agent": directUserAgent(),
+            "User-Agent": userAgent,
             "x-aicode-account-track": "consumer"
           },
           body: bodyText2,
@@ -41446,7 +41600,7 @@ function extractCwd(request3, fallback) {
     const match9 = /Working directory:\s*([^\r\n]+)/.exec(text2);
     if (match9?.[1]) {
       const value3 = match9[1].trim();
-      if (value3 && fs6.existsSync(value3)) return value3;
+      if (value3 && fs7.existsSync(value3)) return value3;
     }
   }
   return fallback;
@@ -41769,7 +41923,7 @@ var AntigravityNativeManager = class {
     if (this.loadedStore) return;
     this.loadedStore = true;
     try {
-      const raw2 = JSON.parse(fs6.readFileSync(SESSION_STORE, "utf8"));
+      const raw2 = JSON.parse(fs7.readFileSync(SESSION_STORE, "utf8"));
       if (raw2 && typeof raw2 === "object") {
         for (const [key5, value3] of Object.entries(raw2)) {
           if (typeof value3 === "string" && value3) this.storedSessions.set(key5, value3);
@@ -41780,8 +41934,8 @@ var AntigravityNativeManager = class {
   }
   persistStore() {
     try {
-      fs6.mkdirSync(path6.dirname(SESSION_STORE), { recursive: true });
-      fs6.writeFileSync(SESSION_STORE, JSON.stringify(Object.fromEntries(this.storedSessions), null, 2));
+      fs7.mkdirSync(path6.dirname(SESSION_STORE), { recursive: true });
+      fs7.writeFileSync(SESSION_STORE, JSON.stringify(Object.fromEntries(this.storedSessions), null, 2));
     } catch {
     }
   }
@@ -41799,7 +41953,7 @@ var AntigravityNativeManager = class {
     if (this.proc && !this.proc.isClosed) return this.proc;
     if (this.procStarting) return await this.procStarting;
     const starting = (async () => {
-      const cwd = fs6.existsSync(spawnCwd) ? spawnCwd : os5.homedir();
+      const cwd = fs7.existsSync(spawnCwd) ? spawnCwd : os5.homedir();
       const proc = new AcpProcess({
         cwd,
         binary: this.binary,
@@ -41946,7 +42100,7 @@ var AntigravityNativeManager = class {
     const now3 = Date.now();
     if (this.bridgeCache && now3 - this.bridgeCache.at < 2e3) return this.bridgeCache.info;
     try {
-      const raw2 = JSON.parse(fs6.readFileSync(PERMISSION_BRIDGE_FILE, "utf8"));
+      const raw2 = JSON.parse(fs7.readFileSync(PERMISSION_BRIDGE_FILE, "utf8"));
       const info = { port: Number(raw2.port), token: String(raw2.token ?? "") };
       if (Number.isInteger(info.port) && info.port > 0 && info.token) {
         this.bridgeCache = { info, at: now3 };
