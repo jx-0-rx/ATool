@@ -26,7 +26,7 @@ Requirements:
 - Windows, Linux or macOS.
 - Node.js 18 or newer (used by the installer and the Google login helper).
 - OpenCode V2 (tested with 2.6.5).
-- Antigravity CLI `agy` >= 1.5.x on `PATH` and a signed-in session (`agy login --status` exit code 0). If `agy` is missing, tell the user to install it from https://antigravity.google/download/ and sign in with `agy login`.
+- Antigravity CLI `agy` >= 1.5.x on `PATH` and a signed-in session (`agy login --status` exit code 0). ATool detects and displays the installed `agy` version at runtime (validated with 1.6.2); `1.5.x` is the minimum requirement, not a fixed version. If `agy` is missing, tell the user to install it from https://antigravity.google/download/ and sign in with `agy login`.
 - On Linux, `secret-tool` from `libsecret-tools` (Debian/Ubuntu: `sudo apt install libsecret-tools`) is required to read the `agy` credential, or set `ANTIGRAVITY_CREDENTIAL_JSON`.
 
 ## 2. Install
@@ -64,7 +64,7 @@ opencode api post "/api/rpc/antigravity-local/status?location[directory]=." --da
 opencode api post "/api/rpc/antigravity-local/mode?location[directory]=." --data '{"input":{}}'
 ```
 
-Or run `/agy-status` in the TUI. From a repository clone or manually extracted archive, `node install.mjs check` (or `check.ps1` / `check.sh`) prints local diagnostics.
+Or run `/agy-status` in the TUI (it includes the detected `agy` version, also returned as `agyVersion` by the `status` RPC). From a repository clone or manually extracted archive, `node install.mjs check` (or `check.ps1` / `check.sh`) prints local diagnostics.
 
 Expected: `opencode models` lists `antigravity/*` models (availability depends on the Antigravity plan). The prompt footer shows `Direct` or `ACP` only while an Antigravity model is selected (click it or press `Tab` while the prompt is focused to toggle; `Tab` still completes suggestions when autocomplete is open, and `Shift+Tab` keeps OpenCode's agent cycle). Mode switches are saved to `antigravity-transport.json` without rewriting `opencode.json`. The installer registers the package in `cli.json` `plugins` so TUI commands and the indicator load directly. TUI commands available: `/agy-mode`, `/agy-task`, `/agy-import`, `/agy-sync`, `/agy-usage`, `/agy-stats`, `/agy-status`, `/agy-reload`, `/agy-update`, `/agy-ui`, `/agy-sidebar` (`<leader>shift+l`, toggles the sidebar limits block in Shortcut-only visibility). The welcome intro opens automatically once after install/update; it has no slash command, palette entry or shortcut. `/agy-task` assigns `Direct`, `ACP` or a handoff plan (`direct->acp`, `acp->direct`, `direct<->acp`, `acp<->direct`) to the current session or the next new task (`next` prefix); plans persist per session, advance after successful task completion, and `Tab` flips an active task plan. `/agy-update` without arguments opens the interactive, centered update center (update, GitHub release notes picker, status/backups, rollback, uninstall, view/open log, help). Long content first opens a centered non-tab summary dialog with Short/Normal/Long levels (`1`/`2`/`3` or buttons) and a More info button (`M`) that opens the full scrollable Antigravity page/tab: `/agy-update log`, release-note details, `/agy-update help`, `/agy-usage` and `/agy-stats`. `Esc` closes the summary/page and returns to the previous route.
 

@@ -3,6 +3,7 @@ import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { Plugin } from "@opencode/plugin"
 import { buildAgyEnv, resolveAgyBinary, type AntigravityModel } from "./acp.ts"
+import { detectAgyVersion } from "./agy-version.ts"
 import { translateMcpServers } from "./acp-client.ts"
 import { AntigravityBridge, MODEL_PACKAGE, PROVIDER_ID, type BridgeOptions } from "./bridge.ts"
 import { buildQuotaNotices, buildRemoteCommands } from "./remote-commands.ts"
@@ -789,6 +790,9 @@ export default Plugin.define({
 
     // RPC for the TUI and for debugging
     const binary = resolveAgyBinary({ command: options.command })
+    // Warm the installed-CLI version cache in the background so the welcome
+    // intro and provider status can display it without waiting.
+    void detectAgyVersion({ binary, env: buildAgyEnv() }).catch(() => {})
     await ctx.rpc.register(AntigravityRpc, {
       usage: async (input: unknown) => {
         const includeQuota = (input as { includeQuota?: unknown } | undefined)?.includeQuota !== false
@@ -1023,10 +1027,12 @@ export default Plugin.define({
       },
       status: async () => {
         const lastError = bridge.getLastError()
+        const agyVersion = await detectAgyVersion({ binary, env: buildAgyEnv() }).catch(() => undefined)
         return {
           connected: bridge.isConnected(),
           modelCount: bridge.getModels().length,
           binary,
+          ...(agyVersion ? { agyVersion } : {}),
           transport: readTransport(),
           ...(lastError ? { lastError } : {}),
         }

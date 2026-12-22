@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ATool demo bridge</title>
+</head>
+<body>
+<script>
+/* Tiny same-scope bridge used by the ATool Visual Lab shell (CLI and Remote
+   Android views). It lets the parent page call the in-browser mock backend
+   through this controlled page, without loading the real UI bundle. No real
+   network API is contacted: sw.js intercepts every ./api/* request. */
+(async () => {
+  const send = (msg) => { try { parent.postMessage({ source: "oc-bridge", ...msg }, location.origin); } catch {} };
+  try {
+    await navigator.serviceWorker.register("./sw.js", { scope: "./", updateViaCache: "none" });
+    await navigator.serviceWorker.ready;
+    const deadline = Date.now() + 8000;
+    while (!navigator.serviceWorker.controller && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 80));
+    }
+    if (!navigator.serviceWorker.controller) {
+      const url = new URL(location.href);
+      if (!url.searchParams.has("reload")) {
+        url.searchParams.set("reload", "1");
+        location.replace(url.href);
+        return;
+      }
+    }
+    send({ type: "ready", controlled: Boolean(navigator.serviceWorker.controller) });
+    window.addEventListener("message", async (event) => {
+      const data = event.data || {};
+      if (data.source !== "atool-shell" || data.type !== "fetch" || !data.id) return;
+      try {
+        const init = {
+          method: data.method || "GET",
+          headers: { "content-type": "application/json", ...(data.headers || {}) },
+          cache: "no-store",
+        };
+        if (data.body !== undefined && init.method !== "GET" && init.method !== "HEAD") init.body = JSON.stringify(data.body);
+        const res = await fetch(data.path, init);
+        const text = await res.text();
+        let json = null;
+        try { json = JSON.parse(text); } catch {}
+        send({ type: "response", id: data.id, ok: res.ok, status: res.status, json, text, contentType: res.headers.get("content-type") || "" });
+      } catch (error) {
+        send({ type: "response", id: data.id, ok: false, status: 0, error: String((error && error.message) || error) });
+      }
+    });
+  } catch (error) {
+    send({ type: "error", message: String((error && error.message) || error) });
+  }
+})();
+</script>
+</body>
+</html>

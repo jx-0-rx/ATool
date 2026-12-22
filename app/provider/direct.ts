@@ -16,6 +16,7 @@ import {
   type DirectTokenProviderOptions,
   type StoredAntigravityCredential,
 } from "../src/agy-auth.ts"
+import { buildAgyCliUserAgent, detectAgyBuildInfo } from "../src/agy-version.ts"
 
 const SE = StreamEvent as any
 
@@ -2220,11 +2221,9 @@ export interface DirectManagerOptions {
   readonly now?: () => number
 }
 
-function directUserAgent(): string {
-  const osType =
-    process.platform === "win32" ? "windows" : process.platform === "darwin" ? "darwin" : "linux"
-  const arch = process.arch === "arm64" ? "arm64" : "amd64"
-  return `antigravity/cli/1.6.1 (aidev_client; os_type=${osType}; arch=${arch}; cl=1048171266; auth_method=consumer; datacollection_opt_in=false; host_path=capture/1.0)`
+async function directUserAgent(): Promise<string> {
+  const info = await detectAgyBuildInfo()
+  return buildAgyCliUserAgent(info.version, { clientBuild: info.clientBuild })
 }
 
 export class DirectManager {
@@ -2262,6 +2261,7 @@ export class DirectManager {
     extraHeaders?: Readonly<Record<string, string>>,
   ): Promise<{ response?: Response; friendly?: string; cancelled?: boolean }> {
     let response: Response | undefined
+    const userAgent = await directUserAgent()
     for (let attempt = 0; attempt < 2; attempt++) {
       let token: string
       try {
@@ -2277,7 +2277,7 @@ export class DirectManager {
             Authorization: `Bearer ${token}`,
             "Content-Type": "application/json",
             Accept: "text/event-stream",
-            "User-Agent": directUserAgent(),
+            "User-Agent": userAgent,
             "x-aicode-account-track": "consumer",
           },
           body: bodyText,

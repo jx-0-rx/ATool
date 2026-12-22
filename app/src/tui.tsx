@@ -1497,9 +1497,12 @@ export default Plugin.define({
     // requirements below, inside a scrollable centered dialog. It is a
     // standalone TUI surface and does not hook into OpenCode highlights or
     // /agy-update.
-    const [introState, updateIntroState] = context.storage.memory<{ open: boolean }>("antigravity-intro", {
-      initial: { open: false },
-    })
+    const [introState, updateIntroState] = context.storage.memory<{ open: boolean; agyVersion?: string }>(
+      "antigravity-intro",
+      {
+        initial: { open: false },
+      },
+    )
     const introTheme = context.theme as any
     const introTextColor = introTheme?.text?.base ?? "#ffffff"
     const introMutedColor = introTheme?.text?.muted ?? "#808080"
@@ -1828,7 +1831,9 @@ export default Plugin.define({
                 {/* Requirements and disclaimer */}
                 <box flexDirection="column" flexShrink={0}>
                   <text fg={introSecondaryColor} wrapMode="word">
-                    OpenCode V2 · Node.js 18+ · agy &gt;= 1.5 · Windows · Linux · macOS
+                    OpenCode V2 · Node.js 18+ ·{" "}
+                    {introState.agyVersion ? `agy ${introState.agyVersion}` : "agy not detected"} · Windows · Linux ·
+                    macOS
                   </text>
                   <text fg={introMutedColor} wrapMode="word">
                     Unofficial community project · MIT · Not affiliated with Google or OpenCode
@@ -1906,6 +1911,24 @@ export default Plugin.define({
       }
     }
 
+    const readIntroAgyVersion = async (): Promise<string | undefined> => {
+      try {
+        const client = context.client as any
+        const request = Promise.resolve(client.rpc(AntigravityRpc).status({})).then((status: any) => {
+          const version = typeof status?.agyVersion === "string" ? status.agyVersion.trim() : ""
+          return version || undefined
+        })
+        const timeout = new Promise<undefined>((resolve) => {
+          const timer = setTimeout(() => resolve(undefined), 2500)
+          timer.unref?.()
+        })
+        const result = await Promise.race([request, timeout])
+        return typeof result === "string" && result.trim() ? result.trim() : undefined
+      } catch {
+        return undefined
+      }
+    }
+
     // The intro has no manual command, palette entry or shortcut. It appears
     // automatically once after each install/update of a version.
     const maybeShowInstallIntro = () => {
@@ -1913,7 +1936,18 @@ export default Plugin.define({
         const version = currentVersionLabel()
         if (!shouldShowIntro(version)) return
         markIntroShown(version)
-        openIntroDialog()
+        void readIntroAgyVersion()
+          .then((agyVersion) => {
+            try {
+              updateIntroState((draft) => {
+                draft.agyVersion = agyVersion
+              })
+            } catch {}
+            openIntroDialog()
+          })
+          .catch(() => {
+            openIntroDialog()
+          })
       } catch {}
     }
 
@@ -3167,6 +3201,7 @@ export default Plugin.define({
           `Transport: ${transportLabel(active)}`,
           `Connected: ${status?.connected ? "yes" : "no"}`,
           `Models: ${typeof status?.modelCount === "number" ? status.modelCount : "?"}`,
+          `agy version: ${typeof status?.agyVersion === "string" && status.agyVersion.trim() ? status.agyVersion.trim() : "not detected"}`,
           `agy binary: ${status?.binary || "?"}`,
         ]
         if (status?.lastError) lines.push(`Last error: ${status.lastError}`)
@@ -4038,7 +4073,7 @@ export default Plugin.define({
       }),
       tuiCommand("status", {
         title: "Antigravity: provider status",
-        description: "Transport, model count, agy binary and last provider error",
+        description: "Transport, model count, agy version/binary and last provider error",
         group: "Antigravity",
         slash: { name: "agy-status", aliases: ["antigravity-status"] },
         run: () => showStatus(),

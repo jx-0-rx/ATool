@@ -15,7 +15,7 @@ ATool is a local Google Antigravity integration for OpenCode V2 (provider + comp
 
 ## Installing ATool (for end users)
 
-Requirements: Node.js 18+, OpenCode V2 (tested 2.6.5), and `agy` CLI >= 1.5 on `PATH` signed in (`agy login`).
+Requirements: Node.js 18+, OpenCode V2 (tested 2.6.5), and `agy` CLI >= 1.5 on `PATH` signed in (`agy login`). ATool detects and displays the installed `agy` version dynamically (validated with 1.6.2); never hardcode a CLI version in runtime code or UI text.
 
 Windows PowerShell:
 

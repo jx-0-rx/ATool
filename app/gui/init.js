@@ -871,9 +871,14 @@ module.exports = plugin.defineWindow((ctx) => {
   function showIntroDialog() {
     if (disposed) return Promise.resolve();
     const info = state.updateInfo || {};
-    const version = info.installedVersion || info.currentVersion || "0.5.1";
+    const version = info.installedVersion || info.currentVersion || "0.5.2";
+    const agyVersion =
+      state.status && typeof state.status.agyVersion === "string" ? state.status.agyVersion.trim() : "";
     const body = [
       "ATool v" + version + " - Google Antigravity inside OpenCode.",
+      "",
+      "Requirements",
+      "- OpenCode V2, Node.js 18+ and " + (agyVersion ? "agy " + agyVersion : "agy not detected") + " (Windows / Linux / macOS).",
       "",
       "Modes",
       "- Direct: OpenCode owns the agent loop, tools, MCP and context using your Antigravity sign-in directly. Antigravity's Terms of Service allow wrapping the unmodified harness (ACP), headless CLI and tool delegation, not reusing Antigravity OAuth credentials inside another harness; for ToS-compliant direct-style access use an official Gemini API key (Google AI Studio / Vertex AI).",
