@@ -33,7 +33,7 @@ Both demo modes make no model calls and request no credentials; the mock backend
 - **Media handling**: images and PDF attachments are sent inline to Cloud Code; remote media URLs referenced by prompts or tool results are downloaded with SSRF, size, timeout and redirect guards before inlining.
 - **Typed failures and recovery**: Direct-mode Cloud Code errors are classified into OpenCode's native error kinds, so automatic retries, context compaction, media trimming and reasoning-signature recovery work through OpenCode's own session runner. Quota and authentication failures still finish with a clean friendly message and are not retried automatically.
 - **Cache affinity**: Direct requests use OpenCode's session affinity (shared with child and forked sessions) for provider-side prompt cache routing while stats stay scoped to the real session.
-- **Field-reported quota efficiency**: in a single-run community comparison on a heavy web-research task, Direct mode finished a ~15x larger workload in 32 minutes using 15% of the 5-hour quota, while ACP took 46 minutes using 73% for the smaller workload (one observation, not a controlled benchmark; see [Direct vs ACP](#direct-vs-acp)).
+- **Field-reported quota efficiency**: in a single-run community comparison on a heavy web-research task with Gemini 4 Neon (XHigh), Direct mode finished a ~15x larger workload in 32 minutes using 15% of the 5-hour quota, while ACP took 46 minutes using 73% for the smaller workload (one observation, not a controlled benchmark; see [Direct vs ACP](#direct-vs-acp)).
 - **Dynamic model catalog**: discovered from `agy acp` and enriched with `v1internal:fetchAvailableModels` (context/output limits, input modalities, thinking levels, provider family and exact variant API IDs).
 - **Two transports**:
   - **Direct** (default): OpenCode keeps its system prompt, tools/MCP, plan mode, compaction, context and usage accounting. Antigravity only supplies the model through Cloud Code.
@@ -90,7 +90,7 @@ In ACP mode ATool forwards OpenCode's configured MCP servers to the agent and ex
 
 #### Field test: Direct vs ACP on a large research task
 
-A single-run field comparison (same account; reported by a user, not a controlled benchmark) illustrates how much the two transports can diverge on long, tool-heavy research:
+A single-run field comparison (same account and model, **Gemini 4 Neon (XHigh)**; reported by a user, not a controlled benchmark) illustrates how much the two transports can diverge on long, tool-heavy research:
 
 | Run | Workload | Wall time | 5-hour quota used |
 | --- | --- | ---: | ---: |
@@ -103,7 +103,7 @@ Other observations from the same report:
 - Direct mode's lower quota use on the much larger workload is consistent with OpenCode's prefix caching: the system prompt, sorted tool declarations and conversation prefix stay stable across steps, so cached prompt tokens are reused. ACP runs `agy acp`'s own agent loop and tool policy instead of OpenCode's harness.
 - The author's practical takeaway is that Direct can run deeper, longer research and coding sessions before hitting a quota window, including when using ATool to inspect or extend ATool itself.
 
-The numbers are directional evidence from one real workload, not a guarantee: models, reasoning variants, prompts, tools and quota state were not systematically varied, and ACP remains the ToS-supported route (see [Terms of Service and Direct mode](#terms-of-service-and-direct-mode)).
+The numbers are directional evidence from one real workload, not a guarantee: prompts, tools, task scope and quota state were not systematically varied, and ACP remains the ToS-supported route (see [Terms of Service and Direct mode](#terms-of-service-and-direct-mode)).
 
 ## Requirements
 
