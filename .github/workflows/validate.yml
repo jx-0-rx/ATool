@@ -28,6 +28,9 @@ jobs:
           node --check app/gui/render.js
           node --check app/scripts/opencode-delegate.mjs
           node --check docs/site.js
+          node --check docs/demo/opencode/sw.js
+          node --check docs/demo/opencode/mock-api.js
+          node --check docs/demo/opencode/mock-fixtures.js
           node --check .github/scripts/smoke-site.mjs
           bash -n install.sh uninstall.sh check.sh docs/install-online.sh
           echo "OK Node and shell syntax"
@@ -109,6 +112,11 @@ jobs:
             'docs/site.css',
             'docs/site.js',
             'docs/demo/minecraft.html',
+            'docs/demo/opencode/index.html',
+            'docs/demo/opencode/sw.js',
+            'docs/demo/opencode/mock-api.js',
+            'docs/demo/opencode/fixtures/plugin-gui.json',
+            'docs/demo/opencode/LICENSE-OpenCode.txt',
             'docs/intro.svg',
             'docs/atool.svg',
             'docs/architecture.svg',

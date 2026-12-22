@@ -377,6 +377,7 @@ After the tool returns, verify the game files exist and reply with the tool's an
       paletteQuery: "",
       tour: { active: false, step: 0, completed: false, applied: false },
       heroMode: "acp",
+      demoMode: "real",
       notices: [],
       session: {
         seq: 1,
@@ -416,6 +417,315 @@ After the tool returns, verify the game files exist and reply with the tool's an
   let state = defaultState();
   let paletteEntriesCache = [];
   let demoHover = false;
+
+  // ---------- Real OpenCode UI demo controller ----------
+  // Loads the real OpenCode V2 web UI + real ATool plugin bundle in an iframe,
+  // backed by our client-side Service Worker mock (docs/demo/opencode/).
+  const realDemo = {
+    started: false,
+    ready: false,
+    supported: true,
+    registration: null,
+    poll: null,
+    resetting: false,
+    toastTimer: null,
+  };
+
+  function realDemoSupportReason() {
+    if (!window.isSecureContext) return "This page is not in a secure context (HTTPS or localhost is required for Service Workers).";
+    if (!("serviceWorker" in navigator)) return "This browser does not support Service Workers.";
+    if (typeof WebAssembly !== "object" || typeof WebAssembly.instantiate !== "function") return "This browser does not support WebAssembly.";
+    if (!$("#real-demo-frame")) return "The real UI container is missing from the page.";
+    return "";
+  }
+
+  function updateRealClock() {
+    const el = $("#real-demo-clock");
+    if (!el) return;
+    try {
+      el.textContent = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    } catch {
+      el.textContent = "--:--";
+    }
+  }
+
+  function realToast(message) {
+    const el = $("#real-demo-toast");
+    if (!el) return;
+    el.textContent = message;
+    el.classList.remove("hidden");
+    if (realDemo.toastTimer) clearTimeout(realDemo.toastTimer);
+    realDemo.toastTimer = setTimeout(() => el.classList.add("hidden"), 3600);
+  }
+
+  function setRealStatus(kind, text) {
+    const wrap = $("#real-demo-status");
+    const label = $("#real-demo-status-text");
+    if (wrap) {
+      wrap.classList.toggle("ready", kind === "ready");
+      wrap.classList.toggle("error", kind === "error");
+    }
+    if (label) label.textContent = text;
+  }
+
+  function setRealProgress(percent) {
+    const bar = $("#real-demo-progress");
+    if (bar) bar.style.width = `${clamp(percent, 0, 100)}%`;
+  }
+
+  function setRealStep(id, stateName) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.classList.toggle("active", stateName === "active");
+    el.classList.toggle("done", stateName === "done");
+    el.classList.toggle("error", stateName === "error");
+  }
+
+  function showRealLoading(text, step = 1) {
+    const loading = $("#real-demo-loading");
+    const blocked = $("#real-demo-blocked");
+    const frame = $("#real-demo-frame");
+    if (blocked) blocked.classList.add("hidden");
+    if (frame) {
+      frame.hidden = true;
+      frame.style.visibility = "hidden";
+    }
+    if (loading) loading.classList.remove("hidden");
+    const label = $("#real-demo-loading-text");
+    if (label) label.textContent = text;
+    setRealStep("real-step-sw", step > 1 ? "done" : step === 1 ? "active" : "");
+    setRealStep("real-step-ui", step > 2 ? "done" : step === 2 ? "active" : "");
+    setRealStep("real-step-ready", step > 3 ? "done" : step === 3 ? "active" : "");
+    setRealProgress(step >= 3 ? 88 : step === 2 ? 48 : 10);
+  }
+
+  function waitForWorkerActive(reg, timeoutMs = 12000) {
+    return new Promise((resolve) => {
+      const active = reg.active;
+      if (active && active.state === "activated" && !reg.installing && !reg.waiting) return resolve(active);
+      const worker = reg.installing || reg.waiting || active;
+      if (!worker) return resolve(active || null);
+      let settled = false;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        resolve(reg.active || worker);
+      };
+      worker.addEventListener("statechange", () => {
+        if (worker.state === "activated" || worker.state === "redundant") finish();
+        else if (reg.active && reg.active.state === "activated") finish();
+      });
+      setTimeout(finish, timeoutMs);
+    });
+  }
+
+  function finishRealLoad(timedOut) {
+    if (realDemo.poll) {
+      clearInterval(realDemo.poll);
+      realDemo.poll = null;
+    }
+    realDemo.ready = true;
+    const loading = $("#real-demo-loading");
+    const frame = $("#real-demo-frame");
+    if (loading) loading.classList.add("hidden");
+    if (frame) {
+      frame.hidden = false;
+      frame.style.visibility = "visible";
+    }
+    setRealProgress(100);
+    setRealStep("real-step-ready", "done");
+    if (timedOut) {
+      setRealStatus("ready", "Still loading — Reset demo if it stays blank");
+    } else {
+      setRealStatus("ready", "Ready · mock backend on your device");
+    }
+  }
+
+  function startRealLoadPolling() {
+    if (realDemo.poll) clearInterval(realDemo.poll);
+    const started = Date.now();
+    realDemo.ready = false;
+    realDemo.poll = setInterval(() => {
+      const frame = $("#real-demo-frame");
+      let text = "";
+      try {
+        text = frame?.contentDocument?.body?.innerText || "";
+      } catch {}
+      if (text && /Inicio|Buscar sesiones|Habilitar el plugin|Welcome to ATool/.test(text)) {
+        finishRealLoad(false);
+        return;
+      }
+      if (Date.now() - started > 45000) finishRealLoad(true);
+    }, 350);
+  }
+
+  async function ensureRealDemo() {
+    if (realDemo.started || state.demoMode !== "real") return;
+    const frame = $("#real-demo-frame");
+    const blocked = $("#real-demo-blocked");
+    const blockedText = $("#real-demo-blocked-text");
+    const reason = realDemoSupportReason();
+    if (reason) {
+      realDemo.supported = false;
+      setRealStatus("error", "Not supported in this browser");
+      if (blockedText) blockedText.textContent = `${reason} The lightweight simulation is the best fit here.`;
+      setRealStep("real-step-sw", "error");
+      if (blocked) blocked.classList.remove("hidden");
+      return;
+    }
+    realDemo.started = true;
+    showRealLoading("Registering the in-browser mock backend (Service Worker)…", 1);
+    setRealStatus("loading", "Starting…");
+    try {
+      const reg = await navigator.serviceWorker.register("./demo/opencode/sw.js", {
+        scope: "./demo/opencode/",
+        updateViaCache: "none",
+      });
+      await waitForWorkerActive(reg, 12000);
+      realDemo.registration = reg;
+      setRealStep("real-step-sw", "done");
+      setRealStep("real-step-ui", "active");
+      setRealProgress(52);
+      const label = $("#real-demo-loading-text");
+      if (label) label.textContent = "Downloading and booting the real OpenCode V2 UI (first load ~45 MB)…";
+      setRealStatus("loading", "Loading UI…");
+      if (!frame) throw new Error("Missing iframe");
+      frame.addEventListener("load", () => {
+        if (!realDemo.ready) {
+          setRealProgress(78);
+          setRealStep("real-step-ui", "done");
+          setRealStep("real-step-ready", "active");
+        }
+      });
+      frame.addEventListener("error", () => {
+        realDemo.started = false;
+        realDemo.ready = false;
+        if (realDemo.poll) clearInterval(realDemo.poll);
+        realDemo.poll = null;
+        setRealStatus("error", "Load error");
+        setRealStep("real-step-ui", "error");
+        setRealStep("real-step-ready", "");
+        const loading = $("#real-demo-loading");
+        if (loading) loading.classList.add("hidden");
+        if (blocked) blocked.classList.remove("hidden");
+        if (blockedText) blockedText.textContent = "The real OpenCode UI bundle could not be loaded. Check your connection or use the lightweight simulation.";
+      });
+      frame.src = `./demo/opencode/index.html?embed=atool-site&_=${Date.now()}`;
+      startRealLoadPolling();
+    } catch (error) {
+      realDemo.started = false;
+      realDemo.ready = false;
+      if (realDemo.poll) clearInterval(realDemo.poll);
+      realDemo.poll = null;
+      setRealStatus("error", "Could not start");
+      setRealStep("real-step-sw", "error");
+      const loading = $("#real-demo-loading");
+      if (loading) loading.classList.add("hidden");
+      if (blocked) blocked.classList.remove("hidden");
+      if (blockedText) blockedText.textContent = `The in-browser mock backend could not start: ${error && error.message ? error.message : String(error)}. The lightweight simulation works without Service Workers.`;
+    }
+  }
+
+  async function resetRealDemo() {
+    if (realDemo.resetting || !realDemo.registration) return;
+    realDemo.resetting = true;
+    const frame = $("#real-demo-frame");
+    const reg = realDemo.registration;
+    showRealLoading("Resetting the mock backend and clearing local UI tabs…", 2);
+    setRealStatus("loading", "Resetting…");
+    try {
+      if (frame) frame.src = "about:blank";
+      await new Promise((resolve) => setTimeout(resolve, 180));
+      try {
+        const active = reg.active;
+        if (active) active.postMessage({ type: "MOCK_RESET" });
+      } catch {}
+      try {
+        const keepPrefixes = ["plugin.srv:", "rune.plugin_trust:", "rune.dev:plugins.contributions", "atool-site-demo-v1"];
+        const remove = [];
+        for (let i = 0; i < localStorage.length; i++) {
+          const key = localStorage.key(i);
+          if (!key || keepPrefixes.some((prefix) => key.startsWith(prefix))) continue;
+          if (key.startsWith("opencode.") || key.startsWith("opencode.window.") || key.startsWith("rune.copies:") || key === "rune.dev:plugins.contributions") remove.push(key);
+        }
+        for (const key of remove) localStorage.removeItem(key);
+      } catch {}
+      realDemo.ready = false;
+      setRealStep("real-step-sw", "done");
+      setRealStep("real-step-ui", "active");
+      setRealStep("real-step-ready", "");
+      setRealProgress(56);
+      const label = $("#real-demo-loading-text");
+      if (label) label.textContent = "Rebooting the real OpenCode V2 UI with fresh demo data…";
+      setRealStatus("loading", "Restarting UI…");
+      if (frame) frame.src = `./demo/opencode/index.html?embed=atool-site&reset=${Date.now()}`;
+      startRealLoadPolling();
+      realToast("Demo reset: mock backend data and UI tabs were restored. ATool stays enabled.");
+    } catch (error) {
+      realDemo.ready = false;
+      setRealStatus("error", "Reset failed");
+    } finally {
+      realDemo.resetting = false;
+    }
+  }
+
+  function toggleRealFullscreen() {
+    const win = $("#real-demo-window");
+    if (!win) return;
+    if (document.fullscreenElement) {
+      try {
+        document.exitFullscreen();
+      } catch {}
+      return;
+    }
+    if (typeof win.requestFullscreen !== "function") {
+      realToast("Fullscreen is not available in this browser.");
+      return;
+    }
+    win.requestFullscreen().catch(() => realToast("Fullscreen was blocked by the browser."));
+  }
+
+  function updateFullscreenUi() {
+    const active = Boolean(document.fullscreenElement && document.fullscreenElement.id === "real-demo-window");
+    const btn = $("#real-demo-fullscreen-btn");
+    if (!btn) return;
+    const label = btn.querySelector(".tool-label");
+    if (label) label.textContent = active ? "Exit fullscreen" : "Fullscreen";
+    btn.title = active ? "Exit fullscreen" : "Toggle fullscreen";
+  }
+
+  function setDemoMode(mode) {
+    const next = mode === "sim" ? "sim" : "real";
+    if (next === "real" && !realDemo.supported) {
+      state.demoMode = "sim";
+      renderAll();
+      return;
+    }
+    state.demoMode = next;
+    renderAll();
+    if (next === "real") ensureRealDemo();
+  }
+
+  function renderDemoMode() {
+    const real = state.demoMode !== "sim";
+    const realBtn = $("#demo-tab-real");
+    const simBtn = $("#demo-tab-sim");
+    if (realBtn) {
+      realBtn.classList.toggle("active", real);
+      realBtn.setAttribute("aria-selected", real ? "true" : "false");
+      realBtn.disabled = !realDemo.supported;
+      if (!realDemo.supported) realBtn.title = "Your browser cannot run the real OpenCode UI (WebAssembly + Service Worker required).";
+    }
+    if (simBtn) {
+      simBtn.classList.toggle("active", !real);
+      simBtn.setAttribute("aria-selected", real ? "false" : "true");
+    }
+    const realPanel = $("#demo-mode-real");
+    const simPanel = $("#demo-mode-sim");
+    if (realPanel) realPanel.classList.toggle("hidden", !real);
+    if (simPanel) simPanel.classList.toggle("hidden", real);
+    updateRealClock();
+  }
 
   function loadPersisted() {
     try {
@@ -2057,6 +2367,7 @@ After the tool returns, verify the game files exist and reply with the tool's an
   // ---------- Full render ----------
   function renderAll() {
     applyTheme();
+    renderDemoMode();
     renderTabs();
     renderTitlebar();
     renderComposer();
@@ -2075,13 +2386,16 @@ After the tool returns, verify the game files exist and reply with the tool's an
     const demoWindow = $("#demo-window");
     if (demoWindow) demoWindow.classList.toggle("density-compact", state.prefs.density === "compact");
     savePersisted();
+    if (state.demoMode === "real" && realDemo.supported) ensureRealDemo();
   }
 
   function resetDemo() {
     clearDelegationTimer();
     const theme = state.theme;
+    const demoMode = state.demoMode;
     state = defaultState();
     state.theme = theme;
+    state.demoMode = demoMode;
     try {
       localStorage.removeItem(STORAGE_KEY);
     } catch {}
@@ -2121,6 +2435,9 @@ After the tool returns, verify the game files exist and reply with the tool's an
   // ---------- Action map ----------
   const ACTIONS = {
     "toggle-theme": () => toggleTheme(),
+    "demo-mode": (d) => setDemoMode(d.mode),
+    "real-demo-reset": () => resetRealDemo(),
+    "real-demo-fullscreen": () => toggleRealFullscreen(),
     "hero-mode": (d) => {
       state.heroMode = d.mode;
       renderHero();
@@ -2271,6 +2588,18 @@ After the tool returns, verify the game files exist and reply with the tool's an
 
   // ---------- Event wiring ----------
   function handleClick(event) {
+    const demoOpen = event.target.closest("[data-demo-open]");
+    if (demoOpen) {
+      event.preventDefault();
+      setDemoMode(demoOpen.dataset.demoOpen === "sim" ? "sim" : "real");
+      const section = $("#demo");
+      if (section) {
+        try {
+          section.scrollIntoView({ block: "start", behavior: "smooth" });
+        } catch {}
+      }
+      return;
+    }
     const copyBtn = event.target.closest("[data-copy]");
     if (copyBtn) {
       const target = document.getElementById(copyBtn.dataset.copy);
@@ -2419,11 +2748,25 @@ After the tool returns, verify the game files exist and reply with the tool's an
     loadPersisted();
     initTerminal();
     state.cmdExample = "/agy-status";
+    const realReason = realDemoSupportReason();
+    const narrowScreen = Boolean(window.matchMedia && window.matchMedia("(max-width: 760px)").matches);
+    if (realReason) {
+      realDemo.supported = false;
+      state.demoMode = "sim";
+    } else if (narrowScreen) {
+      // The real UI bundle is ~45 MB; start phones on the instant simulation.
+      state.demoMode = "sim";
+    } else if (state.demoMode !== "sim") {
+      state.demoMode = "real";
+    }
     document.addEventListener("click", handleClick);
     document.addEventListener("change", handleChange);
     document.addEventListener("input", handleInput);
     document.addEventListener("submit", handleSubmit);
     document.addEventListener("keydown", handleKeydown);
+    document.addEventListener("fullscreenchange", updateFullscreenUi);
+    updateRealClock();
+    setInterval(updateRealClock, 30000);
     const demo = $("#demo-window");
     if (demo) {
       demo.addEventListener("mouseenter", () => {

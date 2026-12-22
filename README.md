@@ -20,9 +20,12 @@ It is an unofficial community project, not affiliated with Google or OpenCode. W
 
 ## Interactive website (Beta • Demo)
 
-The GitHub Pages site is now fully interactive. Its **Beta • Demo** simulates OpenCode Desktop with ATool completely in your browser: switch Direct/ACP from the titlebar pill, open the composer popover, assign task plans (and watch handoff plans advance after a turn), import conversations, simulate Antigravity sync edits with and without overwrite, configure the Orchestrator, download/install/roll back updates, change all 14 preferences, use the `Ctrl+K` palette, start a `+ New task`, and take a 7-step guided tour. The TUI simulator shares state with the Desktop demo, the 5-hop delegation chain unlocks the real live-test artifacts and a playable offline game, and the install configurator builds the exact command for your OS, method, transport and config directory.
+The GitHub Pages site is now fully interactive and has two demo modes.
 
-The demo is **simulation only**: there is no backend, no model request, no credentials and `site.js` makes no network requests. Only theme, preferences, checklist items and tour completion are stored in the browser's `localStorage`.
+- **Real UI · Beta (default)** embeds the unmodified OpenCode V2.6.6 web/Desktop UI bundle (Rune/WASM, MIT, about 45 MB of assets) and the repository's real ATool Desktop plugin files (`app/gui/`), executed by the real Rune runtime on the visitor's hardware inside a VM-style shell. A page-scoped Service Worker (`docs/demo/opencode/sw.js` + `mock-api.js` + `mock-fixtures.js`) answers every `/api/*` request, plugin RPC and SSE stream with synthetic data: projects, synthetic sessions, streamed simulated replies, real ATool plugin trust/enable flow, quota, sync, orchestrator and update center. No OpenCode install, backend, credentials, Zen/Console or Antigravity access is involved. The first load fetches ~45 MB; unsupported browsers fall back to the lightweight simulation.
+- **Lightweight simulation** is an instant, hand-built browser playground: titlebar pill, composer popover, task plans (with handoff advancement), session import, sync overwrite simulation, Orchestrator, downloads/rollback, 14 preferences, `Ctrl+K` palette, `+ New task` and a 7-step guided tour. The shared-state TUI simulator, 5-hop delegation chain with real live-test artifacts and playable offline game, and install configurator work alongside it.
+
+Both demo modes make no model calls and request no credentials; the mock backend makes no network requests. Only browser-local state (`localStorage` / IndexedDB for the real UI tabs and plugin approval, `localStorage` for simulation preferences, checklist items and tour progress) is stored. OpenCode is MIT licensed (license and bundle notes live in `docs/demo/opencode/`); ATool remains an unofficial community project.
 
 ## Highlights
 

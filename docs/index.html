@@ -47,11 +47,11 @@
 
   <section class="hero" aria-label="Introduction">
     <div>
-      <div class="eyebrow"><span class="dot"></span> v0.5.1 · interactive site + Beta demo</div>
+      <div class="eyebrow"><span class="dot"></span> v0.5.1 · interactive site + real UI Beta demo</div>
       <h1>Google Antigravity, <span class="grad">inside OpenCode.</span> Try it in your browser.</h1>
-      <p class="lead">ATool is a local provider runtime and companion plugin for <strong>OpenCode V2</strong>: Antigravity models, quota and equivalent API cost stay visible in the TUI and in OpenCode Desktop. This site is now interactive too — explore a full simulated OpenCode workspace, run guided ATool walkthroughs, try TUI commands, play through a real delegation chain and build your install command. No install, account or credentials are needed for the demo.</p>
+      <p class="lead">ATool is a local provider runtime and companion plugin for <strong>OpenCode V2</strong>: Antigravity models, quota and equivalent API cost stay visible in the TUI and in OpenCode Desktop. This site is now interactive too — the <strong>Beta • Demo</strong> runs the <strong>real OpenCode V2 web UI</strong> and the <strong>real ATool desktop plugin</strong> right in your browser on a simulated backend: no install, no server, no credentials. Explore sessions, the ATool panel, guided walkthroughs, TUI commands, the 5-hop delegation chain and an install configurator.</p>
       <div class="actions">
-        <a class="btn primary" href="#demo">▶ Open the Beta demo</a>
+        <a class="btn primary" href="#demo">▶ Open the real UI Beta demo</a>
         <a class="btn" href="#install">Install locally</a>
         <a class="btn ghost" href="https://github.com/jx-0-rx/ATool/releases/latest" target="_blank" rel="noreferrer">Download v0.5.1</a>
       </div>
@@ -85,25 +85,31 @@
   <section class="section" id="feature-map" aria-label="Interactive features on this site">
     <div class="feature-grid">
       <article class="card">
-        <div class="card-kicker">01 · Beta demo</div>
-        <h3>OpenCode Desktop playground</h3>
-        <p>Titlebar pill, inline composer control, popover, 8 panel cards, Home view, 14 live preferences, 10 palette commands, import and sync — all simulated and clickable.</p>
-        <div class="actions" style="margin-top:8px"><a class="btn small primary" href="#demo">Open playground</a></div>
+        <div class="card-kicker">01 · Real UI · Beta demo</div>
+        <h3>OpenCode V2 + ATool plugin</h3>
+        <p>The official OpenCode V2 web UI and the real ATool Rune plugin run locally in your browser via WebAssembly and an in-browser mock backend. Real interface, synthetic data — no install, server or model calls.</p>
+        <div class="actions" style="margin-top:8px"><a class="btn small primary" href="#demo">Open real UI</a></div>
       </article>
       <article class="card">
-        <div class="card-kicker">02 · TUI simulator</div>
+        <div class="card-kicker">02 · Lightweight simulation</div>
+        <h3>Guided ATool playground</h3>
+        <p>Titlebar pill, composer popover, 8 panel cards, 14 preferences, palette commands, guided tour, import/sync and updates — instant, no 45 MB download, ideal for mobile.</p>
+        <div class="actions" style="margin-top:8px"><a class="btn small" href="#demo" data-demo-open="sim">Open lightweight demo</a></div>
+      </article>
+      <article class="card">
+        <div class="card-kicker">03 · TUI simulator</div>
         <h3>Slash commands that respond</h3>
         <p>Type or click commands in a working terminal simulator. It shares mode, task plan, sync, orchestrator and update state with the Desktop playground.</p>
         <div class="actions" style="margin-top:8px"><a class="btn small" href="#tui">Try commands</a></div>
       </article>
       <article class="card">
-        <div class="card-kicker">03 · Delegation chain</div>
+        <div class="card-kicker">04 · Delegation chain</div>
         <h3>5 hops, artifacts and a game</h3>
         <p>Step through the live-verified OpenCode ↔ Antigravity chain, unlock SPEC.md, HOP3_TASK.md and index.html, then play the generated offline block game.</p>
         <div class="actions" style="margin-top:8px"><a class="btn small" href="#delegation">Run the chain</a></div>
       </article>
       <article class="card">
-        <div class="card-kicker">04 · Install configurator</div>
+        <div class="card-kicker">05 · Install configurator</div>
         <h3>Commands that fit your setup</h3>
         <p>Choose OS, install method, transport and a custom config directory; copy the exact command, then follow the checklist and verification steps.</p>
         <div class="actions" style="margin-top:8px"><a class="btn small" href="#install">Build install</a></div>
@@ -115,16 +121,105 @@
     <div class="section-head">
       <div>
         <div class="section-kicker">Beta • Demo</div>
-        <h2>Experience OpenCode with ATool in your browser</h2>
-        <p>A faithful, fully client-side simulation of OpenCode Desktop + ATool. Click anything: switch modes, edit task plans, import sessions, configure the orchestrator, update ATool and change every preference. <strong>Simulation only</strong> — there is no backend, no model request and no credential anywhere on this page.</p>
+        <h2>OpenCode real UI + ATool, inside your browser</h2>
+        <p>This is the <strong>real OpenCode V2 web UI</strong> and the <strong>real ATool desktop plugin</strong> running locally on your hardware, with a browser-side mock backend. No install, no server, no credentials, no model calls. The first load fetches ~45 MB of real UI assets; after that it is cached by your browser. Prefer something instant? Switch to the <strong>lightweight simulation</strong> tab.</p>
       </div>
       <div class="badge-row">
         <span class="badge accent">Beta • Demo</span>
-        <span class="badge success">Simulation only</span>
-        <span class="badge">No credentials</span>
+        <span class="badge success">Real UI + real ATool plugin</span>
+        <span class="badge">Mock backend in your browser</span>
+        <span class="badge warning">Simulated data &amp; replies</span>
       </div>
     </div>
 
+    <div class="demo-mode-bar" role="tablist" aria-label="Demo modes">
+      <button type="button" class="demo-mode-btn active" role="tab" aria-selected="true" aria-controls="demo-mode-real" id="demo-tab-real" data-action="demo-mode" data-mode="real">
+        <span class="dm-kicker">REAL UI · BETA</span>
+        <span class="dm-title">OpenCode V2 + real ATool plugin</span>
+        <span class="dm-desc">Real frontend and real plugin · in-browser mock backend · ~45 MB first load</span>
+      </button>
+      <button type="button" class="demo-mode-btn" role="tab" aria-selected="false" aria-controls="demo-mode-sim" id="demo-tab-sim" data-action="demo-mode" data-mode="sim">
+        <span class="dm-kicker">LIGHTWEIGHT SIMULATION</span>
+        <span class="dm-title">Guided tour + playground</span>
+        <span class="dm-desc">Instant · no download · ideal for mobile and slow connections</span>
+      </button>
+    </div>
+
+    <div class="demo-mode-panel" id="demo-mode-real" role="tabpanel" aria-labelledby="demo-tab-real">
+      <div class="real-demo" id="real-demo">
+        <div class="vm-window" id="real-demo-window">
+          <div class="vm-titlebar">
+            <div class="win-dots" aria-hidden="true"><i></i><i></i><i></i></div>
+            <div class="vm-title"><span class="vm-logo">A</span> ATool Visual Lab <span class="vm-sep">/</span> OpenCode V2 + ATool <span class="badge accent">Real UI</span></div>
+            <div class="vm-actions">
+              <span class="vm-status" id="real-demo-status"><i></i><span id="real-demo-status-text">Starting…</span></span>
+              <button type="button" class="win-btn" id="real-demo-fullscreen-btn" data-action="real-demo-fullscreen" title="Toggle fullscreen">⛶ <span class="tool-label">Fullscreen</span></button>
+              <button type="button" class="win-btn" id="real-demo-reset-btn" data-action="real-demo-reset" title="Reset the demo backend and reload the UI">↺ <span class="tool-label">Reset demo</span></button>
+            </div>
+          </div>
+          <div class="vm-stage">
+            <div class="vm-content">
+              <div class="vm-loading" id="real-demo-loading" role="status" aria-live="polite">
+                <div class="vm-loading-logo">A</div>
+                <h3>Booting the real OpenCode UI…</h3>
+                <p id="real-demo-loading-text">Registering the in-browser mock backend (Service Worker).</p>
+                <div class="vm-progress" aria-hidden="true"><i id="real-demo-progress"></i></div>
+                <ul class="vm-steps">
+                  <li id="real-step-sw" class="active">In-browser mock backend</li>
+                  <li id="real-step-ui">OpenCode V2 UI + ATool plugin</li>
+                  <li id="real-step-ready">Ready</li>
+                </ul>
+                <div class="vm-loading-actions">
+                  <button class="btn small" type="button" data-action="demo-mode" data-mode="sim">Use lightweight simulation</button>
+                  <a class="btn small ghost" href="#guide">ATool guide</a>
+                </div>
+                <p class="vm-loading-hint">First visit downloads ~45 MB of real UI assets (WebAssembly) from this site. Everything executes on your device: no server, no credentials, no model calls.</p>
+              </div>
+              <iframe id="real-demo-frame" class="vm-iframe" title="OpenCode V2 real UI + ATool plugin — in-browser mock backend" hidden></iframe>
+              <div class="vm-blocked hidden" id="real-demo-blocked">
+                <div class="vm-loading-logo">A</div>
+                <h3>The real UI needs a modern browser</h3>
+                <p id="real-demo-blocked-text">This demo needs WebAssembly, Service Workers and a secure context (HTTPS or localhost). Your browser did not expose them, so the lightweight simulation is the best fit here.</p>
+                <div class="vm-loading-actions">
+                  <button class="btn small primary" type="button" data-action="demo-mode" data-mode="sim">Use lightweight simulation</button>
+                </div>
+              </div>
+              <div class="vm-toast hidden" id="real-demo-toast" role="status"></div>
+            </div>
+            <div class="vm-taskbar">
+              <button type="button" class="vm-start" data-action="demo-mode" data-mode="sim" title="Start menu — switch to the lightweight simulation"><span>⊞</span> Start</button>
+              <span class="vm-task-app"><span class="vm-app-dot"></span> OpenCode V2 <span class="vm-app-sep">·</span> ATool plugin</span>
+              <span class="spacer"></span>
+              <span class="vm-task-note">real UI · mock backend · no server</span>
+              <span class="vm-clock" id="real-demo-clock">--:--</span>
+            </div>
+          </div>
+        </div>
+        <div class="real-demo-guide">
+          <div class="card">
+            <h4>1 · Enable ATool</h4>
+            <p>When the real UI asks <strong>“Enable the ATool plugin?”</strong>, press <strong>Enable</strong>, then <strong>Accept</strong> on the Welcome dialog. It is the same plugin trust flow as OpenCode Desktop.</p>
+          </div>
+          <div class="card">
+            <h4>2 · Use the real app</h4>
+            <p>Open a session, type in the composer and press <kbd>Enter</kbd> for a locally simulated streamed answer. Browse sessions, switch modes and try slash commands such as <code>/agy-quota</code>.</p>
+          </div>
+          <div class="card">
+            <h4>3 · Open ATool surfaces</h4>
+            <p>The real ATool pill and quota sit in the composer. Click the <strong>+</strong> icon in the right pane to open the real ATool panel: mode, task plans, sessions, sync, orchestrator, updates and logs.</p>
+          </div>
+          <div class="card">
+            <h4>4 · Reset any time</h4>
+            <p><strong>Reset demo</strong> wipes the mock backend and local UI tabs, then reboots the interface. Plugin approval is kept, so you do not have to enable ATool again; if the Welcome dialog reappears, just press <strong>Accept</strong>.</p>
+          </div>
+        </div>
+        <div class="callout small">
+          <strong>What is real here:</strong> the unmodified OpenCode V2.6.6 web UI bundle (MIT) and this repository's real ATool Desktop plugin files (<code>app/gui/</code>), executed by the same Rune runtime used by OpenCode Web/Desktop. <strong>What is simulated:</strong> every <code>/api/*</code> request is answered by a local Service Worker with synthetic demo data — projects, sessions, streamed replies, quota, RPCs and updates. There is no OpenCode install, backend, account, credential, Zen/Console or Antigravity access involved, and the mock backend makes no network requests. <a href="demo/opencode/LICENSE-OpenCode.txt">OpenCode MIT license</a> · <a href="demo/opencode/README.md">bundle notes</a>.
+        </div>
+      </div>
+    </div>
+
+    <div class="demo-mode-panel hidden" id="demo-mode-sim" role="tabpanel" aria-labelledby="demo-tab-sim">
     <div class="card demo-banner">
       <div>
         <h3>Guided ATool walkthroughs <span class="badge accent" id="tour-count-badge">7 steps</span></h3>
@@ -216,8 +311,10 @@
     </div>
 
     <div class="callout small" style="margin-top:14px">
-      <strong>About this Beta • Demo:</strong> every control in the window above is a browser simulation designed to teach ATool's real workflows. It does not run OpenCode, execute shell commands, download updates, contact GitHub or call any model. Preferences, checklist items and tour progress are stored only in your browser's <code>localStorage</code>; use <strong>Reset demo</strong> to clear them.
+      <strong>About this lightweight simulation:</strong> every control in the window above is an instant, self-contained browser simulation designed to teach ATool's real workflows without downloading the real UI. It does not run OpenCode or shell commands, contact GitHub or call any model. Preferences, checklist items and tour progress are stored only in your browser's <code>localStorage</code>; use <strong>Reset demo</strong> to clear them. Switch to <strong>Real UI · Beta</strong> to use the actual OpenCode + ATool interface.
     </div>
+    </div>
+
   </section>
 
   <section class="section" id="delegation" aria-label="Delegation without MCP">
@@ -605,11 +702,15 @@ node install.mjs check</pre>
     <div class="stack">
       <details class="faq" open>
         <summary>Is the Beta • Demo running real OpenCode or real models?</summary>
-        <p>No. The demo is a browser simulation of OpenCode Desktop with ATool: it runs entirely in your browser, makes no network requests and has no backend, API keys or model access. It is designed to teach every ATool workflow before you install. To use real OpenCode and Antigravity models, <a href="#install">install ATool locally</a>.</p>
+        <p>Two modes, both fully in your browser. <strong>Real UI · Beta</strong> runs the actual OpenCode V2.6.6 web UI bundle and the real ATool Desktop plugin files, but every API call is answered by a local Service Worker mock: projects, sessions, quota, updates and streamed replies are synthetic and no model or network backend is involved. The <strong>lightweight simulation</strong> is a small hand-built playground that teaches the same workflows instantly. Neither mode installs OpenCode, requests credentials or calls a model. To use real OpenCode, Zen or Antigravity, <a href="#install">install ATool locally</a>.</p>
       </details>
       <details class="faq">
         <summary>Does the demo store or send anything?</summary>
-        <p>Only your theme, ATool preferences, install-checklist ticks and tour completion are stored in <code>localStorage</code> in your own browser. No credentials are requested, no analytics run and nothing is sent anywhere. “Reset demo” clears all of it.</p>
+        <p>The mock backend answers <code>/api/*</code> entirely inside your browser; it makes no network requests for data, models or credentials. The real UI keeps its tabs, layout, plugin approval and ATool welcome state in your browser's <code>localStorage</code> / IndexedDB, and the lightweight simulation stores theme, preferences, checklist ticks and tour progress in <code>localStorage</code>. No credentials are requested, no analytics run and nothing is sent anywhere. The static UI files themselves are loaded from this website (about 45 MB on the first real-UI visit).</p>
+      </details>
+      <details class="faq">
+        <summary>How does the real UI demo work without installing OpenCode?</summary>
+        <p>The site serves the unmodified MIT-licensed OpenCode V2 web UI bundle (WebAssembly + Rune) and the real <code>app/gui</code> ATool plugin files from <a href="demo/opencode/README.md">this folder</a>. A page-scoped Service Worker intercepts the OpenCode HTTP API, plugin RPCs and SSE stream and answers them with synthetic fixtures. The browser executes the real interface code on your own hardware; the backend data and replies are simulated, clearly labeled, and reset with <strong>Reset demo</strong>.</p>
       </details>
       <details class="faq">
         <summary>Why is Direct mode shown as “not ToS-compliant”?</summary>
