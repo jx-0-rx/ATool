@@ -4,6 +4,10 @@ All notable changes to ATool are documented in this file.
 
 ## [Unreleased] - 2026-12-22
 
+### Fixed
+
+- **Automatic update download no longer blocked by a stale daily cache**: the TUI startup check (`notifyAvailableUpdate` in `app/src/tui.tsx`) now forces a fresh release check with `checkForUpdateCached({ force: true })`. Previously a cached "up to date" result (for example `currentVersion: 0.5.1`, `latestVersion: 0.5.0`, `updateAvailable: false`) was reused for 24 hours, so a later release such as v0.5.2 produced no startup toast and no automatic download even with `Auto-download updates: On`; manual `/agy-update` bypassed the cache and found it. The automatic `downloadUpdate` RPC also retries briefly (5 attempts with backoff) while the background server plugin finishes loading on cold starts. The cache remains for once-per-version toast deduplication.
+
 ### Changed
 
 - **Visual Lab now shows only the official OpenCode UI**: removed the browser recreations of the OpenCode CLI TUI and Android app, `bridge.html`, their styles, handlers, strings and claims. The Visual Lab embeds the unmodified OpenCode V2.6.6 web UI bundle and the real ATool Desktop plugin (`app/gui/`) on the mock Service Worker, with **OpenCode App** (desktop layout) and **OpenCode Web · Phone** (the same official responsive UI at a phone-width viewport). The native OpenCode CLI (Bun/OpenTUI) and Android app (Kotlin/Jetpack Compose) are separate native clients and are linked, not emulated.
