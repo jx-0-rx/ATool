@@ -9,7 +9,7 @@ A set of **clean SVG silhouettes** (viewBox `24×24`, `currentColor`) built from
 | `claude` | `claude.svg` | Official Claude star (`antigravity.google/assets/image/icons/models/claude.svg`) |
 | `openai` | `openai.svg` | Official OpenAI blossom (`openai.com/favicon.svg`) |
 
-`originales/` keeps the complete official files used as reference (for consultation/regeneration only). `custom/` keeps the previous custom icon set.
+`originales/` keeps the complete official files used as reference (for consultation/regeneration only).
 
 ## Files per model
 

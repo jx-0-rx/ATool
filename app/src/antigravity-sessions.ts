@@ -836,21 +836,3 @@ export async function loadAntigravitySessionImport(
   const steps = await loadAntigravitySessionSteps(session)
   return buildSessionImport(session, steps, options)
 }
-
-export async function findAntigravitySession(
-  query: string,
-  options?: ListAntigravitySessionsOptions,
-): Promise<AntigravitySessionSummary | undefined> {
-  const sessions = await listAntigravitySessions(options)
-  const normalized = query.trim().toLowerCase()
-  if (!normalized) return undefined
-  const exact = sessions.find((session) => session.id.toLowerCase() === normalized)
-  if (exact) return exact
-  const matches = sessions.filter(
-    (session) =>
-      session.id.toLowerCase().includes(normalized) ||
-      session.title.toLowerCase().includes(normalized) ||
-      session.preview.toLowerCase().includes(normalized),
-  )
-  return matches.length === 1 ? matches[0] : undefined
-}

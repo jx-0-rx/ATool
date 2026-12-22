@@ -1,7 +1,7 @@
 #:schema ../plugin.schema.json
 id = "antigravity-local"
 name = "ATool"
-version = "0.5.4"
+version = "0.5.5"
 contract = "1.22"
 description = "Google Antigravity inside OpenCode: limits, Direct/ACP mode and provider status"
 entry = "init.js"

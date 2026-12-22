@@ -1,6 +1,3 @@
-import fs from "node:fs"
-import path from "node:path"
-
 export function formatReleaseNotes(markdown: string): string {
   const lines = String(markdown ?? "")
     .replace(/\r\n?/g, "\n")

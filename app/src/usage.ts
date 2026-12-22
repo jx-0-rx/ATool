@@ -107,12 +107,6 @@ export interface RunAgyUsageOptions {
   readonly forceRefresh?: boolean
 }
 
-/** Clears the in-memory quota cache (used by tests and diagnostics). */
-export function clearUsageCache(): void {
-  usageCache.clear()
-  usageRequests.clear()
-}
-
 function startUsageRequest(binary: string, options?: RunAgyUsageOptions): Promise<UsageGroup[]> {
   const inflight = usageRequests.get(binary)
   if (inflight) return inflight
@@ -233,17 +227,6 @@ export function buildLanguageUsage(
     outputTokens: { total: outputTotal, text, reasoning },
     ...(r ? { raw: r as Record<string, any> } : {}),
   }
-}
-
-export interface NativeUsage {
-  contextTokens?: number
-  inputTokens?: number
-  outputTokens?: number
-  nonCachedInputTokens?: number
-  cacheReadInputTokens?: number
-  cacheWriteInputTokens?: number
-  reasoningTokens?: number
-  totalTokens?: number
 }
 
 export interface CumulativeProviderUsage {
@@ -525,16 +508,16 @@ function readStatsList(): ProviderSessionStats[] {
   }
 }
 
-/** Reads the accurate per-session stats written by the native provider. */
+/** Reads the accurate per-session stats written by the Direct provider. */
 export function readProviderStats(): ProviderSessionStats[] {
   return readStatsList().sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
 }
 
 /**
- * Records usage for a primary turn of the native provider. Accumulates session
- * totals (including equivalent API cost at official rates) and keeps the last
- * turn with context used/size, cache, and raw ACP usage. Best-effort write: it
- * must never break a response.
+ * Records usage for a primary Direct turn. Accumulates session totals
+ * (including equivalent API cost at official rates) and keeps the last turn
+ * with context used/size, cache, and raw usage. Best-effort write: it must
+ * never break a response.
  */
 export function recordProviderTurn(turn: ProviderTurnStats): ProviderSessionStats | undefined {
   try {
@@ -588,68 +571,6 @@ export function recordProviderTurn(turn: ProviderTurnStats): ProviderSessionStat
   } catch {
     return undefined
   }
-}
-
-/**
- * Builds the native `@opencode/ai` Usage shape for `StreamEvent.finish`.
- * Prefers ACP's real raw usage (uncached input, cache reads/writes and output)
- * and keeps `usage_update.used` only as `contextTokens`/fallback. Previously
- * `contextUsed` overrode inputTokens, so OpenCode displayed context occupancy
- * instead of real consumption and hid cache reads.
- */
-export function buildNativeUsage(raw?: AcpPromptUsage, contextUsed?: number): NativeUsage {
-  const r = raw as (AcpPromptUsage & Record<string, unknown>) | undefined
-  const num = (value: unknown): number | undefined =>
-    typeof value === "number" && Number.isFinite(value) ? value : undefined
-
-  const rawInput = num(r?.inputTokens) ?? num(r?.input_tokens)
-  const rawOutput = num(r?.outputTokens) ?? num(r?.output_tokens)
-  const rawTotal = num(r?.totalTokens) ?? num(r?.total_tokens)
-  const rawCacheRead = num(r?.cachedReadTokens) ?? num(r?.cached_read_tokens)
-  const rawCacheWrite = num(r?.cachedWriteTokens) ?? num(r?.cached_write_tokens)
-  const reasoning = num(r?.thoughtTokens) ?? num(r?.thought_tokens)
-
-  const derivedInput =
-    rawInput ?? (rawTotal !== undefined && rawOutput !== undefined ? Math.max(0, rawTotal - rawOutput) : undefined)
-  const context = typeof contextUsed === "number" && contextUsed > 0 ? contextUsed : undefined
-
-  let inputTotal: number | undefined
-  let nonCached: number | undefined
-  let cacheRead = rawCacheRead
-  let cacheWrite = rawCacheWrite
-
-  if (derivedInput !== undefined) {
-    nonCached = derivedInput
-    cacheRead = rawCacheRead
-    cacheWrite = rawCacheWrite
-    inputTotal = derivedInput + (rawCacheRead ?? 0) + (rawCacheWrite ?? 0)
-  } else if (context !== undefined) {
-    inputTotal = context
-    cacheRead = rawCacheRead !== undefined ? Math.min(rawCacheRead, inputTotal) : rawCacheRead
-    cacheWrite =
-      rawCacheWrite !== undefined
-        ? Math.min(rawCacheWrite, Math.max(0, inputTotal - (cacheRead ?? 0)))
-        : rawCacheWrite
-    nonCached = Math.max(0, inputTotal - (cacheRead ?? 0) - (cacheWrite ?? 0))
-  }
-
-  const total =
-    rawTotal ?? (inputTotal !== undefined && rawOutput !== undefined ? inputTotal + rawOutput : undefined)
-
-  const usage: NativeUsage = {}
-  // OpenCode rescales billed tokens to `contextTokens` when both are present.
-  // Keep it equal to the real prompt size (uncached + cache read + cache write)
-  // so the displayed tokens stay the billed usage instead of being resized to
-  // ACP's context-occupancy estimate.
-  if (inputTotal !== undefined) usage.contextTokens = inputTotal
-  if (inputTotal !== undefined) usage.inputTokens = inputTotal
-  if (rawOutput !== undefined) usage.outputTokens = rawOutput
-  if (nonCached !== undefined) usage.nonCachedInputTokens = nonCached
-  if (cacheRead !== undefined) usage.cacheReadInputTokens = cacheRead
-  if (cacheWrite !== undefined) usage.cacheWriteInputTokens = cacheWrite
-  if (reasoning !== undefined) usage.reasoningTokens = reasoning
-  if (total !== undefined) usage.totalTokens = total
-  return usage
 }
 
 const TITLE_MAX_LENGTH = 60

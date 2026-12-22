@@ -8,14 +8,7 @@ import {
   resolveVariantModelMeta,
   type CatalogModelInfo,
 } from "../src/model-meta.ts"
-import {
-  DirectTokenProvider,
-  decodeJwtExpiry,
-  parseAntigravityCredential,
-  readAntigravityCredential,
-  type DirectTokenProviderOptions,
-  type StoredAntigravityCredential,
-} from "../src/agy-auth.ts"
+import { DirectTokenProvider } from "../src/agy-auth.ts"
 import { buildAgyCliUserAgent, detectAgyBuildInfo } from "../src/agy-version.ts"
 
 const SE = StreamEvent as any
@@ -25,18 +18,6 @@ export const DIRECT_ENDPOINT =
 export const DIRECT_PROJECT = "aicode-consumers"
 export const DIRECT_METADATA_KEY = "antigravity"
 export const SKIP_THOUGHT_SIGNATURE = "skip_thought_signature_validator"
-/** Generic fallback if the agent catalog has not yet provided model limits. */
-export const DIRECT_CONTEXT_WINDOW = 1_048_576
-export const DIRECT_DEFAULT_OUTPUT_TOKENS = 65_536
-
-export {
-  DirectTokenProvider,
-  decodeJwtExpiry,
-  parseAntigravityCredential,
-  readAntigravityCredential,
-  type DirectTokenProviderOptions,
-  type StoredAntigravityCredential,
-}
 
 export const DIRECT_VARIANTS = ["minimal", "low", "medium", "high", "xhigh", "max"] as const
 export type DirectVariant = (typeof DIRECT_VARIANTS)[number] | (string & {})
@@ -56,11 +37,6 @@ type StreamEventValue = ReturnType<typeof StreamEvent.finish> | ReturnType<typeo
 // ---------------------------------------------------------------------------
 // Variants and real Cloud Code model
 // ---------------------------------------------------------------------------
-
-export function normalizeDirectVariant(value: unknown): DirectVariant {
-  const normalized = typeof value === "string" ? value.trim().toLowerCase() : ""
-  return normalized || "medium"
-}
 
 export function resolveDirectVariant(
   modelID: string,
@@ -885,10 +861,6 @@ export function buildToolRegistry(requestTools: unknown, messages: readonly any[
   }
 }
 
-export function collectToolDefinitions(tools: unknown, namespacePath: readonly string[] = []): FlatToolDefinition[] {
-  return assignApiNames(collectRawToolDefinitions(tools, namespacePath))
-}
-
 export function apiToolNameForPart(part: any, names: ToolNameMap): string {
   const plain = typeof part?.name === "string" ? part.name : "tool"
   const namespace = typeof part?.namespace === "string" && part.namespace ? part.namespace : undefined
@@ -1297,13 +1269,11 @@ function buildDirectPayload(args: DirectRequestArgs, config: DirectPayloadConfig
         : runtimeMeta.output,
   }
 
-  let includeThoughts = true
   if ((config.thinking === "gemini" || config.thinking === "claude") && agentSupportsThinking) {
     const thinkingConfig: Record<string, any> = {
       includeThoughts:
         typeof nativeThinking?.includeThoughts === "boolean" ? nativeThinking.includeThoughts : true,
     }
-    includeThoughts = thinkingConfig.includeThoughts
     const nativeBudget =
       typeof nativeThinking?.thinkingBudget === "number" && Number.isFinite(nativeThinking.thinkingBudget)
         ? nativeThinking.thinkingBudget
@@ -1964,24 +1934,6 @@ export class DirectSseSession {
     this.capture.finishEvent = finishEvent
     yield finishEvent
   }
-}
-
-export async function* translateDirectSse(
-  payloads: AsyncIterable<any>,
-  meta: DirectSseMeta,
-  capture: DirectStreamCapture = {},
-): AsyncGenerator<StreamEventValue> {
-  const session = new DirectSseSession(meta, capture)
-  yield* session.push(payloads)
-  if (session.continuationToken) {
-    throw new AIError({
-      reason: new AIError.Provider({
-        message: "The Gemini response requires continuation and there is no continuation handler.",
-        problem: "incomplete-stream",
-      }),
-    })
-  }
-  yield* session.finish()
 }
 
 function isQuotaOrAuthText(message: string, status?: number): boolean {

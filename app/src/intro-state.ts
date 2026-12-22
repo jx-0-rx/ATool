@@ -64,9 +64,3 @@ export function markIntroShown(version: string, options: IntroStateOptions = {})
   } catch {}
   return state
 }
-
-export function clearIntroState(options: IntroStateOptions = {}): void {
-  try {
-    fs.rmSync(resolveIntroStateFile(options), { force: true })
-  } catch {}
-}

@@ -871,7 +871,7 @@ module.exports = plugin.defineWindow((ctx) => {
   function showIntroDialog() {
     if (disposed) return Promise.resolve();
     const info = state.updateInfo || {};
-    const version = info.installedVersion || info.currentVersion || "0.5.4";
+    const version = info.installedVersion || info.currentVersion || "0.5.5";
     const agyVersion =
       state.status && typeof state.status.agyVersion === "string" ? state.status.agyVersion.trim() : "";
     const body = [
