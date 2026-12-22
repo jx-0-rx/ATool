@@ -10,10 +10,10 @@
 
 Two real web-research runs were compared on the same account with Gemini 4 Neon (XHigh). The Direct-mode run was a much heavier version of the research task, yet it finished faster and consumed a much smaller share of the 5-hour quota.
 
-| Run | Workload | Wall time | 5-hour quota used |
-| --- | --- | ---: | ---: |
-| ACP (`agy acp`) | 1,144 threads covering the last 5 days, 1 platform, 1 forum | 46 min | 73% |
-| Direct (OpenCode loop) | 12,728 threads covering the last 13 months across 10 platforms, 32 expanded megathreads, and 200 full post bodies downloaded and classified | 32 min | 15% |
+| Run | Workload | Wall time | 5-hour quota used | Weekly quota used |
+| --- | --- | ---: | ---: | ---: |
+| ACP (`agy acp`) | 1,144 threads covering the last 5 days, 1 platform, 1 forum | 46 min | 73% | ~19% |
+| Direct (OpenCode loop) | 12,728 threads covering the last 13 months across 10 platforms, 32 expanded megathreads, and 200 full post bodies downloaded and classified | 32 min | 15% | 3% |
 
 The "15x larger" description is an estimate of the difference in scope between the two runs (source coverage and volume), not a controlled normalized metric.
 
@@ -62,7 +62,7 @@ Caveats:
 
 ## Practical implications
 
-- Long research and tool-heavy sessions can complete substantially more work before hitting the 5-hour quota window in Direct mode.
+- Long research and tool-heavy sessions can complete substantially more work before hitting the 5-hour or weekly quota windows in Direct mode: the Direct run used 15% of the 5-hour quota and 3% of the weekly quota, versus 73% and ~19% for ACP on the smaller task.
 - The same efficiency applies to large codebases and large sessions, and to using ATool to inspect or extend ATool's own codebase.
 - The author reports deeper results on the larger Direct run. Any link to higher coding precision is a practical expectation from running longer and deeper within the same quota, not a controlled coding benchmark in this report.
 - ACP remains the fallback and the supported route when ToS compliance is required.
