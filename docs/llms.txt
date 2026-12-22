@@ -78,7 +78,7 @@ The TUI equivalent is `/agy-update uninstall` (RPC `antigravity-local/uninstallA
 - `node install.mjs install|uninstall|check [--config-dir PATH] [--transport direct|acp] [--no-reload]`
 - `OPENCODE_CONFIG_DIR` / `ATOOL_CONFIG_DIR`: override OpenCode config directory
 - `ANTIGRAVITY_CREDENTIAL_JSON`: override the `agy` keychain credential (JSON)
-- `ATOOL_ARCHIVE_URL`, `ATOOL_CONFIG_DIR`, `ATOOL_NO_RELOAD=1`: online bootstrap overrides
+- `ATOOL_ARCHIVE_URL`, `ATOOL_CONFIG_DIR`, `ATOOL_TRANSPORT` (`acp` or `direct`), `ATOOL_NO_RELOAD=1`: online bootstrap overrides
 
 ## TUI commands
 

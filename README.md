@@ -16,7 +16,13 @@
 
 ATool is a local **Google Antigravity** integration for **OpenCode V2**. It adds an `antigravity` provider backed by OpenCode's AI SDK plugin runtime and a companion plugin that reuse your existing `agy` session, expose discovered models and reasoning variants in OpenCode, and can run each turn in **Direct** mode (OpenCode owns the harness) or **ACP** mode (`agy acp` as fallback).
 
-It is an unofficial community project, not affiliated with Google or OpenCode. Website and visual overview: **[jx-0-rx.github.io/ATool](https://jx-0-rx.github.io/ATool/)**.
+It is an unofficial community project, not affiliated with Google or OpenCode. Website, interactive **Beta • Demo** and visual overview: **[jx-0-rx.github.io/ATool](https://jx-0-rx.github.io/ATool/)**.
+
+## Interactive website (Beta • Demo)
+
+The GitHub Pages site is now fully interactive. Its **Beta • Demo** simulates OpenCode Desktop with ATool completely in your browser: switch Direct/ACP from the titlebar pill, open the composer popover, assign task plans (and watch handoff plans advance after a turn), import conversations, simulate Antigravity sync edits with and without overwrite, configure the Orchestrator, download/install/roll back updates, change all 14 preferences, use the `Ctrl+K` palette, start a `+ New task`, and take a 7-step guided tour. The TUI simulator shares state with the Desktop demo, the 5-hop delegation chain unlocks the real live-test artifacts and a playable offline game, and the install configurator builds the exact command for your OS, method, transport and config directory.
+
+The demo is **simulation only**: there is no backend, no model request, no credentials and `site.js` makes no network requests. Only theme, preferences, checklist items and tour completion are stored in the browser's `localStorage`.
 
 ## Highlights
 
@@ -118,6 +124,16 @@ curl -fsSL https://jx-0-rx.github.io/ATool/install-online.sh | bash
 ```
 
 The bootstrap downloads the latest release (`ATool.zip` on Windows, `ATool.tar.gz` on Linux/macOS), extracts it to a temporary folder, runs the cross-platform `install.mjs` installer, and removes the temporary files. AI agents can follow the machine-readable guide at [llms.txt](https://jx-0-rx.github.io/ATool/llms.txt), the step-by-step [agent-install.md](https://jx-0-rx.github.io/ATool/agent-install.md), or the repository-level [AGENTS.md](AGENTS.md).
+
+The online scripts take no command-line flags, but optionally forward `ATOOL_TRANSPORT` (`acp` or `direct`) and `ATOOL_CONFIG_DIR` to `install.mjs`:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -Command '$env:ATOOL_TRANSPORT=''acp''; irm https://jx-0-rx.github.io/ATool/install-online.ps1 | iex'
+```
+
+```bash
+curl -fsSL https://jx-0-rx.github.io/ATool/install-online.sh | ATOOL_TRANSPORT=acp bash
+```
 
 ### Manual install
 

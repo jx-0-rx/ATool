@@ -27,11 +27,16 @@ jobs:
           node --check app/gui/format.js
           node --check app/gui/render.js
           node --check app/scripts/opencode-delegate.mjs
+          node --check docs/site.js
+          node --check .github/scripts/smoke-site.mjs
           bash -n install.sh uninstall.sh check.sh docs/install-online.sh
           echo "OK Node and shell syntax"
 
       - name: Desktop GUI plugin contract test
         run: node .github/scripts/smoke-gui.cjs
+
+      - name: Interactive website smoke test
+        run: node .github/scripts/smoke-site.mjs
 
       - name: Validate PowerShell scripts
         shell: pwsh
@@ -101,6 +106,9 @@ jobs:
             'app/src/runtime.ts',
             'app/assets/icons/sprite.svg',
             'docs/index.html',
+            'docs/site.css',
+            'docs/site.js',
+            'docs/demo/minecraft.html',
             'docs/intro.svg',
             'docs/atool.svg',
             'docs/architecture.svg',

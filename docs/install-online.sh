@@ -73,6 +73,9 @@ ARGS=(install)
 if [ -n "${ATOOL_CONFIG_DIR:-}" ]; then
   ARGS+=(--config-dir "$ATOOL_CONFIG_DIR")
 fi
+if [ -n "${ATOOL_TRANSPORT:-}" ]; then
+  ARGS+=(--transport "$ATOOL_TRANSPORT")
+fi
 if [ "${ATOOL_NO_RELOAD:-0}" = "1" ]; then
   ARGS+=(--no-reload)
 fi
