@@ -345,6 +345,19 @@ importScripts("./mock-fixtures.js");
       pluginGuiPromise = fetch(new URL("fixtures/plugin-gui.json", SCOPE).href).then((r) => {
         if (!r.ok) throw new Error("plugin-gui fixture missing: " + r.status);
         return r.json();
+      }).then((doc) => {
+        // Keep the trust dialog's source URL clean and relative: the fixture is
+        // captured from a Windows install, where absolute drive paths joined
+        // against the site URL render as malformed links in the browser demo.
+        try {
+          const pkg = "plugins/antigravity-local";
+          if (doc && doc.location) doc.location.directory = pkg;
+          if (doc && doc.data) {
+            doc.data.directory = `${pkg}/gui`;
+            if (typeof doc.data.manifest === "string") doc.data.manifest = `${pkg}/gui/plugin.toml`;
+          }
+        } catch {}
+        return doc;
       }).catch((e) => { pluginGuiPromise = null; throw e; });
     }
     return pluginGuiPromise;

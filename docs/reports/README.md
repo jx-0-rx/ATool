@@ -1,6 +1,6 @@
 # ATool v0.5.0 reports
 
-Sanitized development reports included with the v0.5.0 release (local user paths replaced with `%USERPROFILE%`):
+Sanitized development reports included with the v0.5.0 release (local user paths replaced with `%USERPROFILE%`, machine PIDs redacted):
 
 - [v0.5.0-log.md](v0.5.0-log.md) - complete release and development log (import/sync, UI, sidebar, remote commands, reasoning variants, Gemini tool calling).
 - [tui-runtime-test-report.md](tui-runtime-test-report.md) - OpenTUI host-runtime harness passes, including model panel, sidebar ring/visibility/format and remote command checks.
