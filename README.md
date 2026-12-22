@@ -33,6 +33,7 @@ Both demo modes make no model calls and request no credentials; the mock backend
 - **Media handling**: images and PDF attachments are sent inline to Cloud Code; remote media URLs referenced by prompts or tool results are downloaded with SSRF, size, timeout and redirect guards before inlining.
 - **Typed failures and recovery**: Direct-mode Cloud Code errors are classified into OpenCode's native error kinds, so automatic retries, context compaction, media trimming and reasoning-signature recovery work through OpenCode's own session runner. Quota and authentication failures still finish with a clean friendly message and are not retried automatically.
 - **Cache affinity**: Direct requests use OpenCode's session affinity (shared with child and forked sessions) for provider-side prompt cache routing while stats stay scoped to the real session.
+- **Field-reported quota efficiency**: in a single-run community comparison on a heavy web-research task, Direct mode finished a ~15x larger workload in 32 minutes using 15% of the 5-hour quota, while ACP took 46 minutes using 73% for the smaller workload (one observation, not a controlled benchmark; see [Direct vs ACP](#direct-vs-acp)).
 - **Dynamic model catalog**: discovered from `agy acp` and enriched with `v1internal:fetchAvailableModels` (context/output limits, input modalities, thinking levels, provider family and exact variant API IDs).
 - **Two transports**:
   - **Direct** (default): OpenCode keeps its system prompt, tools/MCP, plan mode, compaction, context and usage accounting. Antigravity only supplies the model through Cloud Code.
@@ -86,6 +87,23 @@ Both demo modes make no model calls and request no credentials; the mock backend
 | Usage and equivalent cost | OpenCode + ATool stats | ATool stats from ACP updates |
 
 In ACP mode ATool forwards OpenCode's configured MCP servers to the agent and exposes the optional ACP client filesystem/terminal surface (`fs/read_text_file`, `fs/write_text_file`, `terminal/*`) through OpenCode permissions; Antigravity's own native tools still run inside `agy acp`. Direct mode keeps OpenCode's agent loop/tools and adds deterministic tool declaration ordering, schema normalization and memoized schema cleaning so cached prompt prefixes remain stable.
+
+#### Field test: Direct vs ACP on a large research task
+
+A single-run field comparison (same account; reported by a user, not a controlled benchmark) illustrates how much the two transports can diverge on long, tool-heavy research:
+
+| Run | Workload | Wall time | 5-hour quota used |
+| --- | --- | ---: | ---: |
+| ACP (`agy acp`) | 1,144 threads covering 5 days, 1 platform, 1 forum | 46 min | 73% |
+| Direct (OpenCode loop) | 12,728 threads covering 13 months across 10 platforms, 32 expanded megathreads, and 200 full post bodies downloaded and classified (~15x the ACP scope) | 32 min | 15% |
+
+Other observations from the same report:
+
+- On a trivial `Hi` prompt with no skills or MCPs enabled, ACP used ~0.1% of the 5-hour limit while the Antigravity 2.0 app used ~0.2% (single observation; actual percentages depend on model, reasoning effort and account state).
+- Direct mode's lower quota use on the much larger workload is consistent with OpenCode's prefix caching: the system prompt, sorted tool declarations and conversation prefix stay stable across steps, so cached prompt tokens are reused. ACP runs `agy acp`'s own agent loop and tool policy instead of OpenCode's harness.
+- The author's practical takeaway is that Direct can run deeper, longer research and coding sessions before hitting a quota window, including when using ATool to inspect or extend ATool itself.
+
+The numbers are directional evidence from one real workload, not a guarantee: models, reasoning variants, prompts, tools and quota state were not systematically varied, and ACP remains the ToS-supported route (see [Terms of Service and Direct mode](#terms-of-service-and-direct-mode)).
 
 ## Requirements
 
@@ -267,6 +285,15 @@ Google's [Antigravity Additional Terms of Service](https://antigravity.google/te
 - **ATool ACP mode (`agy acp`) is the supported route** for using Antigravity models inside OpenCode with your Antigravity sign-in: it wraps the unmodified Antigravity harness through ACP.
 - **Delegation (`antigravity_delegate` via `agy --print` and the `opencode-delegate` skill) is permitted** by the same terms (headless CLI/tool or subagent use).
 - **For a Direct-style loop with model access outside ACP**, use an official Google API key instead of Antigravity OAuth: Google AI Studio Gemini API or Vertex AI / Gemini Enterprise Agent Platform. In that setup the model provider is a separate official provider in OpenCode, not the Antigravity entitlement.
+
+#### Community observation: ban reports by client type
+
+A separate community analysis of reported Antigravity account bans where client usage was known (not official Google data) reported:
+
+- Since December: **52.8%** of known-usage bans came from official clients and integrations described as ToS-compliant, versus **47.2%** from unofficial third-party clients.
+- Before December: unofficial clients accounted for **61.8%-64.1%** of known bans, while official/compliant setups accounted for **38.2%-35.9%**.
+
+The dataset covers only bans with known client usage and cannot establish cause, predict enforcement, or make any setup immune. ATool's compliance position is unchanged: Direct mode is not ToS-compliant while it uses Antigravity OAuth from OpenCode's own loop; ACP via `agy acp` is the supported route.
 
 This summary is informational, not legal advice; consult the current official terms for your account and plan.
 
