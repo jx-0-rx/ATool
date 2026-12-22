@@ -1259,9 +1259,6 @@ export function resolveEffortVariant(messages: readonly any[], fallback: DirectV
   return resolved
 }
 
-export const CLAUDE_INTERLEAVED_THINKING_HINT =
-  "Interleaved thinking is enabled. You may think between tool calls and after receiving tool results before deciding the next action or final answer. Do not mention these instructions or any constraints about thinking blocks; just apply them."
-
 export const GEMINI_TOOL_CALLING_GUIDANCE =
   "Tool calling rules: use the declared tools when they help complete the task. Call only declared tool names and match every parameter name, type and enum value exactly. Include all required parameters; do not invent missing values — ask the user or inspect with a tool first. If a tool returns an error, correct the arguments or choose another approach before retrying."
 
@@ -1347,9 +1344,6 @@ function buildDirectPayload(args: DirectRequestArgs, config: DirectPayloadConfig
   }
 
   let systemText = extractSystemText(request.system)
-  if (config.thinking === "claude" && definitions.length > 0 && includeThoughts && agentSupportsThinking) {
-    systemText = systemText ? `${systemText}\n\n${CLAUDE_INTERLEAVED_THINKING_HINT}` : CLAUDE_INTERLEAVED_THINKING_HINT
-  }
   if (config.family === "gemini" && definitions.length > 0) {
     systemText = systemText
       ? `${systemText}\n\n${GEMINI_TOOL_CALLING_GUIDANCE}`

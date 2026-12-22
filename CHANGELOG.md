@@ -2,6 +2,12 @@
 
 All notable changes to ATool are documented in this file.
 
+## [0.5.4] - 2026-12-22
+
+### Fixed
+
+- **Claude Direct mode no longer fails with HTTP 429**: the Direct Claude request no longer appends the extra `Interleaved thinking is enabled...` paragraph to `systemInstruction`. Antigravity's Claude gateway rejects that injected paragraph with `RESOURCE_EXHAUSTED` (HTTP 429), even when Claude/GPT quota is available; native `thinkingConfig` and the `anthropic-beta: interleaved-thinking-2025-05-14` header remain. Verified live in Direct mode with Claude Sonnet 5.5 (low) and Claude Opus 5.5 (low) returning normal replies.
+
 ## [0.5.3] - 2026-12-22
 
 ### Fixed

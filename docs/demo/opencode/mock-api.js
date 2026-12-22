@@ -22,7 +22,7 @@ importScripts("./mock-fixtures.js");
     mode: "direct",
     task: { plan: "", pending: "", sessionID: "" },
     sync: { enabled: false, scope: "off", stores: [], overwrite: false, links: 0, paused: 0, watcher: false, baselineAt: F.now, updatedAt: F.now },
-    updates: { installed: "0.5.3", previous: "", rollbackAvailable: false, staged: "", latest: "0.5.3", checked: null, message: "" },
+    updates: { installed: "0.5.4", previous: "", rollbackAvailable: false, staged: "", latest: "0.5.4", checked: null, message: "" },
     orchestrator: {
       current: { plannerLabel: "", executorLabel: "", plannerModelID: "", plannerEffort: "", executorModelID: "", executorEffort: "" },
       candidates: [
@@ -39,7 +39,7 @@ importScripts("./mock-fixtures.js");
     state.mode = "direct";
     state.task = { plan: "", pending: "", sessionID: "" };
     state.sync = { enabled: false, scope: "off", stores: [], overwrite: false, links: 0, paused: 0, watcher: false, baselineAt: F.now, updatedAt: F.now };
-    state.updates = { installed: "0.5.3", previous: "", rollbackAvailable: false, staged: "", latest: "0.5.3", checked: null, message: "" };
+    state.updates = { installed: "0.5.4", previous: "", rollbackAvailable: false, staged: "", latest: "0.5.4", checked: null, message: "" };
     state.orchestrator.current = { plannerLabel: "", executorLabel: "", plannerModelID: "", plannerEffort: "", executorModelID: "", executorEffort: "" };
     state.imported = [];
     state.sessions = JSON.parse(JSON.stringify(F.sessions));
@@ -197,7 +197,7 @@ importScripts("./mock-fixtures.js");
       }
       case "rollbackUpdate": {
         if (!state.updates.rollbackAvailable) return { error: "No rollback backup available" };
-        const prev = state.updates.previous || "0.5.2";
+        const prev = state.updates.previous || "0.5.3";
         state.updates.installed = prev;
         state.updates.previous = "";
         state.updates.rollbackAvailable = false;
@@ -233,10 +233,10 @@ importScripts("./mock-fixtures.js");
   function releaseNotes() {
     return [
       {
-        tag: "v0.5.3",
-        version: "0.5.3",
-        name: "ATool v0.5.3 — Public release notes (simulated feed)",
-        url: "https://github.com/jx-0-rx/ATool/releases/tag/v0.5.3",
+        tag: "v0.5.4",
+        version: "0.5.4",
+        name: "ATool v0.5.4 — Public release notes (simulated feed)",
+        url: "https://github.com/jx-0-rx/ATool/releases/tag/v0.5.4",
         publishedAt: new Date(F.now).toISOString(),
         prerelease: false,
         notes: "Simulated release notes for the browser demo. No download or installation happens in this demo.",
@@ -246,7 +246,7 @@ importScripts("./mock-fixtures.js");
 
   function logText() {
     return [
-      "2026-01-01T00:00:00Z [update] OK version=0.5.3 source=demo",
+      "2026-01-01T00:00:00Z [update] OK version=0.5.4 source=demo",
       "2026-01-01T00:00:00Z [mode] OK transport=direct",
       "2026-01-01T00:00:00Z [demo] INFO in-browser mock backend (no real commands were executed)",
     ].join("\n");
