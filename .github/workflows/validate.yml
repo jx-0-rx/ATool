@@ -22,8 +22,16 @@ jobs:
           set -e
           node --check install.mjs
           node --check .github/scripts/smoke-installer.mjs
+          node --check .github/scripts/smoke-gui.cjs
+          node --check app/gui/init.js
+          node --check app/gui/format.js
+          node --check app/gui/render.js
+          node --check app/scripts/opencode-delegate.mjs
           bash -n install.sh uninstall.sh check.sh docs/install-online.sh
           echo "OK Node and shell syntax"
+
+      - name: Desktop GUI plugin contract test
+        run: node .github/scripts/smoke-gui.cjs
 
       - name: Validate PowerShell scripts
         shell: pwsh
@@ -64,11 +72,23 @@ jobs:
             'docs/llms.txt',
             'docs/agent-install.md',
             'app/package.json',
+            'app/gui/plugin.toml',
+            'app/gui/init.js',
+            'app/gui/format.js',
+            'app/gui/render.js',
+            'app/gui/icons/atool.svg',
             'app/provider/provider.mjs',
             'app/provider/provider.ts',
             'app/provider/direct.ts',
             'app/provider/provider.d.mts',
             'app/src/index.ts',
+            'app/src/antigravity-delegate.ts',
+            'app/src/opencode-service.ts',
+            'app/src/intro-state.ts',
+            'app/scripts/opencode-delegate.mjs',
+            'app/antigravity-plugin/plugin.json',
+            'app/antigravity-plugin/rules/AGENTS.md',
+            'app/antigravity-plugin/skills/opencode-delegate/SKILL.md',
             'app/src/direct-language-model.ts',
             'app/src/tui.tsx',
             'app/src/tui.ts',
@@ -81,7 +101,8 @@ jobs:
             'app/src/runtime.ts',
             'app/assets/icons/sprite.svg',
             'docs/index.html',
-            'docs/banner.svg',
+            'docs/intro.svg',
+            'docs/atool.svg',
             'docs/architecture.svg',
             'docs/tui.svg',
             'docs/icons.svg',
@@ -109,7 +130,7 @@ jobs:
             [xml](Get-Content $_.FullName -Raw) | Out-Null
             $svgCount++
           }
-          foreach ($svg in @('docs/banner.svg', 'docs/architecture.svg', 'docs/tui.svg', 'docs/icons.svg', 'docs/favicon.svg')) {
+          foreach ($svg in @('docs/intro.svg', 'docs/atool.svg', 'docs/architecture.svg', 'docs/tui.svg', 'docs/icons.svg', 'docs/favicon.svg', 'app/gui/icons/atool.svg')) {
             [xml](Get-Content $svg -Raw) | Out-Null
           }
           Write-Host "OK SVG files: $svgCount icon files + docs"
@@ -141,9 +162,12 @@ jobs:
           TMP="$(mktemp -d)"
           bash install.sh --config-dir "$TMP/config" --no-reload
           test -f "$TMP/config/antigravity-local/provider/provider.mjs"
+          test -f "$TMP/config/antigravity-local/gui/plugin.toml"
+          test -L "$TMP/config/node_modules/opencode-antigravity-local"
           bash check.sh --config-dir "$TMP/config" >/dev/null
           bash uninstall.sh --config-dir "$TMP/config" --no-reload
           test ! -e "$TMP/config/antigravity-local"
+          test ! -e "$TMP/config/node_modules/opencode-antigravity-local"
           rm -rf "$TMP"
 
       - name: Smoke test PowerShell wrappers (Windows)
@@ -153,6 +177,8 @@ jobs:
           $cfg = Join-Path $env:RUNNER_TEMP "atool-wrapper-test"
           powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 -ConfigDir $cfg -NoReload
           if (-not (Test-Path (Join-Path $cfg "antigravity-local\provider\provider.mjs"))) { throw "install failed" }
+          if (-not (Test-Path (Join-Path $cfg "node_modules\opencode-antigravity-local\gui\plugin.toml"))) { throw "Desktop GUI link missing" }
           powershell -NoProfile -ExecutionPolicy Bypass -File .\check.ps1 -ConfigDir $cfg
           powershell -NoProfile -ExecutionPolicy Bypass -File .\uninstall.ps1 -ConfigDir $cfg -NoReload
           if (Test-Path (Join-Path $cfg "antigravity-local")) { throw "uninstall failed" }
+          if (Test-Path (Join-Path $cfg "node_modules\opencode-antigravity-local")) { throw "Desktop GUI link not removed" }

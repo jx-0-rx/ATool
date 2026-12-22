@@ -14,6 +14,8 @@ export const UPDATE_CHECK_CACHE_FILE = "antigravity-update-check.json"
 export const UPDATE_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000
 export const UPDATE_LOG_FILE = "antigravity-update.log"
 export const UPDATE_STATE_FILE = "antigravity-update-state.json"
+export const UPDATE_STAGE_FILE = "antigravity-update-stage.json"
+export const UPDATE_STAGE_DIR = "antigravity-update-cache"
 export const UPDATE_BACKUP_DIR = "antigravity-local-backups"
 const UPDATE_MAX_LOG_BYTES = 256 * 1024
 const UPDATE_KEEP_LOG_BYTES = 128 * 1024
@@ -32,6 +34,35 @@ export interface UpdateCheckResult {
   readonly publishedAt?: string
   readonly notes?: string
   readonly archiveName?: string
+}
+
+export interface DownloadUpdateResult {
+  readonly downloaded: boolean
+  readonly cached?: boolean
+  readonly currentVersion: string
+  readonly latestVersion: string
+  readonly installedVersion?: string
+  readonly archiveName?: string
+  readonly archivePath?: string
+  readonly sha256?: string
+  readonly size?: number
+  readonly downloadedAt?: number
+  readonly releaseName?: string
+  readonly releaseUrl?: string
+  readonly notes?: string
+}
+
+export interface StagedUpdate {
+  readonly version: string
+  readonly tag: string
+  readonly archiveName: string
+  readonly archivePath: string
+  readonly sha256: string
+  readonly size: number
+  readonly downloadedAt: number
+  readonly releaseName?: string
+  readonly releaseUrl?: string
+  readonly publishedAt?: string
 }
 
 export interface InstallUpdateResult {
@@ -66,6 +97,8 @@ export interface UpdateOptions {
   readonly logFile?: string
   readonly stateFile?: string
   readonly backupDir?: string
+  readonly stageFile?: string
+  readonly stageDir?: string
 }
 
 export interface UpdateCacheOptions extends UpdateOptions {
@@ -133,6 +166,9 @@ export interface UpdateInfoResult {
   readonly logPath: string
   readonly stateFile: string
   readonly backupDir: string
+  readonly stagedVersion?: string
+  readonly stagedArchiveName?: string
+  readonly stagedDownloadedAt?: number
 }
 
 interface ParsedVersion {
@@ -166,6 +202,7 @@ interface UpdateCacheEntry {
 }
 
 let installInFlight = false
+let downloadInFlight: Promise<DownloadUpdateResult> | undefined
 
 export function resolveCurrentVersion(): string {
   const packageFile = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "package.json")
@@ -250,6 +287,20 @@ export function resolveUpdateBackupDir(options: UpdateOptions = {}): string {
   const override = envFor(options).ATOOL_UPDATE_BACKUP_DIR?.trim()
   if (override) return path.resolve(override)
   return path.join(resolveUpdateConfigDir(options), UPDATE_BACKUP_DIR)
+}
+
+export function resolveUpdateStageFile(options: UpdateOptions = {}): string {
+  if (options.stageFile) return path.resolve(options.stageFile)
+  const override = envFor(options).ATOOL_UPDATE_STAGE_FILE?.trim()
+  if (override) return path.resolve(override)
+  return path.join(resolveUpdateConfigDir(options), UPDATE_STAGE_FILE)
+}
+
+export function resolveUpdateStageDir(options: UpdateOptions = {}): string {
+  if (options.stageDir) return path.resolve(options.stageDir)
+  const override = envFor(options).ATOOL_UPDATE_STAGE_DIR?.trim()
+  if (override) return path.resolve(override)
+  return path.join(resolveUpdateConfigDir(options), UPDATE_STAGE_DIR)
 }
 
 function writeFileAtomic(file: string, content: string): void {
@@ -561,7 +612,7 @@ async function downloadArchive(
   checksumAsset: ReleaseAsset,
   destination: string,
   options: UpdateOptions,
-): Promise<void> {
+): Promise<{ sha256: string; size: number }> {
   if (asset.size !== undefined && asset.size > UPDATE_MAX_ARCHIVE_BYTES) {
     throw new Error(`Update archive ${asset.name} is larger than ${UPDATE_MAX_ARCHIVE_BYTES} bytes`)
   }
@@ -592,7 +643,223 @@ async function downloadArchive(
   if (actual !== expected) {
     throw new Error(`Update checksum mismatch for ${asset.name}: expected ${expected}, got ${actual}`)
   }
+  fs.mkdirSync(path.dirname(destination), { recursive: true })
   fs.writeFileSync(destination, buffer)
+  return { sha256: actual, size: buffer.byteLength }
+}
+
+function stagedUpdateFromRaw(raw: unknown): StagedUpdate | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined
+  const record = raw as Record<string, unknown>
+  const version = typeof record.version === "string" && record.version.trim() ? record.version.trim() : undefined
+  const tag = typeof record.tag === "string" && record.tag.trim() ? record.tag.trim() : undefined
+  const archiveName =
+    typeof record.archiveName === "string" && record.archiveName.trim() ? record.archiveName.trim() : undefined
+  const archivePath =
+    typeof record.archivePath === "string" && record.archivePath.trim() ? record.archivePath.trim() : undefined
+  const sha256 = typeof record.sha256 === "string" && /^[a-f0-9]{64}$/i.test(record.sha256.trim()) ? record.sha256.trim().toLowerCase() : undefined
+  const size = typeof record.size === "number" && Number.isFinite(record.size) && record.size >= 0 ? record.size : undefined
+  const downloadedAt =
+    typeof record.downloadedAt === "number" && Number.isFinite(record.downloadedAt) ? record.downloadedAt : undefined
+  if (!version || !tag || !archiveName || !archivePath || !sha256 || size === undefined || downloadedAt === undefined) {
+    return undefined
+  }
+  return {
+    version,
+    tag,
+    archiveName,
+    archivePath,
+    sha256,
+    size,
+    downloadedAt,
+    ...(typeof record.releaseName === "string" && record.releaseName.trim()
+      ? { releaseName: record.releaseName.trim() }
+      : {}),
+    ...(typeof record.releaseUrl === "string" && record.releaseUrl.trim()
+      ? { releaseUrl: record.releaseUrl.trim() }
+      : {}),
+    ...(typeof record.publishedAt === "string" && record.publishedAt.trim()
+      ? { publishedAt: record.publishedAt.trim() }
+      : {}),
+  }
+}
+
+export function readStagedUpdate(options: UpdateOptions = {}): StagedUpdate | undefined {
+  try {
+    return stagedUpdateFromRaw(JSON.parse(fs.readFileSync(resolveUpdateStageFile(options), "utf8")))
+  } catch {
+    return undefined
+  }
+}
+
+export function verifyStagedUpdate(staged: StagedUpdate | undefined, options: UpdateOptions = {}): boolean {
+  if (!staged) return false
+  if (!path.isAbsolute(staged.archivePath)) return false
+  if (path.basename(staged.archivePath) !== staged.archiveName) return false
+  try {
+    const stat = fs.statSync(staged.archivePath)
+    if (!stat.isFile() || stat.size !== staged.size || stat.size > UPDATE_MAX_ARCHIVE_BYTES) return false
+    const buffer = fs.readFileSync(staged.archivePath)
+    if (buffer.byteLength !== staged.size) return false
+    const actual = crypto.createHash("sha256").update(buffer).digest("hex")
+    return actual === staged.sha256
+  } catch {
+    return false
+  }
+}
+
+export function clearStagedUpdate(options: UpdateOptions = {}, keepArchiveName?: string): void {
+  try {
+    fs.rmSync(resolveUpdateStageFile(options), { force: true })
+  } catch {}
+  const stageDir = resolveUpdateStageDir(options)
+  let entries: fs.Dirent[] = []
+  try {
+    entries = fs.readdirSync(stageDir, { withFileTypes: true })
+  } catch {
+    return
+  }
+  for (const entry of entries) {
+    if (entry.isFile() && entry.name === keepArchiveName) continue
+    cleanupPath(path.join(stageDir, entry.name))
+  }
+}
+
+async function downloadLatestUpdateInternal(options: UpdateOptions = {}): Promise<DownloadUpdateResult> {
+  const currentVersion = options.currentVersion ?? resolveCurrentVersion()
+  const installedVersion = readPackageVersion(resolveUpdateInstallDir({ ...options, currentVersion }))
+  const { release } = await releaseRequest({ ...options, currentVersion })
+  const comparison = (() => {
+    try {
+      return compareVersions(release.version, currentVersion)
+    } catch {
+      return 0
+    }
+  })()
+  const allowDifferent = options.allowDowngrade === true || Boolean(options.releaseTag?.trim())
+  const shouldDownload = allowDifferent ? comparison !== 0 : comparison > 0
+  if (!shouldDownload) {
+    return {
+      downloaded: false,
+      currentVersion,
+      latestVersion: release.version,
+      ...(installedVersion ? { installedVersion } : {}),
+    }
+  }
+  const archiveAsset = release.archive
+  const checksumAsset = release.checksum
+  if (!archiveAsset) {
+    const message = `Release v${release.version} does not include a downloadable ATool archive for this platform`
+    appendUpdateLog({ action: "download", ok: false, version: release.version, message }, options)
+    throw new Error(message)
+  }
+  if (!checksumAsset) {
+    const message = `Release v${release.version} is missing its SHA-256 checksum asset; refusing an unverified update`
+    appendUpdateLog({ action: "download", ok: false, version: release.version, message }, options)
+    throw new Error(message)
+  }
+  const existing = readStagedUpdate(options)
+  if (
+    existing &&
+    existing.version === release.version &&
+    existing.tag === release.tag &&
+    existing.archiveName === archiveAsset.name &&
+    verifyStagedUpdate(existing, options)
+  ) {
+    const cachedReleaseName = release.name ?? existing.releaseName
+    const cachedReleaseUrl = release.url ?? existing.releaseUrl
+    return {
+      downloaded: true,
+      cached: true,
+      currentVersion,
+      latestVersion: release.version,
+      ...(installedVersion ? { installedVersion } : {}),
+      archiveName: existing.archiveName,
+      archivePath: existing.archivePath,
+      sha256: existing.sha256,
+      size: existing.size,
+      downloadedAt: existing.downloadedAt,
+      ...(cachedReleaseName ? { releaseName: cachedReleaseName } : {}),
+      ...(cachedReleaseUrl ? { releaseUrl: cachedReleaseUrl } : {}),
+      ...(release.notes ? { notes: release.notes } : {}),
+    }
+  }
+  const stageDir = resolveUpdateStageDir(options)
+  fs.mkdirSync(stageDir, { recursive: true })
+  const archivePath = path.join(stageDir, archiveAsset.name)
+  const tempPath = `${archivePath}.tmp-${process.pid}-${Date.now()}`
+  try {
+    const info = await downloadArchive(archiveAsset, checksumAsset, tempPath, { ...options, currentVersion })
+    try {
+      fs.renameSync(tempPath, archivePath)
+    } catch {
+      fs.copyFileSync(tempPath, archivePath)
+      try {
+        fs.unlinkSync(tempPath)
+      } catch {}
+    }
+    const downloadedAt = Date.now()
+    const staged: StagedUpdate = {
+      version: release.version,
+      tag: release.tag,
+      archiveName: archiveAsset.name,
+      archivePath,
+      sha256: info.sha256,
+      size: info.size,
+      downloadedAt,
+      ...(release.name ? { releaseName: release.name } : {}),
+      ...(release.url ? { releaseUrl: release.url } : {}),
+      ...(release.publishedAt ? { publishedAt: release.publishedAt } : {}),
+    }
+    clearStagedUpdate(options, archiveAsset.name)
+    writeFileAtomic(resolveUpdateStageFile(options), `${JSON.stringify(staged, null, 2)}\n`)
+    appendUpdateLog(
+      {
+        action: "download",
+        ok: true,
+        version: release.version,
+        message: `Downloaded and verified ${archiveAsset.name} (${info.size} bytes)`,
+      },
+      options,
+    )
+    return {
+      downloaded: true,
+      cached: false,
+      currentVersion,
+      latestVersion: release.version,
+      ...(installedVersion ? { installedVersion } : {}),
+      archiveName: archiveAsset.name,
+      archivePath,
+      sha256: info.sha256,
+      size: info.size,
+      downloadedAt,
+      ...(release.name ? { releaseName: release.name } : {}),
+      ...(release.url ? { releaseUrl: release.url } : {}),
+      ...(release.notes ? { notes: release.notes } : {}),
+    }
+  } catch (error) {
+    cleanupPath(tempPath)
+    appendUpdateLog(
+      {
+        action: "download",
+        ok: false,
+        version: release.version,
+        message: errorMessage(error),
+      },
+      options,
+    )
+    throw error
+  }
+}
+
+export async function downloadLatestUpdate(options: UpdateOptions = {}): Promise<DownloadUpdateResult> {
+  if (installInFlight) throw new Error("An ATool update is currently being installed")
+  if (downloadInFlight) return downloadInFlight
+  const pending = downloadLatestUpdateInternal(options).finally(() => {
+    if (downloadInFlight === pending) downloadInFlight = undefined
+  })
+  downloadInFlight = pending
+  return pending
 }
 
 function quotePowerShell(value: string): string {
@@ -768,6 +1035,11 @@ export async function installLatestUpdate(options: UpdateOptions = {}): Promise<
   installInFlight = true
   let targetVersion: string | undefined
   try {
+    if (downloadInFlight) {
+      try {
+        await downloadInFlight
+      } catch {}
+    }
     const currentVersion = options.currentVersion ?? resolveCurrentVersion()
     const { release } = await releaseRequest({ ...options, currentVersion })
     targetVersion = release.version
@@ -816,7 +1088,18 @@ export async function installLatestUpdate(options: UpdateOptions = {}): Promise<
     let installed = false
     let persistentBackup: string | undefined
     try {
-      await downloadArchive(release.archive, release.checksum, archivePath, { ...options, currentVersion })
+      const staged = readStagedUpdate({ ...options, currentVersion })
+      if (
+        staged &&
+        staged.version === release.version &&
+        staged.tag === release.tag &&
+        staged.archiveName === release.archive.name &&
+        verifyStagedUpdate(staged, { ...options, currentVersion })
+      ) {
+        fs.copyFileSync(staged.archivePath, archivePath)
+      } else {
+        await downloadArchive(release.archive, release.checksum, archivePath, { ...options, currentVersion })
+      }
       extractUpdateArchive(archivePath, extractDir, {
         ...(options.platform ? { platform: options.platform } : {}),
         ...(options.spawn ? { spawn: options.spawn } : {}),
@@ -887,6 +1170,7 @@ export async function installLatestUpdate(options: UpdateOptions = {}): Promise<
           options,
         )
         installed = true
+        clearStagedUpdate(options)
         pruneUpdateBackups(options)
         appendUpdateLog(
           {
@@ -987,6 +1271,8 @@ export function getUpdateInfo(options: UpdateOptions = {}): UpdateInfoResult {
     }
   }
   const candidate = resolveRollbackCandidate(options)
+  const staged = readStagedUpdate(options)
+  const stagedReady = staged && verifyStagedUpdate(staged, options) ? staged : undefined
   return {
     currentVersion,
     ...(installedVersion ? { installedVersion } : {}),
@@ -995,6 +1281,13 @@ export function getUpdateInfo(options: UpdateOptions = {}): UpdateInfoResult {
     logPath: resolveUpdateLogFile(options),
     stateFile: resolveUpdateStateFile(options),
     backupDir: resolveUpdateBackupDir(options),
+    ...(stagedReady
+      ? {
+          stagedVersion: stagedReady.version,
+          stagedArchiveName: stagedReady.archiveName,
+          stagedDownloadedAt: stagedReady.downloadedAt,
+        }
+      : {}),
   }
 }
 
@@ -1158,6 +1451,26 @@ export function uninstallAtool(options: UpdateOptions = {}): UninstallAtoolResul
       }
     }
 
+    // Remove the Desktop GUI package link created by install.mjs before the
+    // install folder disappears, leaving any real node_modules directory alone.
+    const guiLink = path.join(configDir, "node_modules", "opencode-antigravity-local")
+    try {
+      if (fs.lstatSync(guiLink).isSymbolicLink()) {
+        fs.unlinkSync(guiLink)
+        removedFiles.push(guiLink)
+        const parent = path.dirname(guiLink)
+        if (fs.readdirSync(parent).length === 0) fs.rmdirSync(parent)
+      }
+    } catch {}
+
+    // Remove the Antigravity OpenCode bridge plugin installed into Antigravity's
+    // user plugin directory by install.mjs.
+    const agyBridgePlugin = path.join(os.homedir(), ".gemini", "config", "plugins", "atool-opencode-bridge")
+    if (fs.existsSync(agyBridgePlugin)) {
+      fs.rmSync(agyBridgePlugin, { recursive: true, force: true })
+      removedFiles.push(agyBridgePlugin)
+    }
+
     if (fs.existsSync(installDir)) {
       fs.rmSync(installDir, { recursive: true, force: true })
       removedFiles.push(installDir)
@@ -1172,6 +1485,7 @@ export function uninstallAtool(options: UpdateOptions = {}): UninstallAtoolResul
           entry === "antigravity-transport.json" ||
           entry === "antigravity-task-transport.json" ||
           entry === "antigravity-ui.json" ||
+          entry === "antigravity-intro.json" ||
           /^antigravity-permission-bridge-.*\.json$/.test(entry)
         ) {
           const file = path.join(configDir, entry)

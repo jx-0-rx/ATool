@@ -1,4 +1,17 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" role="img" aria-label="Antigravity">
-  <title>Antigravity</title>
-  <path fill="#7dd3fc" transform="translate(-1.74 -2.03) scale(0.24645)" d="M89.6992 93.695C94.3659 97.195 101.366 94.8617 94.9492 88.445C75.6992 69.7783 79.7825 18.445 55.8659 18.445C31.9492 18.445 36.0325 69.7783 16.7825 88.445C9.78251 95.445 17.3658 97.195 22.0325 93.695C40.1159 81.445 38.9492 59.8617 55.8659 59.8617C72.7825 59.8617 71.6159 81.445 89.6992 93.695Z"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" fill="none" role="img" aria-label="ATool">
+  <title>ATool</title>
+  <defs>
+    <linearGradient id="atool-mark" x1="18" y1="10" x2="46" y2="56" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#BAE6FD"/>
+      <stop offset="1" stop-color="#38BDF8"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="15" fill="#0E1626"/>
+  <rect x="0.5" y="0.5" width="63" height="63" rx="14.5" stroke="#2B3B54"/>
+  <g transform="translate(0 2.5)">
+    <path d="M20.5 46.5L28.5 28.5" stroke="#F1F5F9" stroke-width="5.5" stroke-linecap="round"/>
+    <path d="M43.5 46.5L35.5 28.5" stroke="#F1F5F9" stroke-width="5.5" stroke-linecap="round"/>
+    <path d="M25 38.5H39" stroke="#F1F5F9" stroke-width="5.5" stroke-linecap="round"/>
+    <path d="M32 5.5L34.5 13.3L42 16L34.5 18.7L32 26.5L29.5 18.7L22 16L29.5 13.3L32 5.5Z" fill="url(#atool-mark)"/>
+  </g>
 </svg>

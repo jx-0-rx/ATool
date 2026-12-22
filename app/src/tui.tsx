@@ -46,6 +46,7 @@ import {
   wasUpdateNotified,
 } from "./update.ts"
 import { resolveTuiOptions, TUI_COMMAND_DEFAULTS, type TuiCommandKey } from "./tui-options.ts"
+import { markIntroShown, shouldShowIntro } from "./intro-state.ts"
 import {
   loadAntigravitySessionImport,
   listAntigravitySessions,
@@ -58,7 +59,9 @@ import {
   configureSessionSync,
   readSessionSyncState,
   registerSessionLink,
+  setSessionSyncOverwrite,
 } from "./session-sync.ts"
+
 
 function transportLabel(transport: string): string {
   return transport === "direct" ? "Direct (OpenCode harness)" : "ACP (agy acp, fallback)"
@@ -306,6 +309,75 @@ function currentVersionLabel(): string {
   }
 }
 
+// Rich welcome intro shown automatically once after install/update: a banner-style hero at the top plus
+// "What is ATool?", the architecture flow, feature cards, commands and
+// requirements below. Backtick pairs in `body` become brighter inline code.
+const ATOOL_INTRO_HERO = {
+  badge: "OPENCODE V2",
+  badgeTail: " · PROVIDER + COMPANION PLUGIN",
+  tagline: "Google Antigravity, inside OpenCode V2",
+  pills: ["Direct + ACP", "Dynamic model catalog", "Quota & API cost", "Session import + sync"],
+  providers: [
+    { glyph: "▲", name: "Antigravity", color: "#7DD3FC" },
+    { glyph: "✦", name: "Gemini", color: "#C4B5FD" },
+    { glyph: "✱", name: "Claude", color: "#FB923C" },
+    { glyph: "◎", name: "OpenAI", color: "#F8FAFC" },
+  ],
+  asciiColors: ["#F8FAFC", "#E0F2FE", "#BAE6FD", "#93C5FD", "#7DD3FC"],
+  ascii: [
+    [" █████╗ ", "████████╗", " ██████╗ ", " ██████╗ ", "██╗     "],
+    ["██╔══██╗", "╚══██╔══╝", "██╔═══██╗", "██╔═══██╗", "██║     "],
+    ["███████║", "   ██║   ", "██║   ██║", "██║   ██║", "██║     "],
+    ["██╔══██║", "   ██║   ", "██║   ██║", "██║   ██║", "██║     "],
+    ["██║  ██║", "   ██║   ", "╚██████╔╝", "╚██████╔╝", "███████╗"],
+    ["╚═╝  ╚═╝", "   ╚═╝   ", " ╚═════╝ ", " ╚═════╝ ", "╚══════╝"],
+  ],
+  bg: "#0F1D36",
+  panelBg: "#13243F",
+  tileBg: "#162A47",
+  pillBg: "#1B2F50",
+  text: "#F8FAFC",
+  sub: "#CBD5E1",
+  muted: "#8FA6C4",
+  accent: "#7DD3FC",
+  code: "#BFDBFE",
+} as const
+
+const ATOOL_INTRO_FEATURES = [
+  {
+    glyph: "↔",
+    title: "Direct + ACP",
+    body: "OpenCode keeps its harness, tools, MCP and plans; switch to `agy acp` as a fallback.",
+  },
+  {
+    glyph: "✦",
+    title: "Dynamic model catalog",
+    body: "Models, limits, modalities and reasoning variants are discovered live from `agy acp` + Antigravity.",
+  },
+  {
+    glyph: "$",
+    title: "Quota & cost",
+    body: "Weekly quota, context, cache, tokens and API-equivalent cost with `/agy-usage` and `/agy-stats`.",
+  },
+  {
+    glyph: "⇄",
+    title: "Sessions in sync",
+    body: "Import Antigravity CLI/App chats with `/agy-import`; mirror linked sessions with `/agy-sync`.",
+  },
+  {
+    glyph: "↑",
+    title: "Updates built in",
+    body: "Background download, SHA-256 verification, rollback and uninstall via `/agy-update`.",
+  },
+  {
+    glyph: "✓",
+    title: "Local-first & cross-platform",
+    body: "Reuses your `agy` keychain login on Windows, Linux and macOS. No tokens in project files.",
+  },
+] as const
+
+const ATOOL_INTRO_COMMANDS = ["/agy-mode", "/agy-task", "/agy-usage", "/agy-import", "/agy-update"] as const
+
 export default Plugin.define({
   id: "antigravity-local.tui",
   setup(context) {
@@ -352,6 +424,7 @@ export default Plugin.define({
       modelPanel: boolean
       tabToggle: boolean
       updateNotifications: boolean
+      autoDownloadUpdates: boolean
     }>("ui-settings", {
       initial: {
         showIndicator: initialUiSettings.showIndicator ?? tuiOptions.commands.toggle.enabled,
@@ -368,6 +441,7 @@ export default Plugin.define({
         modelPanel: initialUiSettings.modelPanel ?? true,
         tabToggle: initialUiSettings.tabToggle ?? true,
         updateNotifications: initialUiSettings.updateNotifications ?? tuiOptions.updateNotifications,
+        autoDownloadUpdates: initialUiSettings.autoDownloadUpdates ?? true,
       },
     })
     const syncUiSettings = () => {
@@ -387,6 +461,7 @@ export default Plugin.define({
         modelPanel: current.modelPanel ?? true,
         tabToggle: current.tabToggle ?? true,
         updateNotifications: current.updateNotifications ?? tuiOptions.updateNotifications,
+        autoDownloadUpdates: current.autoDownloadUpdates ?? true,
       }
       if (
         next.showIndicator === uiSettings.showIndicator &&
@@ -402,7 +477,8 @@ export default Plugin.define({
         next.sidebarRingHeight === uiSettings.sidebarRingHeight &&
         next.modelPanel === uiSettings.modelPanel &&
         next.tabToggle === uiSettings.tabToggle &&
-        next.updateNotifications === uiSettings.updateNotifications
+        next.updateNotifications === uiSettings.updateNotifications &&
+        next.autoDownloadUpdates === uiSettings.autoDownloadUpdates
       ) {
         return
       }
@@ -421,6 +497,7 @@ export default Plugin.define({
         draft.modelPanel = next.modelPanel
         draft.tabToggle = next.tabToggle
         draft.updateNotifications = next.updateNotifications
+        draft.autoDownloadUpdates = next.autoDownloadUpdates
       })
     }
     const persistUiSettings = (patch: Partial<{
@@ -438,6 +515,7 @@ export default Plugin.define({
       modelPanel: boolean
       tabToggle: boolean
       updateNotifications: boolean
+      autoDownloadUpdates: boolean
       orchestrator: { planner?: string; executor?: string }
     }>) => {
       const base = readUiSettings()
@@ -456,6 +534,7 @@ export default Plugin.define({
         modelPanel: patch.modelPanel ?? base.modelPanel ?? true,
         tabToggle: patch.tabToggle ?? base.tabToggle ?? true,
         updateNotifications: patch.updateNotifications ?? base.updateNotifications ?? tuiOptions.updateNotifications,
+        autoDownloadUpdates: patch.autoDownloadUpdates ?? base.autoDownloadUpdates ?? true,
         ...((patch.orchestrator ?? base.orchestrator)
           ? { orchestrator: (patch.orchestrator ?? base.orchestrator)! }
           : {}),
@@ -1413,6 +1492,431 @@ export default Plugin.define({
         })
       }
     }
+    // Rich welcome intro (shown once after install/update): a banner-style hero at the top plus
+    // "What is ATool?", the architecture flow, feature cards, commands and
+    // requirements below, inside a scrollable centered dialog. It is a
+    // standalone TUI surface and does not hook into OpenCode highlights or
+    // /agy-update.
+    const [introState, updateIntroState] = context.storage.memory<{ open: boolean }>("antigravity-intro", {
+      initial: { open: false },
+    })
+    const introTheme = context.theme as any
+    const introTextColor = introTheme?.text?.base ?? "#ffffff"
+    const introMutedColor = introTheme?.text?.muted ?? "#808080"
+    const introSecondaryColor = introTheme?.hue?.neutral?.[200] ?? introTheme?.text?.muted ?? "#b0b0b0"
+    const introCardColor = introTheme?.background?.raised?.high ?? "#202020"
+    const introButtonBackground = introTheme?.background?.action?.primary?.focused ?? "#23344b"
+    const introButtonText = introTheme?.text?.action?.primary?.focused ?? "#ffffff"
+    const introAccentColor = context.themeMode === "light" ? "#0284c7" : "#7dd3fc"
+    let introScrollRef: any
+    const introScrollHeight = () => {
+      const rawHeight = Number((context.renderer as any)?.height ?? 0)
+      const rows = Number.isFinite(rawHeight) && rawHeight > 0 ? rawHeight : 36
+      return Math.max(8, Math.min(52, rows - 7))
+    }
+    const introPageSize = () => Math.max(4, introScrollHeight() - 2)
+    const scrollIntroBy = (delta: number) => {
+      try {
+        introScrollRef?.scrollBy?.(delta)
+      } catch {}
+    }
+    const scrollIntroTo = (position: number) => {
+      try {
+        introScrollRef?.scrollTo?.(position)
+      } catch {}
+    }
+    const closeIntroDialog = () => {
+      try {
+        context.ui.dialog.clear()
+      } catch {}
+      introScrollRef = undefined
+      if (introState.open) {
+        updateIntroState((draft) => {
+          draft.open = false
+        })
+      }
+    }
+    const handleIntroKeyDown = (key: any): boolean => {
+      const name = String(key?.name ?? "").toLowerCase()
+      if (name === "escape" || name === "esc" || name === "return" || name === "enter") {
+        key.preventDefault?.()
+        key.stopPropagation?.()
+        closeIntroDialog()
+        return true
+      }
+      return false
+    }
+    function renderIntroDialog() {
+      const pressClose = (event: any) => {
+        event?.stopPropagation?.()
+        closeIntroDialog()
+      }
+      const hero = ATOOL_INTRO_HERO
+      const renderCode = (text: string) =>
+        text.split("`").map((part, index) =>
+          index % 2 === 1 ? <span style={{ fg: introTextColor }}>{part}</span> : part,
+        )
+      return (
+        <box flexDirection="column" width="100%" onKeyDown={handleIntroKeyDown}>
+          {/* Header */}
+          <box
+            flexDirection="row"
+            justifyContent="space-between"
+            alignItems="center"
+            paddingLeft={2}
+            paddingRight={2}
+            flexShrink={0}
+          >
+            <text fg={introTextColor}>
+              <b>Welcome to ATool</b>
+            </text>
+            <text fg={introMutedColor} onMouseUp={pressClose}>
+              esc
+            </text>
+          </box>
+          <box height={1} flexShrink={0} />
+
+          {/* Scrollable intro content: hero at the top, features below */}
+          <scrollbox
+            ref={(element: any) => {
+              introScrollRef = element
+            }}
+            width="100%"
+            height={introScrollHeight()}
+            scrollY={true}
+            scrollX={false}
+            stickyScroll={false}
+            flexShrink={0}
+          >
+            <box flexDirection="column" width="100%" flexShrink={0}>
+              {/* Banner-style hero */}
+              <box
+                flexDirection="column"
+                width="100%"
+                backgroundColor={hero.bg}
+                paddingLeft={2}
+                paddingRight={2}
+                paddingTop={1}
+                paddingBottom={1}
+                gap={1}
+                flexShrink={0}
+              >
+                <box flexDirection="row" justifyContent="space-between" alignItems="center" flexShrink={0}>
+                  <box backgroundColor={hero.pillBg} paddingLeft={1} paddingRight={1} flexShrink={1}>
+                    <text fg={hero.accent} wrapMode="none">
+                      <b>{hero.badge}</b>
+                      <span style={{ fg: hero.sub }}>{hero.badgeTail}</span>
+                    </text>
+                  </box>
+                  <text fg={hero.muted}>{`v${currentVersionLabel()}`}</text>
+                </box>
+                <box flexDirection="row" flexWrap="wrap" alignItems="center" gap={2} flexShrink={0}>
+                  <box flexDirection="column" flexShrink={0}>
+                    {hero.ascii.map((row, rowIndex) => (
+                      <text key={rowIndex}>
+                        {row.map((part, index) => (
+                          <span style={{ fg: hero.asciiColors[index] }}>{part}</span>
+                        ))}
+                      </text>
+                    ))}
+                  </box>
+                  <box
+                    flexDirection="column"
+                    flexGrow={1}
+                    flexBasis={44}
+                    backgroundColor={hero.panelBg}
+                    paddingLeft={1}
+                    paddingRight={1}
+                    paddingTop={1}
+                    paddingBottom={1}
+                    flexShrink={0}
+                  >
+                    <text fg={hero.accent}>
+                      <b>MODELS FROM YOUR PLAN</b>
+                    </text>
+                    <box height={1} flexShrink={0} />
+                    <box flexDirection="row" gap={1} flexShrink={0}>
+                      {hero.providers.slice(0, 2).map((provider) => (
+                        <box
+                          key={provider.name}
+                          flexDirection="row"
+                          gap={1}
+                          flexGrow={1}
+                          flexBasis={0}
+                          backgroundColor={hero.tileBg}
+                          paddingLeft={1}
+                          paddingRight={1}
+                        >
+                          <text fg={provider.color}>{provider.glyph}</text>
+                          <text fg={hero.text}>{provider.name}</text>
+                        </box>
+                      ))}
+                    </box>
+                    <box flexDirection="row" gap={1} flexShrink={0}>
+                      {hero.providers.slice(2).map((provider) => (
+                        <box
+                          key={provider.name}
+                          flexDirection="row"
+                          gap={1}
+                          flexGrow={1}
+                          flexBasis={0}
+                          backgroundColor={hero.tileBg}
+                          paddingLeft={1}
+                          paddingRight={1}
+                        >
+                          <text fg={provider.color}>{provider.glyph}</text>
+                          <text fg={hero.text}>{provider.name}</text>
+                        </box>
+                      ))}
+                    </box>
+                    <box height={1} flexShrink={0} />
+                    <text fg={hero.muted} wrapMode="word">
+                      All appear as <span style={{ fg: hero.code }}>antigravity/*</span> in OpenCode
+                    </text>
+                  </box>
+                </box>
+                <text fg={hero.sub} wrapMode="word">
+                  <b>{hero.tagline}</b>
+                </text>
+                <box flexDirection="row" flexWrap="wrap" gap={1} flexShrink={0}>
+                  {hero.pills.map((pill) => (
+                    <box key={pill} backgroundColor={hero.pillBg} paddingLeft={1} paddingRight={1} flexShrink={0}>
+                      <text fg={hero.sub}>{pill}</text>
+                    </box>
+                  ))}
+                </box>
+              </box>
+
+              {/* Information sections */}
+              <box
+                flexDirection="column"
+                paddingLeft={2}
+                paddingRight={2}
+                paddingTop={1}
+                paddingBottom={1}
+                gap={1}
+                flexShrink={0}
+              >
+                {/* What is ATool? */}
+                <box flexDirection="column" flexShrink={0}>
+                  <text fg={introAccentColor}>
+                    <b>WHAT IS ATOOL?</b>
+                  </text>
+                  <text fg={introSecondaryColor} wrapMode="word">
+                    ATool is a local provider runtime and companion plugin for{" "}
+                    <span style={{ fg: introTextColor }}>OpenCode V2</span>. It reuses your existing Antigravity CLI (
+                    <span style={{ fg: introTextColor }}>agy</span>) session to bring your models into OpenCode as regular{" "}
+                    <span style={{ fg: introTextColor }}>antigravity/*</span> models — with OpenCode's own tools, MCP
+                    servers, plans, compaction, retries and usage accounting.
+                  </text>
+                </box>
+
+                {/* How it fits together */}
+                <box flexDirection="column" gap={1} flexShrink={0}>
+                  <text fg={introAccentColor}>
+                    <b>HOW IT FITS TOGETHER</b>
+                  </text>
+                  <box flexDirection="row" alignItems="center" gap={1} flexShrink={0}>
+                    <box
+                      flexDirection="column"
+                      flexGrow={1}
+                      flexBasis={0}
+                      border={true}
+                      borderStyle="rounded"
+                      borderColor={introMutedColor}
+                      paddingLeft={1}
+                      paddingRight={1}
+                    >
+                      <text fg={introTextColor}>
+                        <b>OpenCode V2</b>
+                      </text>
+                      <text fg={introMutedColor}>harness · tools · UI</text>
+                    </box>
+                    <text fg={introAccentColor}>
+                      <b>→</b>
+                    </text>
+                    <box
+                      flexDirection="column"
+                      flexGrow={1}
+                      flexBasis={0}
+                      border={true}
+                      borderStyle="rounded"
+                      borderColor={introAccentColor}
+                      paddingLeft={1}
+                      paddingRight={1}
+                    >
+                      <text fg={introTextColor}>
+                        <b>ATool</b>
+                      </text>
+                      <text fg={introSecondaryColor}>provider + plugin</text>
+                    </box>
+                    <text fg={introAccentColor}>
+                      <b>→</b>
+                    </text>
+                    <box
+                      flexDirection="column"
+                      flexGrow={1}
+                      flexBasis={0}
+                      border={true}
+                      borderStyle="rounded"
+                      borderColor={introMutedColor}
+                      paddingLeft={1}
+                      paddingRight={1}
+                    >
+                      <text fg={introTextColor}>
+                        <b>Antigravity</b>
+                      </text>
+                      <text fg={introMutedColor}>agy · Cloud Code</text>
+                    </box>
+                  </box>
+                  <text fg={introSecondaryColor} wrapMode="word">
+                    <span style={{ fg: introTextColor }}>Direct (default):</span> OpenCode runs the turn through ATool.{" "}
+                    <span style={{ fg: introTextColor }}>ACP (fallback):</span>{" "}
+                    <span style={{ fg: introTextColor }}>agy acp</span> runs its own agent loop.
+                  </text>
+                </box>
+
+                {/* What you get */}
+                <box flexDirection="column" gap={1} flexShrink={0}>
+                  <text fg={introAccentColor}>
+                    <b>WHAT YOU GET</b>
+                  </text>
+                  <box flexDirection="row" flexWrap="wrap" gap={1} flexShrink={0}>
+                    {ATOOL_INTRO_FEATURES.map((item) => (
+                      <box
+                        key={item.title}
+                        flexDirection="column"
+                        flexGrow={1}
+                        flexBasis={34}
+                        backgroundColor={introCardColor}
+                        paddingLeft={1}
+                        paddingRight={1}
+                        paddingTop={1}
+                        paddingBottom={1}
+                        flexShrink={0}
+                      >
+                        <box flexDirection="row" gap={1} flexShrink={0}>
+                          <text fg={introAccentColor}>
+                            <b>{item.glyph}</b>
+                          </text>
+                          <text fg={introTextColor} wrapMode="word">
+                            <b>{item.title}</b>
+                          </text>
+                        </box>
+                        <text fg={introSecondaryColor} wrapMode="word">
+                          {renderCode(item.body)}
+                        </text>
+                      </box>
+                    ))}
+                  </box>
+                </box>
+
+                {/* Commands */}
+                <box flexDirection="column" gap={1} flexShrink={0}>
+                  <text fg={introAccentColor}>
+                    <b>COMMANDS</b>
+                  </text>
+                  <box flexDirection="row" flexWrap="wrap" gap={1} flexShrink={0}>
+                    {ATOOL_INTRO_COMMANDS.map((command) => (
+                      <box key={command} backgroundColor={introCardColor} paddingLeft={1} paddingRight={1} flexShrink={0}>
+                        <text fg={introTextColor}>{command}</text>
+                      </box>
+                    ))}
+                  </box>
+                </box>
+
+                {/* Requirements and disclaimer */}
+                <box flexDirection="column" flexShrink={0}>
+                  <text fg={introSecondaryColor} wrapMode="word">
+                    OpenCode V2 · Node.js 18+ · agy &gt;= 1.5 · Windows · Linux · macOS
+                  </text>
+                  <text fg={introMutedColor} wrapMode="word">
+                    Unofficial community project · MIT · Not affiliated with Google or OpenCode
+                  </text>
+                </box>
+              </box>
+            </box>
+          </scrollbox>
+          <box height={1} flexShrink={0} />
+
+          {/* Footer */}
+          <box
+            flexDirection="row"
+            justifyContent="space-between"
+            alignItems="center"
+            paddingLeft={2}
+            paddingRight={2}
+            paddingBottom={1}
+            flexShrink={0}
+          >
+            <text wrapMode="none">
+              <span style={{ fg: introTextColor }}>↑/↓</span>
+              <span style={{ fg: introMutedColor }}> scroll</span>
+              <span style={{ fg: introMutedColor }}>  ·</span>
+              <span style={{ fg: introTextColor }}> enter</span>
+              <span style={{ fg: introMutedColor }}> start</span>
+              <span style={{ fg: introMutedColor }}>  ·</span>
+              <span style={{ fg: introTextColor }}> esc</span>
+              <span style={{ fg: introMutedColor }}> close</span>
+            </text>
+            <box
+              backgroundColor={introButtonBackground}
+              paddingLeft={2}
+              paddingRight={2}
+              flexShrink={0}
+              onMouseUp={pressClose}
+            >
+              <text fg={introButtonText} onMouseUp={pressClose}>
+                start
+              </text>
+            </box>
+          </box>
+        </box>
+      )
+    }
+    const openIntroDialog = () => {
+      presentDialog("xlarge")
+      updateIntroState((draft) => {
+        draft.open = true
+      })
+      try {
+        context.ui.dialog.show(
+          () => renderIntroDialog(),
+          () => {
+            introScrollRef = undefined
+            if (introState.open) {
+              updateIntroState((draft) => {
+                draft.open = false
+              })
+            }
+          },
+        )
+        presentDialog("xlarge")
+      } catch (error) {
+        if (introState.open) {
+          updateIntroState((draft) => {
+            draft.open = false
+          })
+        }
+        context.ui.toast.show({
+          title: "Antigravity",
+          message: `Could not open the welcome card: ${error instanceof Error ? error.message : String(error)}`,
+          variant: "error",
+        })
+      }
+    }
+
+    // The intro has no manual command, palette entry or shortcut. It appears
+    // automatically once after each install/update of a version.
+    const maybeShowInstallIntro = () => {
+      try {
+        const version = currentVersionLabel()
+        if (!shouldShowIntro(version)) return
+        markIntroShown(version)
+        openIntroDialog()
+      } catch {}
+    }
+
     const isAntigravityModel = () => {
       try {
         return context.ui.model.current()?.providerID === "antigravity"
@@ -1492,18 +1996,55 @@ export default Plugin.define({
     }
 
     const notifyAvailableUpdate = async () => {
-      if (!tuiOptions.enabled || !uiSettings.updateNotifications) return
+      if (!tuiOptions.enabled) return
       if (process.env.ATOOL_DISABLE_UPDATE_CHECK === "1") return
+      const notify = uiSettings.updateNotifications
+      const autoDownload = uiSettings.autoDownloadUpdates
+      if (!notify && !autoDownload) return
       try {
         const result = await checkForUpdateCached()
-        if (!result.updateAvailable || wasUpdateNotified(result.latestVersion)) return
-        markUpdateNotified(result.latestVersion)
-        context.ui.toast.show({
-          title: "Antigravity",
-          message: `ATool v${result.latestVersion} is available (current v${result.currentVersion}). Run /agy-update to install.`,
-          variant: "info",
-          duration: 8000,
-        })
+        if (!result.updateAvailable) return
+        const version = result.latestVersion
+        if (!autoDownload) {
+          if (!notify || wasUpdateNotified(version)) return
+          markUpdateNotified(version)
+          context.ui.toast.show({
+            title: "Antigravity",
+            message: `ATool v${version} is available (current v${result.currentVersion}). Run /agy-update to download and install.`,
+            variant: "info",
+            duration: 8000,
+          })
+          return
+        }
+        const client = context.client as any
+        let downloaded: any
+        try {
+          downloaded = await client.rpc(AntigravityRpc).downloadUpdate({})
+        } catch (error) {
+          if (!notify || wasUpdateNotified(version)) return
+          markUpdateNotified(version)
+          context.ui.toast.show({
+            title: "Antigravity",
+            message: `ATool v${version} is available, but automatic download failed: ${
+              error instanceof Error ? error.message : String(error)
+            }. Run /agy-update to retry.`,
+            variant: "warning",
+            duration: 10000,
+          })
+          return
+        }
+        if (!downloaded?.downloaded) return
+        if (notify && (!wasUpdateNotified(version) || downloaded.cached === false)) {
+          markUpdateNotified(version)
+          context.ui.toast.show({
+            title: "Antigravity",
+            message: downloaded.cached
+              ? `ATool v${version} is already downloaded and verified (current v${result.currentVersion}). Run /agy-update to install.`
+              : `ATool v${version} downloaded and verified automatically (current v${result.currentVersion}). Run /agy-update to install.`,
+            variant: "success",
+            duration: 10000,
+          })
+        }
       } catch {}
     }
 
@@ -1517,6 +2058,7 @@ export default Plugin.define({
           "",
           "  (no action)   Open the update center (update, release notes, rollback, uninstall, logs, help)",
           "  check         Check GitHub for the latest release and show its notes without installing",
+          "  download [tag] Download and verify the update archive now without installing it",
           "  install [tag] Install the latest release, or a specific tag (for example 0.4.0), without confirmation",
           "  notes [n|tag] Browse recent GitHub releases and read full release notes",
           "                (optional n = number of releases to list, or a version tag such as 0.4.1)",
@@ -1653,8 +2195,15 @@ export default Plugin.define({
       try {
         const client = context.client as any
         const info = await client.rpc(AntigravityRpc).updateInfo({})
+        const stagedVersion =
+          typeof info?.stagedVersion === "string" && info.stagedVersion ? info.stagedVersion : undefined
         const lines = [
           `Installed version: v${String(info?.installedVersion ?? info?.currentVersion ?? currentVersionLabel())}`,
+          `Downloaded update: ${
+            stagedVersion
+              ? `v${stagedVersion} ready to install (${String(info?.stagedArchiveName ?? "archive")})`
+              : "none"
+          }`,
           `Rollback backup: ${
             info?.rollbackAvailable ? `available (v${String(info?.previousVersion ?? "?")})` : "none"
           }`,
@@ -1999,6 +2548,43 @@ export default Plugin.define({
       }
     }
 
+    const downloadAvailableUpdate = async (input?: string) => {
+      try {
+        const client = context.client as any
+        const tag = typeof input === "string" ? input.trim() : ""
+        context.ui.toast.show({
+          title: "Antigravity",
+          message: `Downloading ATool ${tag && tag.toLowerCase() !== "latest" ? `v${tag.replace(/^v/i, "")}` : "update"}...`,
+          variant: "info",
+        })
+        const result = await client.rpc(AntigravityRpc).downloadUpdate(
+          tag && tag.toLowerCase() !== "latest" ? { tag, allowDowngrade: true } : {},
+        )
+        if (!result?.downloaded) {
+          context.ui.toast.show({
+            title: "Antigravity",
+            message: `ATool is already up to date (v${String(result?.installedVersion ?? result?.currentVersion ?? currentVersionLabel())}).`,
+            variant: "info",
+          })
+          return
+        }
+        context.ui.toast.show({
+          title: "Antigravity",
+          message: result.cached
+            ? `ATool v${result.latestVersion} is already downloaded and verified. Run /agy-update to install.`
+            : `ATool v${result.latestVersion} downloaded and verified. Run /agy-update to install.`,
+          variant: "success",
+          duration: 10000,
+        })
+      } catch (error) {
+        context.ui.toast.show({
+          title: "Antigravity",
+          message: `Could not download the ATool update: ${error instanceof Error ? error.message : String(error)}`,
+          variant: "error",
+        })
+      }
+    }
+
     const showUpdateCenter = async () => {
       const client = context.client as any
       let info: any
@@ -2017,10 +2603,13 @@ export default Plugin.define({
       )
       const latest = String(check?.latestVersion ?? current)
       const updateAvailable = Boolean(check?.updateAvailable)
+      const stagedVersion = typeof info?.stagedVersion === "string" ? info.stagedVersion : undefined
+      const stagedReady = Boolean(updateAvailable && stagedVersion === latest)
       const previous =
         typeof info?.previousVersion === "string" && info.previousVersion ? info.previousVersion : undefined
       type UpdateCenterAction =
         | "update"
+        | "download"
         | "check"
         | "notes"
         | "status"
@@ -2042,10 +2631,23 @@ export default Plugin.define({
           180,
         )
         options.push({
-          title: `Update ATool to v${latest} (installed v${current})`,
+          title: stagedReady
+            ? `Install downloaded ATool v${latest} (installed v${current})`
+            : `Update ATool to v${latest} (installed v${current})`,
           value: "update",
-          description: preview || "Download, verify its SHA-256 checksum and install the latest release.",
+          description: stagedReady
+            ? preview
+              ? `v${latest} is already downloaded and SHA-256 verified. Notes: ${preview}`
+              : `v${latest} is already downloaded and SHA-256 verified; extract and install it now.`
+            : preview || "Download, verify its SHA-256 checksum and install the latest release.",
         })
+        if (!stagedReady) {
+          options.push({
+            title: `Download ATool v${latest} now (without installing)`,
+            value: "download",
+            description: "Download and verify the update archive so the install step can run immediately later.",
+          })
+        }
       } else {
         options.push({
           title: `Check GitHub again (v${latest} is the latest release)`,
@@ -2099,6 +2701,7 @@ export default Plugin.define({
       })
       if (!choice) return
       if (choice === "update") await performUpdateCheck("default")
+      else if (choice === "download") await downloadAvailableUpdate()
       else if (choice === "check") await performUpdateCheck("check")
       else if (choice === "notes") await showReleaseNotes()
       else if (choice === "status") await showUpdateStatus()
@@ -2147,6 +2750,10 @@ export default Plugin.define({
       }
       if (action === "check") {
         await performUpdateCheck("check")
+        return
+      }
+      if (action === "download") {
+        await downloadAvailableUpdate(rest.join(" ").trim())
         return
       }
       if (action === "install") {
@@ -2409,11 +3016,17 @@ export default Plugin.define({
         `Stores: ${syncStoresLabel(state.stores)}`,
         `Watcher: ${syncWatcher ? "running" : "stopped"}`,
         `Linked sessions: ${links.length}${paused ? ` (${paused} paused)` : ""}`,
+        `Overwrite OpenCode mirrors: ${state.overwrite === true ? "on (Antigravity wins)" : "off (pause on conflicts)"}`,
         "",
         "New Antigravity conversations are imported into OpenCode after they settle.",
-        "Linked mirrors are refreshed when Antigravity changes and OpenCode is idle.",
-        "OpenCode changes are not written back into Antigravity yet.",
-        "If both apps change the same linked session, automatic mirror updates pause and a warning is shown.",
+        state.overwrite === true
+          ? "Linked mirrors are replaced by the Antigravity version when Antigravity changes, even if OpenCode edited the mirror; paused links are retried once the mirror is closed."
+          : "Linked mirrors are refreshed when Antigravity changes and OpenCode is idle.",
+        "OpenCode changes are not written back into Antigravity; Antigravity stores are read-only and never modified.",
+        state.overwrite === true
+          ? "Close a linked OpenCode session before Antigravity updates it so overwrite mode can replace it."
+          : "If both apps change the same linked session, automatic mirror updates pause and a warning is shown.",
+        "Use /agy-sync overwrite on|off to change conflict handling.",
       ]
       await showAlert({ title: "Antigravity - session sync", message: lines.join("\n") })
     }
@@ -2425,13 +3038,45 @@ export default Plugin.define({
           await showSyncStatus()
           return
         }
+        if (raw === "overwrite" || raw.startsWith("overwrite ")) {
+          const tokens = raw.split(/\s+/)
+          const flag = tokens[1] || ""
+          if (flag !== "on" && flag !== "off") {
+            context.ui.toast.show({
+              title: "Antigravity",
+              message: "Use /agy-sync overwrite on or /agy-sync overwrite off.",
+              variant: "warning",
+            })
+            return
+          }
+          const next = setSessionSyncOverwrite(flag === "on")
+          startSyncWatcher()
+          context.ui.toast.show({
+            title: "Antigravity",
+            message:
+              flag === "on"
+                ? "Session sync overwrite mode enabled: Antigravity changes replace linked OpenCode mirrors (including paused links once closed). Antigravity stores are never modified."
+                : "Session sync overwrite mode disabled: conflicting changes pause the mirror again.",
+            variant: flag === "on" ? "warning" : "info",
+            duration: 8000,
+          })
+          if (!next.enabled) {
+            context.ui.toast.show({
+              title: "Antigravity",
+              message: "Overwrite mode saved; enable session sync with /agy-sync cli|app|all to use it.",
+              variant: "info",
+              duration: 6000,
+            })
+          }
+          return
+        }
         let choice: keyof typeof SYNC_CHOICES | undefined
         if (raw) {
           if (raw in SYNC_CHOICES) choice = raw as keyof typeof SYNC_CHOICES
           else {
             context.ui.toast.show({
               title: "Antigravity",
-              message: `Unknown sync option "${raw}". Use off, cli, app, all or status.`,
+              message: `Unknown sync option "${raw}". Use off, cli, app, all, status or overwrite on|off.`,
               variant: "warning",
             })
             return
@@ -3192,8 +3837,17 @@ export default Plugin.define({
           const modelPanel = current.modelPanel ?? true
           const tabToggle = current.tabToggle ?? true
           const updateNotifications = current.updateNotifications ?? tuiOptions.updateNotifications
+          const autoDownloadUpdates = current.autoDownloadUpdates ?? true
           const styleLabel = sidebarStyle === "bars" ? "Bars" : sidebarStyle === "ring" ? "Ring" : "Text"
-          type UiSettingsAction = "tab" | "indicator" | "sidebar" | "modelPanel" | "notifications" | "reset" | "close"
+          type UiSettingsAction =
+            | "tab"
+            | "indicator"
+            | "sidebar"
+            | "modelPanel"
+            | "notifications"
+            | "autoDownload"
+            | "reset"
+            | "close"
           const action = await showSelect<UiSettingsAction>({
             title: "Antigravity UI settings",
             placeholder: "Configure the Antigravity interface",
@@ -3224,9 +3878,14 @@ export default Plugin.define({
                 description: "Startup toast when a newer ATool release is available.",
               },
               {
+                title: `Auto-download updates: ${autoDownloadUpdates ? "On" : "Off"}`,
+                value: "autoDownload",
+                description: "Download and verify available ATool updates in the background so /agy-update can install them immediately (no silent install).",
+              },
+              {
                 title: "Reset UI settings to defaults",
                 value: "reset",
-                description: "Tab on, badge on, model picker on, sidebar info off (Text), notifications on.",
+                description: "Tab on, badge on, model picker on, sidebar info off (Text), notifications on, auto-download on.",
               },
               { title: "Close", value: "close" },
             ],
@@ -3257,6 +3916,10 @@ export default Plugin.define({
             persistUiSettings({ updateNotifications: !updateNotifications })
             continue
           }
+          if (action === "autoDownload") {
+            persistUiSettings({ autoDownloadUpdates: !autoDownloadUpdates })
+            continue
+          }
           if (action === "reset") {
             const keep = readUiSettings().orchestrator
             writeUiSettings({
@@ -3274,6 +3937,7 @@ export default Plugin.define({
               modelPanel: true,
               tabToggle: true,
               updateNotifications: true,
+              autoDownloadUpdates: true,
               ...(keep ? { orchestrator: keep } : {}),
             })
             syncUiSettings()
@@ -3310,7 +3974,7 @@ export default Plugin.define({
       return {
         ...rest,
         id: TUI_COMMAND_DEFAULTS[key].id,
-        bind: settings.bind,
+        ...(settings.bind ? { bind: settings.bind } : {}),
         ...(settings.palette ? { palette: true as const } : {}),
         ...(settings.slash && slash ? { slash } : {}),
       }
@@ -3897,6 +4561,105 @@ export default Plugin.define({
           },
         ],
       }))
+      // Welcome card shortcuts: arrows/j/k and PgUp/PgDn scroll, Home/End jump,
+      // Enter or Escape dismisses the /agy-intro dialog.
+      context.keymap.layer(() => ({
+        mode: "global",
+        priority: 125,
+        enabled: () => introState.open,
+        commands: [
+          {
+            title: "Antigravity: start welcome card",
+            group: "Antigravity",
+            bind: "return",
+            run: () => {
+              if (!introState.open) return false
+              closeIntroDialog()
+            },
+          },
+          {
+            title: "Antigravity: close welcome card",
+            group: "Antigravity",
+            bind: "escape",
+            run: () => {
+              if (!introState.open) return false
+              closeIntroDialog()
+            },
+          },
+          {
+            title: "Antigravity: welcome card scroll up",
+            group: "Antigravity",
+            bind: "up",
+            run: () => {
+              if (!introState.open) return false
+              scrollIntroBy(-1)
+            },
+          },
+          {
+            title: "Antigravity: welcome card scroll up line",
+            group: "Antigravity",
+            bind: "k",
+            run: () => {
+              if (!introState.open) return false
+              scrollIntroBy(-1)
+            },
+          },
+          {
+            title: "Antigravity: welcome card scroll down",
+            group: "Antigravity",
+            bind: "down",
+            run: () => {
+              if (!introState.open) return false
+              scrollIntroBy(1)
+            },
+          },
+          {
+            title: "Antigravity: welcome card scroll down line",
+            group: "Antigravity",
+            bind: "j",
+            run: () => {
+              if (!introState.open) return false
+              scrollIntroBy(1)
+            },
+          },
+          {
+            title: "Antigravity: welcome card page up",
+            group: "Antigravity",
+            bind: "pageup",
+            run: () => {
+              if (!introState.open) return false
+              scrollIntroBy(-introPageSize())
+            },
+          },
+          {
+            title: "Antigravity: welcome card page down",
+            group: "Antigravity",
+            bind: "pagedown",
+            run: () => {
+              if (!introState.open) return false
+              scrollIntroBy(introPageSize())
+            },
+          },
+          {
+            title: "Antigravity: welcome card scroll to top",
+            group: "Antigravity",
+            bind: "home",
+            run: () => {
+              if (!introState.open) return false
+              scrollIntroTo(0)
+            },
+          },
+          {
+            title: "Antigravity: welcome card scroll to bottom",
+            group: "Antigravity",
+            bind: "end",
+            run: () => {
+              if (!introState.open) return false
+              scrollIntroTo(Infinity)
+            },
+          },
+        ],
+      }))
     }
 
     const disposeAntigravityPage = tuiOptions.enabled
@@ -4009,7 +4772,19 @@ export default Plugin.define({
     }
     void notifyAvailableUpdate()
     startSyncWatcher()
+    let installIntroTimer: ReturnType<typeof setTimeout> | undefined
+    if (tuiOptions.enabled) {
+      installIntroTimer = setTimeout(() => {
+        installIntroTimer = undefined
+        maybeShowInstallIntro()
+      }, 1400)
+      installIntroTimer.unref?.()
+    }
     return () => {
+      if (installIntroTimer) {
+        clearTimeout(installIntroTimer)
+        installIntroTimer = undefined
+      }
       stopConfigUpdates()
       stopIdleUpdates()
       stopSucceededUpdates()

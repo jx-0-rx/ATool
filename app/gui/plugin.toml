@@ -1,0 +1,14 @@
+#:schema ../plugin.schema.json
+id = "antigravity-local"
+name = "ATool"
+version = "0.5.1"
+contract = "1.22"
+description = "Google Antigravity inside OpenCode: limits, Direct/ACP mode and provider status"
+entry = "init.js"
+capabilities = ["server-rpc"]
+authors = ["ATool contributors"]
+homepage = "https://jx-0-rx.github.io/ATool/"
+license = "MIT"
+
+[[stores]]
+name = "prefs"

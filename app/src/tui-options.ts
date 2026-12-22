@@ -17,7 +17,7 @@ export type TuiCommandKey = (typeof TUI_COMMAND_KEYS)[number]
 export interface TuiCommandDefaults {
   readonly key: TuiCommandKey
   readonly id: string
-  readonly defaultBind: string
+  readonly defaultBind: string | false
   /** Whether the command is shown in the Ctrl+P palette by default. */
   readonly defaultPalette?: boolean
 }

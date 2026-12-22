@@ -155,6 +155,90 @@ const catalogModelSchema = {
   additionalProperties: false,
 } as const
 
+const importedSessionSchema = {
+  type: "object",
+  properties: {
+    id: { type: "string" },
+    store: { type: "string", enum: ["antigravity-cli", "antigravity"] },
+    title: { type: "string" },
+    preview: { type: "string" },
+    stepCount: { type: "number" },
+    updatedAt: { type: "number" },
+    workspace: { type: "string" },
+  },
+  required: ["id", "store", "title", "preview", "stepCount", "updatedAt", "workspace"],
+  additionalProperties: false,
+} as const
+
+const importSessionOutput = {
+  type: "object",
+  properties: {
+    sessionID: { type: "string" },
+    title: { type: "string" },
+    userMessages: { type: "number" },
+    assistantMessages: { type: "number" },
+    toolCalls: { type: "number" },
+    toolResults: { type: "number" },
+    skippedSteps: { type: "number" },
+    warnings: { type: "array", items: { type: "string" } },
+  },
+  required: ["sessionID", "title", "userMessages", "assistantMessages", "toolCalls", "toolResults", "skippedSteps", "warnings"],
+  additionalProperties: false,
+} as const
+
+const sessionSyncStatusSchema = {
+  type: "object",
+  properties: {
+    enabled: { type: "boolean" },
+    scope: { type: "string", enum: ["off", "cli", "app", "all"] },
+    stores: { type: "array", items: { type: "string", enum: ["antigravity-cli", "antigravity"] } },
+    overwrite: { type: "boolean" },
+    links: { type: "number" },
+    paused: { type: "number" },
+    watcher: { type: "boolean" },
+    baselineAt: { type: "number" },
+    updatedAt: { type: "number" },
+  },
+  required: ["enabled", "scope", "stores", "overwrite", "links", "paused", "watcher", "baselineAt", "updatedAt"],
+  additionalProperties: false,
+} as const
+
+const orchestratorOutput = {
+  type: "object",
+  properties: {
+    current: {
+      type: "object",
+      properties: {
+        plannerLabel: { type: "string" },
+        executorLabel: { type: "string" },
+        plannerModelID: { type: "string" },
+        plannerEffort: { type: "string" },
+        executorModelID: { type: "string" },
+        executorEffort: { type: "string" },
+      },
+      required: ["plannerLabel", "executorLabel", "plannerModelID", "plannerEffort", "executorModelID", "executorEffort"],
+      additionalProperties: false,
+    },
+    candidates: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          id: { type: "string" },
+          name: { type: "string" },
+          label: { type: "string" },
+          variants: { type: "array", items: { type: "string" } },
+          defaultVariant: { type: "string" },
+        },
+        required: ["id", "name", "label", "variants"],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ["current", "candidates"],
+  additionalProperties: false,
+} as const
+
 const releaseNoteSchema = {
   type: "object",
   properties: {
@@ -283,6 +367,98 @@ export const AntigravityRpc = Rpc.define({
         additionalProperties: false,
       },
     },
+    sessions: {
+      input: {
+        type: "object",
+        properties: {
+          query: { type: "string" },
+          limit: { type: "number" },
+        },
+        additionalProperties: false,
+      },
+      output: {
+        type: "object",
+        properties: {
+          sessions: { type: "array", items: importedSessionSchema },
+          total: { type: "number" },
+        },
+        required: ["sessions", "total"],
+        additionalProperties: false,
+      },
+    },
+    importSession: {
+      input: {
+        type: "object",
+        properties: {
+          id: { type: "string" },
+          store: { type: "string", enum: ["antigravity-cli", "antigravity"] },
+          directory: { type: "string" },
+        },
+        required: ["id"],
+        additionalProperties: false,
+      },
+      output: importSessionOutput,
+    },
+    sessionSync: {
+      input: emptyInput,
+      output: sessionSyncStatusSchema,
+    },
+    setSessionSync: {
+      input: {
+        type: "object",
+        properties: {
+          scope: { type: "string", enum: ["off", "cli", "app", "all"] },
+          overwrite: { type: "boolean" },
+        },
+        additionalProperties: false,
+      },
+      output: sessionSyncStatusSchema,
+    },
+    quotaReport: {
+      input: {
+        type: "object",
+        properties: {
+          sessionID: { type: "string" },
+        },
+        required: ["sessionID"],
+        additionalProperties: false,
+      },
+      output: {
+        type: "object",
+        properties: {
+          posted: { type: "number" },
+        },
+        required: ["posted"],
+        additionalProperties: false,
+      },
+    },
+    orchestrator: {
+      input: emptyInput,
+      output: orchestratorOutput,
+    },
+    setOrchestrator: {
+      input: {
+        type: "object",
+        properties: {
+          plannerModelID: { type: "string" },
+          plannerEffort: { type: "string" },
+          executorModelID: { type: "string" },
+          executorEffort: { type: "string" },
+        },
+        required: ["plannerModelID", "executorModelID"],
+        additionalProperties: false,
+      },
+      output: {
+        type: "object",
+        properties: {
+          planner: { type: "string" },
+          executor: { type: "string" },
+          written: { type: "boolean" },
+        },
+        required: ["planner", "executor", "written"],
+        additionalProperties: false,
+      },
+    },
     status: {
       input: emptyInput,
       output: {
@@ -343,6 +519,36 @@ export const AntigravityRpc = Rpc.define({
         additionalProperties: false,
       },
     },
+    downloadUpdate: {
+      input: {
+        type: "object",
+        properties: {
+          tag: { type: "string" },
+          allowDowngrade: { type: "boolean" },
+        },
+        additionalProperties: false,
+      },
+      output: {
+        type: "object",
+        properties: {
+          downloaded: { type: "boolean" },
+          cached: { type: "boolean" },
+          currentVersion: { type: "string" },
+          latestVersion: { type: "string" },
+          installedVersion: { type: "string" },
+          archiveName: { type: "string" },
+          archivePath: { type: "string" },
+          sha256: { type: "string" },
+          size: { type: "number" },
+          downloadedAt: { type: "number" },
+          releaseName: { type: "string" },
+          releaseUrl: { type: "string" },
+          notes: { type: "string" },
+        },
+        required: ["downloaded", "currentVersion", "latestVersion"],
+        additionalProperties: false,
+      },
+    },
     rollbackUpdate: {
       input: emptyInput,
       output: {
@@ -385,6 +591,9 @@ export const AntigravityRpc = Rpc.define({
           logPath: { type: "string" },
           stateFile: { type: "string" },
           backupDir: { type: "string" },
+          stagedVersion: { type: "string" },
+          stagedArchiveName: { type: "string" },
+          stagedDownloadedAt: { type: "number" },
         },
         required: ["currentVersion", "rollbackAvailable", "logPath", "stateFile", "backupDir"],
         additionalProperties: false,

@@ -1,13 +1,14 @@
 {
   "name": "opencode-antigravity-local",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Google Antigravity integration for OpenCode V2 with Direct and ACP transports.",
   "type": "module",
   "license": "MIT",
   "exports": {
     ".": "./src/index.ts",
     "./rpc": "./src/rpc.ts",
-    "./tui": "./src/tui.tsx"
+    "./tui": "./src/tui.tsx",
+    "./gui-experimental": "./gui/plugin.toml"
   },
   "peerDependencies": {
     "@opentui/core": ">=0.8.0",

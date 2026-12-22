@@ -35,6 +35,8 @@ export interface SessionSyncState {
   readonly enabled: boolean
   readonly stores: readonly AntigravityStoreId[]
   readonly baselineAt: number
+  /** When true, Antigravity updates overwrite linked OpenCode mirrors instead of pausing on local edits. */
+  readonly overwrite?: boolean
   readonly links: Readonly<Record<string, SessionSyncLink>>
   readonly updatedAt: number
 }
@@ -170,6 +172,7 @@ export function readSessionSyncState(options?: { readonly stateFile?: string }):
       enabled,
       stores,
       baselineAt: finiteNumber(parsed.baselineAt),
+      ...(parsed.overwrite === true ? { overwrite: true } : {}),
       links,
       updatedAt: finiteNumber(parsed.updatedAt),
     }
@@ -188,6 +191,7 @@ export function writeSessionSyncState(
     enabled: state.enabled === true && state.stores.length > 0,
     stores: normalizeSessionSyncStores(state.stores),
     baselineAt: finiteNumber(state.baselineAt),
+    ...(state.overwrite === true ? { overwrite: true } : {}),
     links: state.links,
     updatedAt: finiteNumber(state.updatedAt, Date.now()),
   }
@@ -222,6 +226,28 @@ export function configureSessionSync(
       enabled,
       stores,
       baselineAt: changedScope ? now : current.baselineAt,
+      updatedAt: now,
+    },
+    options,
+  )
+}
+
+/**
+ * Enables or disables overwrite mode for linked OpenCode mirrors. When on,
+ * Antigravity changes replace the mirror even if OpenCode has local changes,
+ * and previously paused links are refreshed automatically. Antigravity's own
+ * conversation stores are never modified.
+ */
+export function setSessionSyncOverwrite(
+  enabled: boolean,
+  options?: { readonly stateFile?: string; readonly now?: () => number },
+): SessionSyncState {
+  const current = readSessionSyncState(options)
+  const now = (options?.now ?? Date.now)()
+  return writeSessionSyncState(
+    {
+      ...current,
+      ...(enabled === true ? { overwrite: true } : { overwrite: false }),
       updatedAt: now,
     },
     options,
@@ -464,6 +490,7 @@ export class SessionSyncWatcher {
     link: SessionSyncLink,
     summary: AntigravitySessionSummary,
     now: number,
+    overwrite = false,
   ): Promise<RefreshResult> {
     let open = false
     try {
@@ -475,7 +502,9 @@ export class SessionSyncWatcher {
         this.lastDeferredToastAt.set(key, now)
         this.toast({
           title: "Antigravity",
-          message: `Antigravity updated "${(summary.title || summary.id).slice(0, 80)}", but its OpenCode mirror is open. Close that session so the watcher can refresh the mirror.`,
+          message: overwrite
+            ? `Antigravity updated "${(summary.title || summary.id).slice(0, 80)}", but its OpenCode mirror is open. Close that session so overwrite mode can replace it.`
+            : `Antigravity updated "${(summary.title || summary.id).slice(0, 80)}", but its OpenCode mirror is open. Close that session so the watcher can refresh the mirror.`,
           variant: "info",
           duration: 9000,
           sessionID: link.openCodeSessionID,
@@ -484,7 +513,7 @@ export class SessionSyncWatcher {
       return "retry"
     }
 
-    if (this.options.exportSession) {
+    if (!overwrite && this.options.exportSession) {
       let exported: { readonly messages?: readonly unknown[] } | undefined
       try {
         exported = await this.options.exportSession(link.openCodeSessionID)
@@ -563,7 +592,9 @@ export class SessionSyncWatcher {
     this.lastOpenCodeBusyAt.delete(oldSessionID)
     this.toast({
       title: "Antigravity",
-      message: `Refreshed the OpenCode mirror for "${String(built.payload.info.title).slice(0, 80)}".`,
+      message: overwrite
+        ? `Overwrote the OpenCode mirror for "${String(built.payload.info.title).slice(0, 80)}" (Antigravity wins).`
+        : `Refreshed the OpenCode mirror for "${String(built.payload.info.title).slice(0, 80)}".`,
       variant: "success",
       duration: 8000,
       sessionID: newSessionID,
@@ -586,9 +617,11 @@ export class SessionSyncWatcher {
     const sessions = this.cachedSessions ?? []
     const sessionsByKey = new Map(sessions.map((session) => [sessionSyncLinkKey(session.store, session.id), session]))
     const now = this.now()
+    const overwrite = state.overwrite === true
 
     for (const [key, link] of Object.entries(state.links)) {
-      if (!stores.includes(link.store) || link.paused) continue
+      if (!stores.includes(link.store)) continue
+      if (link.paused && !overwrite) continue
       const summary = sessionsByKey.get(key)
       if (!summary) continue
       const status = this.status(link.openCodeSessionID)
@@ -612,11 +645,16 @@ export class SessionSyncWatcher {
         if (openCodeRecent) this.warnOpenCodeAntigravityActive(key, link, summary, now)
         this.pendingUpdates.set(key, { lastChangedAt: now })
       }
+      // In overwrite mode, paused links are retried and replaced by the
+      // Antigravity version as soon as the mirror is closed and idle.
+      if (overwrite && link.paused && !this.pendingUpdates.has(key)) {
+        this.pendingUpdates.set(key, { lastChangedAt: now - this.quietMs })
+      }
       const agyRecent = now - (this.lastAgyActivityAt.get(key) ?? -Infinity) < this.activityWindowMs
       if (status === "running" && agyRecent) this.warnOpenCodeAntigravityActive(key, link, summary, now)
       const pending = this.pendingUpdates.get(key)
       if (pending && status !== "running" && now - pending.lastChangedAt >= this.quietMs) {
-        const result = await this.refreshLinkedMirror(link, summary, now)
+        const result = await this.refreshLinkedMirror(link, summary, now, overwrite)
         if (result === "done" || result === "paused") this.pendingUpdates.delete(key)
       }
     }
