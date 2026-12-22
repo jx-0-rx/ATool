@@ -23,6 +23,17 @@ const required = [
   "site.css",
   "site.js",
   "demo/minecraft.html",
+  "demo/opencode/index.html",
+  "demo/opencode/boot.js",
+  "demo/opencode/app.js",
+  "demo/opencode/app_bg.wasm",
+  "demo/opencode/sw.js",
+  "demo/opencode/mock-api.js",
+  "demo/opencode/mock-fixtures.js",
+  "demo/opencode/fixtures/plugin-gui.json",
+  "demo/opencode/LICENSE-OpenCode.txt",
+  "demo/opencode/THIRD_PARTY_NOTICES.md",
+  "demo/opencode/README.md",
   "install-online.ps1",
   "install-online.sh",
   "llms.txt",
@@ -119,6 +130,27 @@ check(game.includes("<canvas") && game.includes("requestAnimationFrame") && game
 check(sh.includes("ATOOL_TRANSPORT") && sh.includes('--transport "$ATOOL_TRANSPORT"'), "docs/install-online.sh must forward ATOOL_TRANSPORT");
 check(ps1.includes("$env:ATOOL_TRANSPORT") && ps1.includes('"--transport", $env:ATOOL_TRANSPORT'), "docs/install-online.ps1 must forward ATOOL_TRANSPORT");
 check(js.includes("ATOOL_TRANSPORT") && js.includes("ATOOL_CONFIG_DIR"), "install configurator must generate env-based online commands");
+
+// ---- Real OpenCode UI demo (static bundle + in-browser mock backend) ----
+const openCodeIndex = read("demo/opencode/index.html");
+const openCodeBoot = read("demo/opencode/boot.js");
+const mockApi = read("demo/opencode/mock-api.js");
+const mockFixtures = read("demo/opencode/mock-fixtures.js");
+let pluginGui = null;
+try { pluginGui = JSON.parse(read("fixtures/plugin-gui.json".replace("fixtures/", "demo/opencode/fixtures/"))); } catch {}
+check(openCodeIndex.includes('<script id="page"') && openCodeIndex.includes("app_bg.wasm"), "real OpenCode UI index.html looks like the served web bundle");
+check(openCodeBoot.includes("/api/project") && openCodeBoot.includes("/api/session"), "OpenCode boot.js API probes are intact");
+check(idSet.has("demo-mode-real") && idSet.has("demo-mode-sim") && idSet.has("real-demo-frame") && idSet.has("real-demo-loading") && idSet.has("real-demo-reset-btn"), "real UI demo shell elements are present");
+check(js.includes('navigator.serviceWorker.register("./demo/opencode/sw.js"') && js.includes('scope: "./demo/opencode/"'), "site.js must register the mock service worker for the real UI scope");
+check(css.includes(".demo-mode-bar") && css.includes(".vm-window") && css.includes(".vm-loading") && css.includes(".real-demo-guide"), "site.css must style the real UI shell and guide");
+check(mockApi.includes("antigravity-local") && mockApi.includes("mock-fixtures.js") && mockApi.includes('"api/plugin/gui"') && mockApi.includes('"api/event"'), "mock backend must implement plugin GUI, RPCs and SSE events");
+check(mockApi.includes("MOCK_RESET") && js.includes("MOCK_RESET"), "real UI demo supports a mock-backend reset");
+check(!/fetch\(\s*["'`]https?:/i.test(mockApi), "mock backend must not fetch external URLs");
+check(!/naira|M8xToq|wrk_01/i.test(mockApi + mockFixtures + read("demo/opencode/fixtures/plugin-gui.json")), "real UI fixtures must stay free of real user data");
+check(Boolean(pluginGui && pluginGui.data && Array.isArray(pluginGui.data.files) && pluginGui.data.files.length >= 5), "real ATool GUI plugin files are bundled in plugin-gui.json");
+check(Boolean(pluginGui && pluginGui.data.files.some((f) => f.path === "init.js" && f.content.length > 10000) && pluginGui.data.files.some((f) => f.path === "render.js" && f.content.length > 10000)), "plugin-gui.json contains the real init.js and render.js");
+check(fs.existsSync(path.join(docs, "demo/opencode/plugins", "btw.psbcpack")) && fs.existsSync(path.join(docs, "demo/opencode/fonts", "InterVariable.woff2")), "real UI static plugins and fonts are bundled");
+check(html.includes("demo/opencode/LICENSE-OpenCode.txt") && html.includes("demo/opencode/README.md"), "page discloses the OpenCode bundle license and notes");
 
 if (failures.length) {
   for (const failure of failures) console.error("FAIL:", failure);

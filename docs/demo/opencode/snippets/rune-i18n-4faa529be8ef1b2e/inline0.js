@@ -1,0 +1,1 @@
+export function await_promise(p, token, dispatch) { p.then(v => dispatch(token, true, v), e => dispatch(token, false, e)); }
