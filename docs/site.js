@@ -12,22 +12,8 @@
   const STORAGE_KEY = "atool-site-demo-v1";
   const VERSION = "0.5.2";
 
-  const QUOTA_GROUPS = [
-    {
-      name: "Gemini Models",
-      buckets: [
-        { id: "gemini-weekly", label: "Weekly", window: "weekly", remaining: 0.712, reset: "4d 23h" },
-        { id: "gemini-5h", label: "5-hour", window: "5h", remaining: 0.603, reset: "2h 53m" },
-      ],
-    },
-    {
-      name: "Claude and GPT models",
-      buckets: [
-        { id: "claude-weekly", label: "Weekly", window: "weekly", remaining: 0, reset: "20h 2m" },
-        { id: "claude-5h", label: "5-hour", window: "5h", remaining: 1, reset: "", disabled: true },
-      ],
-    },
-  ];
+  // Public demo: no account quota or plan data is included.
+  const QUOTA_GROUPS = [];
 
   const METRIC_LABELS = { weekly: "Weekly", fiveHour: "5-hour", lowest: "Lowest" };
   const MODE_LABELS = { direct: "Direct", acp: "ACP" };
@@ -50,12 +36,8 @@
   };
   const TASK_PLAN_KEYS = ["off", "direct", "acp", "direct->acp", "acp->direct", "direct<->acp", "acp<->direct"];
   const ORCHESTRATOR_MODELS = [
-    { id: "gemini-4-neon", label: "Gemini 4 Neon", efforts: ["low", "medium", "high", "xhigh"] },
-    { id: "gemini-4-carbon", label: "Gemini 4 Carbon", efforts: ["low", "medium", "high"] },
-    { id: "gemini-4-hydrogen", label: "Gemini 4 Hydrogen", efforts: ["low", "medium", "high", "xhigh"] },
-    { id: "gemini-helium", label: "Gemini 4 Helium", efforts: ["low", "medium", "high", "xhigh"] },
-    { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5", efforts: ["low", "medium", "high"] },
-    { id: "claude-opus-5-5", label: "Claude Opus 5.5", efforts: ["low", "medium", "high"] },
+    { id: "demo-model-a", label: "Demo Model A", efforts: ["low", "medium", "high"] },
+    { id: "demo-model-b", label: "Demo Model B", efforts: ["low", "medium", "high"] },
   ];
   const EFFORT_LABELS = { minimal: "Minimal", low: "Low", medium: "Medium", high: "High", xhigh: "XHigh", max: "Max" };
   const EFFORT_TEXT = { minimal: "Minimal", low: "Low", medium: "Medium", high: "High", xhigh: "XHigh", max: "Max" };
@@ -67,19 +49,14 @@
     "acp<->direct": "direct<->acp",
   };
   const CONTEXT_WINDOW = 1000000;
-  const SESSION_MODEL = "gemini-4-neon";
-  const SESSION_MODEL_LABEL = "Gemini 4 Neon";
+  const SESSION_MODEL = "demo-antigravity-model";
+  const SESSION_MODEL_LABEL = "Demo Model";
 
-  const CONVERSATIONS = [
-    { id: "conv-1", title: "Minecraft chain · hop 2", store: "antigravity-cli", storeLabel: "CLI", steps: 10, date: "2026-12-21", workspace: "minecraft-atool-chain" },
-    { id: "conv-2", title: "Minecraft chain · hop 4", store: "antigravity-cli", storeLabel: "CLI", steps: 6, date: "2026-12-21", workspace: "minecraft-atool-chain" },
-    { id: "conv-3", title: "VoxelCraft Web Game Development", store: "antigravity-cli", storeLabel: "CLI", steps: 41, date: "2026-12-20", workspace: "neon-game-bench" },
-    { id: "conv-4", title: "Análisis De Proyecto", store: "antigravity", storeLabel: "App/IDE", steps: 28, date: "2026-12-21", workspace: "DiscordX" },
-    { id: "conv-5", title: "What Is Opencode", store: "antigravity", storeLabel: "App/IDE", steps: 6, date: "2026-12-21", workspace: "" },
-  ];
+  // Public demo: no seeded Antigravity conversations or chats.
+  const CONVERSATIONS = [];
 
   const RELEASES = [
-    { tag: "v0.5.2", version: "0.5.2", date: "2026-12-22", name: "ATool v0.5.2 - Dynamic Antigravity CLI detection, interactive site and Real UI Beta demo", notes: "Detects the installed agy version and embedded client build (cl) for /agy-status, welcome intro, Desktop surfaces and Direct/model-catalog User-Agent headers (validated with 1.6.2); interactive website with lightweight simulation and the in-browser Real UI Beta demo." },
+    { tag: "v0.5.2", version: "0.5.2", date: "2026-12-22", name: "ATool v0.5.2 - Dynamic Antigravity CLI detection, interactive site and Real UI Beta demo", notes: "Detects the installed agy version and embedded client build (cl) for /agy-status, welcome intro, Desktop surfaces and Direct/model-catalog User-Agent headers; interactive website with lightweight simulation and the in-browser Real UI Beta demo." },
     { tag: "v0.5.1", version: "0.5.1", date: "2026-12-21", name: "ATool v0.5.1 — Desktop GUI, delegation without MCP, sync overwrite and auto intro", notes: "Native OpenCode Desktop GUI plugin (titlebar pill, inline composer control, panel with task plans, import/sync, orchestrator and full update center), MCP-free OpenCode ↔ Antigravity delegation, `/agy-sync overwrite on|off`, automatic install/update intro (no `/agy-intro` command), `/agy-quota` and quota notices for Remote/Mobile." },
     { tag: "v0.5.0", version: "0.5.0", date: "2026-12-20", name: "ATool v0.5.0 — Sync, update center, customizable UI and Gemini tool calling", notes: "Antigravity session import & sync, update center with rollback, sidebar/UI customization, native reasoning variants, remote/mobile commands and Gemini tool-calling hardening." },
     { tag: "v0.4.1", version: "0.4.1", date: "2026-12-20", name: "ATool v0.4.1 — Configurable TUI entries and custom shortcuts", notes: "Configurable TUI visibility, palette/slash/shortcut overrides and custom shortcut bindings." },
@@ -111,7 +88,7 @@
     { key: "showHomeCard", group: "Desktop integration", title: "Home welcome card", desc: "Show the ATool welcome and limits card on Home.", keywords: "home welcome card" },
     { key: "density", group: "Desktop integration", title: "Layout density", desc: "Comfortable or compact spacing for ATool surfaces.", keywords: "density layout compact comfortable", choices: [["comfortable", "Comfortable"], ["compact", "Compact"]] },
     { key: "quotaMetric", group: "Quota display", title: "Primary quota metric", desc: "Which bucket drives summary labels.", keywords: "quota metric weekly five-hour lowest primary", choices: [["weekly", "Weekly"], ["fiveHour", "5-hour"], ["lowest", "Lowest"]] },
-    { key: "quotaPrecision", group: "Quota display", title: "Quota precision", desc: "One decimal (71.2%) or whole numbers (71%).", keywords: "quota precision decimal whole percent", choices: [["one", "1 decimal"], ["whole", "Whole"]] },
+    { key: "quotaPrecision", group: "Quota display", title: "Quota precision", desc: "One decimal or whole numbers.", keywords: "quota precision decimal whole percent", choices: [["one", "1 decimal"], ["whole", "Whole"]] },
     { key: "showDisabledBuckets", group: "Quota display", title: "Disabled buckets", desc: "List quota buckets disabled on the current plan.", keywords: "disabled buckets quota plan" },
     { key: "autoRefresh", group: "Refresh", title: "Auto-refresh", desc: "Refresh limits and status on a timer and after turns.", keywords: "refresh polling timer auto" },
     { key: "refreshIntervalSec", group: "Refresh", title: "Refresh interval", desc: "How often auto-refresh runs.", keywords: "refresh interval timer 15 30 60 120 300", choices: [["15", "15s"], ["30", "30s"], ["60", "60s"], ["120", "2m"], ["300", "5m"]] },
@@ -167,7 +144,7 @@ A playable Minecraft-like 2D side-view block-sandbox game in a single folder usi
 - A/D or arrows move, Space/W jump, LMB mine, RMB place, 1-5 hotbar, R reset.`,
     "HOP3_TASK.md": `You are hop 3 of 5 (OpenCode). Read SPEC.md in your workspace.
 Call the tool antigravity_delegate ONCE with these arguments:
-- model: "gemini-helium-low"
+- model: "<selected>"
 - mode: "accept-edits"
 - allowCommands: false
 - timeoutSec: 900
@@ -198,7 +175,7 @@ After the tool returns, verify the game files exist and reply with the tool's an
     {
       hop: 1,
       actor: "OpenCode",
-      model: "DeepSeek V4.1 Flash",
+      model: "OpenCode Demo Model",
       title: "Plan the chain",
       logs: [
         "Session: ATool chain hop 1 (OpenCode)",
@@ -224,7 +201,7 @@ After the tool returns, verify the game files exist and reply with the tool's an
     {
       hop: 3,
       actor: "OpenCode",
-      model: "DeepSeek V4.1 Flash",
+      model: "OpenCode Demo Model",
       title: "Nested OpenCode calls Antigravity again",
       logs: [
         "Session: ATool chain hop 3 (OpenCode)",
@@ -251,7 +228,7 @@ After the tool returns, verify the game files exist and reply with the tool's an
     {
       hop: 5,
       actor: "OpenCode",
-      model: "DeepSeek V4.1 Flash",
+      model: "OpenCode Demo Model",
       title: "Verify files & report",
       logs: [
         "Verified SPEC.md, HOP3_TASK.md and index.html",
@@ -263,10 +240,10 @@ After the tool returns, verify the game files exist and reply with the tool's an
   ];
 
   const DELEGATION_MODELS = [
-    ["gemini-helium-low", "Gemini Helium · Low"],
-    ["gemini-helium-medium", "Gemini Helium · Medium"],
-    ["gemini-4-neon-medium", "Gemini 4 Neon · Medium"],
-    ["claude-sonnet-5-5-low", "Claude Sonnet 5.5 · Low"],
+    ["demo-model-a-low", "Demo Model A · Low"],
+    ["demo-model-a-medium", "Demo Model A · Medium"],
+    ["demo-model-a-high", "Demo Model A · High"],
+    ["demo-model-b-medium", "Demo Model B · Medium"],
   ];
 
   const TOUR_STEPS = [
@@ -284,7 +261,7 @@ After the tool returns, verify the game files exist and reply with the tool's an
     {
       title: "Composer popover",
       target: "#composer-zone",
-      text: "The inline control opens its popover directly above the button (centered on it, not fixed to a screen corner). It shows mode, task override, quota bars and actions.",
+      text: "The inline control opens its popover directly above the button (centered on it, not fixed to a screen corner). It shows mode, task override and actions.",
       run: () => {
         state.tab = "session";
         state.popoverOpen = true;
@@ -313,10 +290,10 @@ After the tool returns, verify the game files exist and reply with the tool's an
     {
       title: "Antigravity sessions",
       target: "#panel-sessions",
-      text: "Load Antigravity CLI and App/IDE conversations into the browser demo and import one. In the real app the source conversation stays read-only and the imported session opens in a new tab.",
+      text: "The Antigravity sessions card can read recent CLI and App/IDE conversations and import them. This public demo ships with no conversations, so Load sessions shows an empty state instead of personal chat history.",
       run: () => {
         state.sync.sessionsLoaded = true;
-        importConversation("conv-1", true);
+        toast("info", "Antigravity sessions", "No Antigravity conversations are included in this public demo.");
       },
     },
     {
@@ -336,13 +313,13 @@ After the tool returns, verify the game files exist and reply with the tool's an
       target: "#panel-orchestrator",
       text: "The Orchestrator card writes planner/executor models and effort to Antigravity CLI settings (with a backup). The Updates card handles download, install, rollback, release notes, logs and uninstall.",
       run: () => {
-        state.orch.draft = { plannerModel: "gemini-4-neon", plannerEffort: "high", executorModel: "claude-sonnet-5-5", executorEffort: "high" };
+        state.orch.draft = { plannerModel: "demo-model-a", plannerEffort: "high", executorModel: "demo-model-b", executorEffort: "high" };
         state.orch.saved = { ...state.orch.draft };
         state.updates.checked = true;
         state.updates.message = `ATool v${state.updates.available} is available (you have v${state.updates.installed}).`;
         state.updates.showReleases = true;
         state.updates.selectedRelease = "v0.5.2";
-        toast("success", "ATool orchestrator", "Saved Planner Gemini 4 Neon (High) · Executor Claude Sonnet 5.5 (High).");
+        toast("success", "ATool orchestrator", "Saved Planner Demo Model A (High) · Executor Demo Model B (High).");
       },
     },
   ];
@@ -353,7 +330,7 @@ After the tool returns, verify the game files exist and reply with the tool's an
       theme: "dark",
       mode: "direct",
       task: { plan: "", pending: "", target: "session" },
-      sync: { scope: "off", overwrite: false, links: 1, paused: 0, sessionsLoaded: false, imported: [], lastEvent: "", lastEventKind: "" },
+      sync: { scope: "off", overwrite: false, links: 0, paused: 0, sessionsLoaded: false, imported: [], lastEvent: "", lastEventKind: "" },
       orch: {
         saved: null,
         draft: { plannerModel: "", plannerEffort: "", executorModel: "", executorEffort: "" },
@@ -384,18 +361,16 @@ After the tool returns, verify the game files exist and reply with the tool's an
       notices: [],
       session: {
         seq: 1,
-        title: "Hola",
-        turns: 1,
-        contextTokens: 6300,
-        inputTokens: 6300,
-        outputTokens: 40,
+        title: "New session",
+        turns: 0,
+        contextTokens: 0,
+        inputTokens: 0,
+        outputTokens: 0,
         cacheHit: 0,
-        cost: 0.019,
-        lastCost: 0.019,
-        messages: [
-          { role: "user", text: "Hola" },
-          { role: "assistant", text: "¡Hola! ¿En qué te puedo ayudar hoy?", meta: "seed conversation · simulation only" },
-        ],
+        cost: 0,
+        lastCost: 0,
+        // Public demo: start with no chat history.
+        messages: [],
         imported: [],
       },
       lastUpdated: "just now",
@@ -410,7 +385,7 @@ After the tool returns, verify the game files exist and reply with the tool's an
       delegation: {
         completed: 0,
         playing: false,
-        model: "gemini-helium-low",
+        model: "demo-model-a-low",
         previewName: "index.html",
         timer: null,
       },
@@ -421,33 +396,14 @@ After the tool returns, verify the game files exist and reply with the tool's an
   let paletteEntriesCache = [];
   let demoHover = false;
 
-  // ---------- Visual Lab: real OpenCode UI, CLI bridge and Remote views ----------
-  // The App/Remote views share one iframe running the real OpenCode V2 web UI
-  // + real ATool Rune plugin with the in-browser mock Service Worker. The CLI
-  // view is an interactive terminal front-end that talks to the same mock
-  // backend through bridge.html. No real backend, credentials or model exist.
+  // ---------- Visual Lab: official OpenCode web UI (desktop + phone layout) ----------
+  // Only the real, unmodified OpenCode V2 web UI bundle and the real ATool Rune GUI
+  // plugin run here, against the in-browser mock Service Worker. The public demo
+  // fixtures intentionally contain no chat history and no quota/plan data.
   const LAB_CLIENTS = {
-    app: { label: "OpenCode App", task: "OpenCode App · ATool plugin", note: "Real UI · synthetic data" },
-    cli: { label: "OpenCode CLI", task: "OpenCode CLI · official TUI look", note: "Browser recreation · shared mock state" },
-    remote: { label: "OpenCode Remote", task: "OpenCode Remote · Android UI", note: "Browser recreation · shared mock state" },
+    app: { label: "OpenCode App", task: "OpenCode App · official UI", note: "Official OpenCode Web UI · synthetic data" },
+    remote: { label: "OpenCode Web · Phone", task: "OpenCode Web · phone layout", note: "Official OpenCode UI · phone width" },
   };
-  const LAB_MODEL_NAMES = {
-    "gemini-4-neon": "Gemini 4 Neon",
-    "gemini-4-carbon": "Gemini 4 Carbon",
-    "gemini-helium": "Gemini 4 Helium",
-    "gemini-4-hydrogen": "Gemini 4 Hydrogen",
-    "gemini-pro-orchestrator-neon": "Orchestrator (Neon)",
-    "gemini-pro-orchestrator": "Orchestrator (Carbon)",
-    "claude-opus-5-5": "Claude Opus 5.5",
-    "claude-sonnet-5-5": "Claude Sonnet 5.5",
-    "deepseek-v4.1-flash-free": "DeepSeek V4.1 Flash Free",
-  };
-  const LAB_PLANS = ["off", "direct", "acp", "direct->acp", "acp->direct", "direct<->acp", "acp<->direct"];
-  const LAB_SLASH = [
-    "/help", "/new", "/sessions", "/models", "/agents", "/clear",
-    "/agy-status", "/agy-usage", "/agy-stats", "/agy-mode", "/agy-task", "/agy-sync",
-    "/agy-quota", "/agy-update", "/agy-import", "/agy-reload",
-  ];
 
   const realDemo = {
     started: false,
@@ -459,102 +415,14 @@ After the tool returns, verify the game files exist and reply with the tool's an
     resetting: false,
     toastTimer: null,
     state: "idle",
-    loadingStatus: "",
     frameLoaded: false,
     frameBound: false,
     inView: false,
     observer: null,
   };
 
-  const labBridge = {
-    loaded: false,
-    loading: false,
-    ready: false,
-    failed: false,
-    error: "",
-    seq: 0,
-    pending: new Map(),
-    readyWaiters: [],
-    timer: null,
-  };
-
-  const labCli = {
-    booted: false,
-    booting: null,
-    busy: false,
-    sessions: [],
-    currentSession: null,
-    mode: "direct",
-    effective: "direct",
-    plan: "",
-    pendingPlan: "",
-    weeklyRemaining: 0.712,
-    history: [],
-    historyIndex: 0,
-    agent: "Build",
-    model: "Gemini 4 Neon",
-    variant: "medium",
-  };
-
-  const labAndroid = {
-    booted: false,
-    ready: false,
-    view: "home",
-    sessions: [],
-    allSessions: [],
-    unread: new Set(),
-    unreadInitialized: false,
-    currentSession: null,
-    currentTitle: "",
-    currentSubtitle: "atool-workspace",
-    messages: [],
-    busy: false,
-    draftPrompt: "",
-    theme: "dark",
-    query: "",
-    searchOpen: false,
-    sheet: null,
-    mode: "direct",
-    effective: "direct",
-    plan: "",
-    weeklyRemaining: 0.712,
-    callTitle: "",
-    sheetTimer: null,
-    callSeconds: 0,
-    callSession: null,
-    callActive: true,
-    projectFilter: "all",
-    attachment: null,
-    toastTimer: null,
-    pollToken: 0,
-  };
-
-  const TUI_LOGO = {
-    left: ["                   ", "█▀▀█ █▀▀█ █▀▀█ █▀▀▄", "█__█ █__█ █^^^ █__█", "▀▀▀▀ █▀▀▀ ▀▀▀▀ ▀~~▀"],
-    right: ["             ▄     ", "█▀▀▀ █▀▀█ █▀▀█ █▀▀█", "█___ █__█ █__█ █^^^", "▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀"],
-  };
-
-  function renderTuiLogoLine(line, tone) {
-    return Array.from(line)
-      .map((ch) => {
-        if (ch === "_") return `<span class="tui-logo-cell shadow-bg ${tone}-bg"> </span>`;
-        if (ch === "^") return `<span class="tui-logo-cell ${tone}-fg shadow-bg ${tone}-bg">▀</span>`;
-        if (ch === "~") return `<span class="tui-logo-cell ${tone}-fg shadow-fg">▀</span>`;
-        if (ch === ",") return `<span class="tui-logo-cell ${tone}-fg shadow-fg">▄</span>`;
-        return `<span class="tui-logo-cell ${tone}-fg">${ch === " " ? "&nbsp;" : ch}</span>`;
-      })
-      .join("");
-  }
-
-  function renderTuiLogoHtml() {
-    const rows = TUI_LOGO.left
-      .map((left, index) => `<div class="tui-logo-row">${renderTuiLogoLine(left, "muted")}<span class="tui-logo-gap">&nbsp;</span>${renderTuiLogoLine(TUI_LOGO.right[index], "bright")}</div>`)
-      .join("");
-    return `<div class="tui-home-logo" role="img" aria-label="OpenCode">${rows}</div>`;
-  }
-
   function normalizeLabClient(client) {
-    return LAB_CLIENTS[client] ? client : "app";
+    return client === "remote" ? "remote" : "app";
   }
 
   function realDemoSupportReason() {
@@ -569,11 +437,10 @@ After the tool returns, verify the game files exist and reply with the tool's an
     const el = $("#real-demo-clock");
     if (!el) return;
     try {
-      el.textContent = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+      el.textContent = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
     } catch {
       el.textContent = "--:--";
     }
-    updateAndroidClock();
   }
 
   function realToast(message) {
@@ -597,23 +464,10 @@ After the tool returns, verify the game files exist and reply with the tool's an
   }
 
   function refreshLabStatus() {
-    const client = normalizeLabClient(state.labClient);
-    if (client === "cli") {
-      if (labBridge.ready) applyRealStatus("ready", "CLI recreation ready · local mock");
-      else if (labBridge.failed) applyRealStatus("error", "CLI backend unavailable");
-      else applyRealStatus("loading", "Connecting CLI…");
-      return;
-    }
-    if (client === "remote") {
-      if (labBridge.ready) applyRealStatus("ready", "Android recreation ready · local mock");
-      else if (labBridge.failed) applyRealStatus("error", "Remote backend unavailable");
-      else applyRealStatus("loading", "Connecting Remote…");
-      return;
-    }
     if (!realDemo.supported || realDemo.state === "blocked") applyRealStatus("error", "Not supported");
     else if (realDemo.state === "ready") applyRealStatus("ready", "Ready · local mock backend");
     else if (realDemo.state === "error") applyRealStatus("error", "Load error");
-    else if (realDemo.state === "loading") applyRealStatus("loading", "Loading UI…");
+    else if (realDemo.state === "loading") applyRealStatus("loading", "Loading OpenCode UI…");
     else applyRealStatus("loading", "Preparing UI…");
   }
 
@@ -652,10 +506,10 @@ After the tool returns, verify the game files exist and reply with the tool's an
     const startBtn = $("#lab-start-btn");
     if (startBtn) startBtn.setAttribute("aria-expanded", state.startMenuOpen ? "true" : "false");
 
-    const showLoading = client === "app" && realDemo.supported && realDemo.state !== "ready" && realDemo.state !== "error" && realDemo.state !== "blocked";
+    const showLoading = realDemo.supported && realDemo.state !== "ready" && realDemo.state !== "error" && realDemo.state !== "blocked";
     const loading = $("#real-demo-loading");
     if (loading) loading.classList.toggle("hidden", !showLoading);
-    const showBlocked = client === "app" && (!realDemo.supported || realDemo.state === "error" || realDemo.state === "blocked");
+    const showBlocked = !realDemo.supported || realDemo.state === "error" || realDemo.state === "blocked";
     const blocked = $("#real-demo-blocked");
     if (blocked) blocked.classList.toggle("hidden", !showBlocked);
     const showFrame = realDemo.state === "ready";
@@ -664,7 +518,6 @@ After the tool returns, verify the game files exist and reply with the tool's an
       frame.hidden = !showFrame;
       frame.style.visibility = showFrame ? "visible" : "hidden";
     }
-    updateCliBackendUi();
     refreshLabStatus();
   }
 
@@ -698,6 +551,26 @@ After the tool returns, verify the game files exist and reply with the tool's an
     });
   }
 
+  function cleanLegacyRealUiStorage() {
+    // One-time cleanup for visitors who opened older builds of this demo. Old
+    // builds seeded synthetic chats and quota; clearing saved UI tabs ensures
+    // no stale session references survive in the browser. Plugin approval,
+    // plugin preferences and the cached UI bundle are preserved.
+    try {
+      const marker = "atool-site-demo-clean-v2";
+      if (localStorage.getItem(marker)) return;
+      const keepPrefixes = ["plugin.srv:", "rune.plugin_trust:", "rune.dev:plugins.contributions"];
+      const remove = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (!key || keepPrefixes.some((prefix) => key.startsWith(prefix))) continue;
+        if (key.startsWith("opencode.") || key.startsWith("opencode.window.") || key.startsWith("rune.copies:")) remove.push(key);
+      }
+      for (const key of remove) localStorage.removeItem(key);
+      localStorage.setItem(marker, "1");
+    } catch {}
+  }
+
   async function ensureServiceWorker() {
     if (realDemo.registration) return realDemo.registration;
     if (!realDemo.registrationPromise) {
@@ -728,7 +601,7 @@ After the tool returns, verify the game files exist and reply with the tool's an
     if (!doc || !doc.body) return false;
     const text = (doc.body.innerText || "").replace(/\s+/g, " ").trim();
     if (text.length < 40) return false;
-    const appShell = /(Inicio|Buscar sesiones|Pestañas|Nueva sesi[oó]n|New session|Add images|Habilitar el plugin|Enable the .*plugin|Welcome to ATool)/i;
+    const appShell = /(Inicio|Buscar sesiones|Pestañas|Nueva sesi[oó]n|New session|Habilitar el plugin|Enable the .*plugin|Welcome to ATool)/i;
     if (!appShell.test(text)) return false;
     const interactive = Boolean(doc.querySelector("textarea, input[type='text'], input:not([type]), [contenteditable='true']"));
     return interactive || /(Habilitar el plugin|Enable the .*plugin|Welcome to ATool)/i.test(text);
@@ -741,13 +614,11 @@ After the tool returns, verify the game files exist and reply with the tool's an
     }
     realDemo.ready = true;
     realDemo.state = "ready";
-    realDemo.loadingStatus = "";
     setRealProgress(100);
     setRealStep("real-step-ui", "done");
     setRealStep("real-step-ready", "done");
     syncLabVisibility();
-    ensureBridge();
-    if (timedOut) realToast("The real UI is still booting in the background. Press Reset demo if it stays blank.");
+    if (timedOut) realToast("The real OpenCode UI is still booting in the background. Press Reset demo if it stays blank.");
   }
 
   function startRealLoadPolling() {
@@ -765,7 +636,6 @@ After the tool returns, verify the game files exist and reply with the tool's an
 
   async function ensureRealDemo() {
     if (realDemo.started || state.demoMode !== "real") return;
-    if (normalizeLabClient(state.labClient) !== "app") return;
     const reason = realDemoSupportReason();
     if (reason) {
       realDemo.supported = false;
@@ -779,16 +649,16 @@ After the tool returns, verify the game files exist and reply with the tool's an
     realDemo.started = true;
     realDemo.state = "loading";
     realDemo.ready = false;
-    realDemo.loadingStatus = "Starting…";
     showRealLoading("Registering the in-browser mock backend (Service Worker)…", 1);
     try {
+      cleanLegacyRealUiStorage();
       const reg = await ensureServiceWorker();
       realDemo.registration = reg;
       setRealStep("real-step-sw", "done");
       setRealStep("real-step-ui", "active");
       setRealProgress(52);
       const label = $("#real-demo-loading-text");
-      if (label) label.textContent = "Loading the real OpenCode V2 UI and ATool plugin (about 15 MB compressed on the first visit)…";
+      if (label) label.textContent = "Loading the official OpenCode V2 UI and ATool plugin (about 15 MB compressed on the first visit)…";
       const frame = $("#real-demo-frame");
       if (!frame) throw new Error("Missing iframe");
       if (!realDemo.frameBound) {
@@ -805,7 +675,7 @@ After the tool returns, verify the game files exist and reply with the tool's an
             realDemo.poll = null;
           }
           const blockedText = $("#real-demo-blocked-text");
-          if (blockedText) blockedText.textContent = "The real OpenCode UI bundle could not be loaded. Check your connection and press Reset demo, or use the lightweight simulation.";
+          if (blockedText) blockedText.textContent = "The OpenCode UI bundle could not be loaded. Check your connection and press Reset demo, or use the lightweight simulation.";
           syncLabVisibility();
         });
       }
@@ -833,13 +703,10 @@ After the tool returns, verify the game files exist and reply with the tool's an
       try {
         if (reg.active) reg.active.postMessage({ type: "MOCK_RESET" });
       } catch {}
-      resetCliAfterMockReset();
-      resetAndroidAfterReset();
       if (realDemo.started) {
         const frame = $("#real-demo-frame");
         realDemo.state = "loading";
         realDemo.ready = false;
-        realDemo.loadingStatus = "Restarting UI…";
         showRealLoading("Resetting the mock backend and clearing local UI tabs…", 2);
         if (frame) frame.src = "about:blank";
         await new Promise((resolve) => setTimeout(resolve, 160));
@@ -858,16 +725,16 @@ After the tool returns, verify the game files exist and reply with the tool's an
         setRealStep("real-step-ready", "");
         setRealProgress(56);
         const label = $("#real-demo-loading-text");
-        if (label) label.textContent = "Rebooting the real OpenCode V2 UI with fresh demo data…";
+        if (label) label.textContent = "Rebooting the OpenCode UI with fresh demo state…";
         if (frame) {
           realDemo.frameLoaded = false;
           frame.src = `./demo/opencode/index.html?embed=atool-site&reset=${Date.now()}`;
         }
         syncLabVisibility();
         startRealLoadPolling();
-        realToast("Demo reset: mock backend, CLI, Android view and App tabs restored. ATool stays enabled.");
+        realToast("Demo reset: mock backend and UI tabs restored. Plugin approval stays enabled.");
       } else {
-        realToast("Demo reset: mock backend and CLI state restored.");
+        realToast("Demo reset: mock backend state restored.");
         syncLabVisibility();
       }
     } catch (error) {
@@ -905,7 +772,6 @@ After the tool returns, verify the game files exist and reply with the tool's an
 
   function maybeStartRealUi() {
     if (state.demoMode !== "real" || !realDemo.supported) return;
-    if (normalizeLabClient(state.labClient) !== "app") return;
     if (!realDemo.inView) return;
     ensureRealDemo();
   }
@@ -921,11 +787,8 @@ After the tool returns, verify the game files exist and reply with the tool's an
     state.startMenuOpen = false;
     renderAll();
     if (next === "real") {
-      if (state.labClient === "cli") ensureBridge();
-      else {
-        maybeStartRealUi();
-        setTimeout(maybeStartRealUi, 120);
-      }
+      maybeStartRealUi();
+      setTimeout(maybeStartRealUi, 120);
     }
   }
 
@@ -937,7 +800,7 @@ After the tool returns, verify the game files exist and reply with the tool's an
       realBtn.classList.toggle("active", real);
       realBtn.setAttribute("aria-selected", real ? "true" : "false");
       realBtn.disabled = !realDemo.supported;
-      if (!realDemo.supported) realBtn.title = "Your browser cannot run the real OpenCode UI (WebAssembly + Service Worker required).";
+      if (!realDemo.supported) realBtn.title = "Your browser cannot run the OpenCode UI (WebAssembly + Service Worker required).";
     }
     if (simBtn) {
       simBtn.classList.toggle("active", !real);
@@ -951,1949 +814,13 @@ After the tool returns, verify the game files exist and reply with the tool's an
     syncLabVisibility();
   }
 
-  // ---------- Mock backend bridge (same-origin iframe inside SW scope) ----------
-  function updateCliBackendUi() {
-    const el = $("#cli-backend");
-    if (!el) return;
-    let kind = "loading";
-    let text = "Mock backend · connecting…";
-    if (labBridge.ready) {
-      kind = "ready";
-      text = "Mock backend · connected";
-    } else if (labBridge.failed) {
-      kind = "error";
-      text = `Mock backend · offline${labBridge.error ? ` (${labBridge.error})` : ""}`;
-    }
-    el.classList.toggle("ready", kind === "ready");
-    el.classList.toggle("error", kind === "error");
-    el.replaceChildren(Object.assign(document.createElement("i")), document.createTextNode(` ${text}`));
-  }
-
-  function ensureBridge() {
-    if (labBridge.loaded || labBridge.loading) return;
-    if (!realDemo.supported) {
-      labBridge.failed = true;
-      labBridge.error = "unsupported browser";
-      updateCliBackendUi();
-      return;
-    }
-    labBridge.loading = true;
-    const frame = $("#lab-bridge");
-    if (!frame) {
-      labBridge.failed = true;
-      labBridge.error = "bridge missing";
-      labBridge.loading = false;
-      updateCliBackendUi();
-      return;
-    }
-    const finishFail = (message) => {
-      if (labBridge.ready) return;
-      labBridge.failed = true;
-      labBridge.error = message;
-      labBridge.loading = false;
-      if (labBridge.timer) {
-        clearTimeout(labBridge.timer);
-        labBridge.timer = null;
-      }
-      const error = new Error(message);
-      for (const waiter of labBridge.readyWaiters.splice(0)) {
-        clearTimeout(waiter.timer);
-        waiter.reject(error);
-      }
-      for (const [, pending] of labBridge.pending) {
-        clearTimeout(pending.timer);
-        pending.reject(error);
-      }
-      labBridge.pending.clear();
-      updateCliBackendUi();
-      refreshLabStatus();
-    };
-    ensureServiceWorker()
-      .then(() => {
-        if (labBridge.loaded) return;
-        labBridge.loaded = true;
-        labBridge.timer = setTimeout(() => finishFail("timed out starting the mock backend"), 15000);
-        frame.addEventListener("load", () => {
-          // The bridge page posts "ready" itself; this listener is only a nudge
-          // for browsers that restore iframes from the back/forward cache.
-          if (labBridge.ready) return;
-        });
-        frame.src = `./demo/opencode/bridge.html?t=${Date.now()}`;
-      })
-      .catch((error) => {
-        finishFail(error && error.message ? error.message : String(error));
-      });
-  }
-
-  function bridgeReady(timeout = 15000) {
-    if (labBridge.ready) return Promise.resolve();
-    if (labBridge.failed) return Promise.reject(new Error(labBridge.error || "Mock backend unavailable"));
-    ensureBridge();
-    return new Promise((resolve, reject) => {
-      const waiter = { resolve, reject, timer: null };
-      waiter.timer = setTimeout(() => {
-        const index = labBridge.readyWaiters.indexOf(waiter);
-        if (index >= 0) labBridge.readyWaiters.splice(index, 1);
-        reject(new Error("Mock backend did not respond"));
-      }, timeout);
-      labBridge.readyWaiters.push(waiter);
-    });
-  }
-
-  function handleBridgeMessage(event) {
-    if (event.origin !== location.origin) return;
-    const frame = $("#lab-bridge");
-    if (!frame || event.source !== frame.contentWindow) return;
-    const data = event.data || {};
-    if (data.source !== "oc-bridge") return;
-    if (data.type === "ready") {
-      labBridge.ready = true;
-      labBridge.failed = false;
-      labBridge.error = "";
-      labBridge.loading = false;
-      if (labBridge.timer) {
-        clearTimeout(labBridge.timer);
-        labBridge.timer = null;
-      }
-      for (const waiter of labBridge.readyWaiters.splice(0)) {
-        clearTimeout(waiter.timer);
-        waiter.resolve();
-      }
-      updateCliBackendUi();
-      refreshLabStatus();
-      onBridgeReady();
-      return;
-    }
-    if (data.type === "error") {
-      labBridge.failed = true;
-      labBridge.error = data.message || "bridge error";
-      labBridge.loading = false;
-      if (labBridge.timer) {
-        clearTimeout(labBridge.timer);
-        labBridge.timer = null;
-      }
-      const error = new Error(labBridge.error);
-      for (const waiter of labBridge.readyWaiters.splice(0)) {
-        clearTimeout(waiter.timer);
-        waiter.reject(error);
-      }
-      updateCliBackendUi();
-      refreshLabStatus();
-      return;
-    }
-    if (data.type === "response" && data.id) {
-      const pending = labBridge.pending.get(data.id);
-      if (!pending) return;
-      labBridge.pending.delete(data.id);
-      clearTimeout(pending.timer);
-      if (data.ok) {
-        pending.resolve(data);
-      } else {
-        const message = (data.json && (data.json.message || data.json._tag)) || data.error || `Request failed (${data.status})`;
-        const error = new Error(message);
-        error.status = data.status;
-        error.payload = data.json;
-        pending.reject(error);
-      }
-    }
-  }
-
-  function bridgeRequest(path, opts = {}) {
-    return bridgeReady().then(() => {
-      const frame = $("#lab-bridge");
-      if (!frame || !frame.contentWindow) return Promise.reject(new Error("Mock backend bridge is not available"));
-      const id = `b${++labBridge.seq}`;
-      return new Promise((resolve, reject) => {
-        const timer = setTimeout(() => {
-          labBridge.pending.delete(id);
-          reject(new Error("Mock backend request timed out"));
-        }, opts.timeout || 15000);
-        labBridge.pending.set(id, {
-          resolve,
-          reject,
-          timer,
-        });
-        frame.contentWindow.postMessage(
-          {
-            source: "atool-shell",
-            type: "fetch",
-            id,
-            path,
-            method: opts.method || "GET",
-            body: opts.body,
-          },
-          location.origin
-        );
-      });
-    });
-  }
-
-  async function bridgeJson(path, opts = {}) {
-    const response = await bridgeRequest(path, opts);
-    if (response.json !== null && response.json !== undefined) return response.json;
-    return response.text;
-  }
-
-  async function bridgeRpc(method, input = {}) {
-    const payload = await bridgeJson(`api/rpc/antigravity-local/${encodeURIComponent(method)}`, {
-      method: "POST",
-      body: { input },
-    });
-    if (payload && typeof payload === "object" && Object.prototype.hasOwnProperty.call(payload, "output")) return payload.output;
-    return payload;
-  }
-
-  function onBridgeReady() {
-    if (labAndroid.booted) {
-      refreshAndroidSessions();
-      refreshAndroidStatus();
-    }
-    if (!labCli.booted) return;
-    // Refresh everything that comes from the mock backend once it is reachable.
-    if (!labCli.busy) {
-      refreshCliSessions();
-      refreshCliStatus(false);
-    }
-    if (labCli.currentSession && $("#cli-transcript")?.dataset.view === "session" && !$("#cli-transcript")?.children.length) {
-      selectCliSession(labCli.currentSession);
-    }
-  }
-
-  // ---------- OpenCode CLI terminal view ----------
-  function cliScrollBottom() {
-    const scroller = $("#cli-scroll");
-    if (scroller) scroller.scrollTop = scroller.scrollHeight;
-  }
-
-  function cliTranscript() {
-    return $("#cli-transcript");
-  }
-
-  function cliResetTranscript() {
-    const root = cliTranscript();
-    if (!root) return null;
-    root.replaceChildren();
-    delete root.dataset.view;
-    return root;
-  }
-
-  function cliOut(lines) {
-    const root = cliTranscript();
-    if (!root) return null;
-    const wrap = document.createElement("div");
-    wrap.className = "cli-out";
-    for (const item of lines) {
-      const line = typeof item === "string" ? { text: item, cls: "" } : item;
-      const row = document.createElement("div");
-      row.className = `cli-line${line.cls ? ` ${line.cls}` : ""}`;
-      row.textContent = line.text == null ? "" : String(line.text);
-      wrap.appendChild(row);
-    }
-    root.appendChild(wrap);
-    cliScrollBottom();
-    return wrap;
-  }
-
-  function cliEcho(text) {
-    const root = cliTranscript();
-    if (!root) return null;
-    if (root.dataset.view === "home") {
-      root.replaceChildren();
-      setCliView("session");
-    }
-    const row = document.createElement("div");
-    row.className = "cli-echo";
-    const mark = document.createElement("span");
-    mark.textContent = "›";
-    const body = document.createElement("span");
-    body.textContent = text;
-    row.append(mark, body);
-    root.appendChild(row);
-    cliScrollBottom();
-    return row;
-  }
-
-  function setCliView(view) {
-    const tui = $("#lab-cli");
-    if (tui) tui.dataset.view = view;
-    const root = cliTranscript();
-    if (root) root.dataset.view = view;
-  }
-
-  function updateCliHomeSnapshot() {
-    const el = $("#cli-home-snapshot");
-    if (!el) return;
-    const mode = labCli.effective === "acp" ? "ACP" : "Direct";
-    const pct = Math.round(labCli.weeklyRemaining * 100);
-    el.innerHTML = `<b>ATool ${mode}</b> · ${pct}% weekly · ${labCli.sessions.length} session${labCli.sessions.length === 1 ? "" : "s"} · mock backend`;
-  }
-
-  function renderCliWelcome() {
-    const root = cliTranscript();
-    if (!root) return;
-    setCliView("home");
-    root.innerHTML =
-      `<div class="tui-home">` +
-      renderTuiLogoHtml() +
-      `<div class="tui-home-snapshot" id="cli-home-snapshot"></div>` +
-      `</div>`;
-    updateCliHomeSnapshot();
-    cliScrollBottom();
-  }
-
-  function cliModelLabel(model) {
-    if (!model || typeof model !== "object") return labCli.model;
-    const id = model.id || "";
-    const name = LAB_MODEL_NAMES[id] || id || labCli.model;
-    const provider = model.providerID === "antigravity" ? "Antigravity" : model.providerID === "opencode" ? "OpenCode" : model.providerID || "";
-    const variant = model.variant ? ` · ${model.variant}` : "";
-    return `${name}${provider ? ` · ${provider}` : ""}${variant}`;
-  }
-
-  function cliMessageElement(item) {
-    const wrap = document.createElement("div");
-    if (item.type === "user") {
-      wrap.className = "cli-msg user";
-      const role = document.createElement("div");
-      role.className = "cli-msg-role";
-      role.textContent = "You";
-      const text = document.createElement("div");
-      text.className = "cli-msg-text";
-      text.textContent = item.text || "";
-      wrap.append(role, text);
-      return wrap;
-    }
-    if (item.type === "assistant") {
-      wrap.className = "cli-msg assistant";
-      const role = document.createElement("div");
-      role.className = "cli-msg-role";
-      const who = document.createElement("span");
-      who.textContent = "OpenCode";
-      const meta = document.createElement("small");
-      const agent = item.agent ? item.agent.charAt(0).toUpperCase() + item.agent.slice(1) : "Build";
-      meta.textContent = `${agent} · ${cliModelLabel(item.model)}`;
-      role.append(who, meta);
-      wrap.appendChild(role);
-      const content = Array.isArray(item.content) ? item.content : [];
-      const reasoning = content.filter((part) => part && part.type === "reasoning").map((part) => part.text || "").filter(Boolean).join("\n\n");
-      const text = content.filter((part) => part && part.type === "text").map((part) => part.text || "").join("\n");
-      if (reasoning) {
-        const details = document.createElement("details");
-        details.className = "cli-reason";
-        const summary = document.createElement("summary");
-        summary.textContent = "Reasoning summary";
-        const body = document.createElement("p");
-        body.textContent = reasoning;
-        details.append(summary, body);
-        wrap.appendChild(details);
-      }
-      const textNode = document.createElement("div");
-      textNode.className = "cli-msg-text";
-      textNode.textContent = text || "(no text content)";
-      wrap.appendChild(textNode);
-      return wrap;
-    }
-    return null;
-  }
-
-  function renderCliMessages(items) {
-    const root = cliTranscript();
-    if (!root) return;
-    root.replaceChildren();
-    setCliView("session");
-    // The API returns messages newest-first; the terminal reads chronologically.
-    const chronological = (Array.isArray(items) ? items.slice() : []).reverse();
-    let shown = 0;
-    for (const item of chronological) {
-      if (!item || item.type === "idle") continue;
-      const node = cliMessageElement(item);
-      if (!node) continue;
-      root.appendChild(node);
-      shown += 1;
-    }
-    if (shown === 0) {
-      const empty = document.createElement("div");
-      empty.className = "cli-line dim";
-      empty.textContent = "This session has no messages yet. Type a prompt below to start it.";
-      root.appendChild(empty);
-    }
-    cliScrollBottom();
-  }
-
-  function renderCliSessions() {
-    // The TUI recreation has no sidebar; sessions are listed by /sessions and opened with /open.
-  }
-
-  async function refreshCliSessions() {
-    if (!labBridge.ready) {
-      renderCliSessions();
-      return;
-    }
-    try {
-      const payload = await bridgeJson("api/session");
-      const list = payload && Array.isArray(payload.data) ? payload.data : [];
-      labCli.sessions = list;
-      renderCliSessions();
-      updateCliHomeSnapshot();
-    } catch {
-      renderCliSessions();
-    }
-  }
-
-  function updateCliQuickState(list) {
-    // Reserved for future quick-state hints; keeps sessions list as the single source.
-    return list;
-  }
-
-  function formatCliReset(iso) {
-    if (!iso) return "";
-    const target = new Date(iso).getTime();
-    if (!Number.isFinite(target)) return "";
-    let ms = target - Date.now();
-    if (ms <= 0) return "now";
-    const days = Math.floor(ms / 86400000);
-    ms -= days * 86400000;
-    const hours = Math.floor(ms / 3600000);
-    ms -= hours * 3600000;
-    const mins = Math.floor(ms / 60000);
-    if (days > 0) return `${days}d ${hours}h`;
-    if (hours > 0) return `${hours}h ${mins}m`;
-    return `${mins}m`;
-  }
-
-  function cliPct(value, digits = 1) {
-    return `${(Number(value) * 100).toFixed(digits)}%`;
-  }
-
-  async function refreshCliStatus(showError = false) {
-    if (!labBridge.ready) {
-      updateCliFooter();
-      return;
-    }
-    try {
-      const [mode, usage, task] = await Promise.all([
-        bridgeRpc("mode").catch(() => null),
-        bridgeRpc("usage").catch(() => null),
-        bridgeRpc("taskMode", labCli.currentSession ? { sessionID: labCli.currentSession } : {}).catch(() => null),
-      ]);
-      if (mode && mode.transport) labCli.mode = mode.transport === "acp" ? "acp" : "direct";
-      if (task) {
-        labCli.effective = task.effective === "acp" ? "acp" : "direct";
-        labCli.plan = task.plan || "";
-        labCli.pendingPlan = task.pending || "";
-      }
-      if (usage && Array.isArray(usage.groups)) {
-        const first = usage.groups[0]?.buckets?.find((bucket) => !bucket.disabled);
-        if (first && typeof first.remaining === "number") labCli.weeklyRemaining = first.remaining;
-      }
-      updateCliFooter();
-      updateCliHomeSnapshot();
-    } catch (error) {
-      if (showError) cliOut([{ text: `ATool status unavailable: ${error.message || error}`, cls: "warn" }]);
-    }
-  }
-
-  function updateCliFooter() {
-    const pill = $("#cli-atool-pill");
-    if (pill) {
-      const modeLabel = labCli.effective === "acp" ? "ACP" : "Direct";
-      const planNote = labCli.plan && LAB_PLANS.includes(labCli.plan) ? ` · task ${labCli.plan}` : "";
-      pill.textContent = `ATool ${modeLabel} · ${Math.round(labCli.weeklyRemaining * 100)}% left${planNote}`;
-      pill.classList.toggle("acp", labCli.effective === "acp");
-    }
-    const tui = $("#lab-cli");
-    if (tui) tui.dataset.mode = labCli.effective === "acp" ? "acp" : "direct";
-    const agent = $("#cli-agent");
-    if (agent) agent.textContent = labCli.agent;
-    updateAndroidAtoolHint();
-  }
-
-  function initCliUi() {
-    if (labCli.booted) return;
-    labCli.booted = true;
-    renderCliWelcome();
-    updateCliFooter();
-    updateCliBackendUi();
-    renderCliSessions();
-    ensureBridge();
-  }
-
-  function resetCliAfterMockReset() {
-    labCli.busy = false;
-    labCli.sessions = [];
-    labCli.currentSession = null;
-    labCli.mode = "direct";
-    labCli.effective = "direct";
-    labCli.plan = "";
-    labCli.pendingPlan = "";
-    labCli.weeklyRemaining = 0.712;
-    labCli.history = [];
-    labCli.historyIndex = 0;
-    if (labCli.booted) {
-      renderCliWelcome();
-      renderCliSessions();
-      updateCliFooter();
-    }
-    setTimeout(() => {
-      if (!labBridge.ready) return;
-      refreshCliSessions();
-      refreshCliStatus(false);
-    }, 160);
-  }
-
-  async function createCliSession(title) {
-    const payload = await bridgeJson("api/session", {
-      method: "POST",
-      body: {
-        title: title || "New CLI session",
-        agent: "build",
-        model: { id: "gemini-4-neon", providerID: "antigravity", variant: "medium" },
-      },
-    });
-    const session = payload && payload.data;
-    if (!session || !session.id) throw new Error("The mock backend did not return a session");
-    return session;
-  }
-
-  async function selectCliSession(id) {
-    if (!id) return;
-    labCli.currentSession = id;
-    labCli.busy = false;
-    renderCliSessions();
-    try {
-      const payload = await bridgeJson(`api/session/${encodeURIComponent(id)}/message`);
-      renderCliMessages(payload && payload.data);
-      await refreshCliStatus(false);
-    } catch (error) {
-      cliResetTranscript();
-      cliOut([{ text: `Could not load the session: ${error.message || error}`, cls: "err" }]);
-    }
-    focusCliInput();
-  }
-
-  function focusCliInput() {
-    if (normalizeLabClient(state.labClient) !== "cli") return;
-    const input = $("#cli-input");
-    if (!input) return;
-    try {
-      input.focus({ preventScroll: true });
-    } catch {}
-  }
-
-  function cliHistoryPush(text) {
-    if (!text) return;
-    if (labCli.history[labCli.history.length - 1] !== text) labCli.history.push(text);
-    if (labCli.history.length > 80) labCli.history = labCli.history.slice(-80);
-    labCli.historyIndex = labCli.history.length;
-  }
-
-  async function sendCliPrompt(text) {
-    const prompt = text.trim();
-    if (!prompt) return;
-    if (labCli.busy) {
-      cliEcho(prompt);
-      cliOut([{ text: "Wait for the current reply to finish, or press Reset demo to restart the mock backend.", cls: "dim" }]);
-      return;
-    }
-    labCli.busy = true;
-    let pending = null;
-    try {
-      let sessionId = labCli.currentSession;
-      if (!sessionId) {
-        const title = prompt.replace(/\s+/g, " ").slice(0, 58);
-        const session = await createCliSession(title);
-        sessionId = session.id;
-        labCli.currentSession = sessionId;
-        cliResetTranscript();
-        setCliView("session");
-        refreshCliSessions();
-      } else {
-        const root = cliTranscript();
-        if (root && root.dataset.view === "home") {
-          root.replaceChildren();
-          setCliView("session");
-        }
-      }
-      const root = cliTranscript();
-      if (!root) return;
-      root.appendChild(cliMessageElement({ type: "user", text: prompt }));
-      const pendingNode = document.createElement("div");
-      pendingNode.className = "cli-msg assistant cli-pending-wrap";
-      const role = document.createElement("div");
-      role.className = "cli-msg-role";
-      role.textContent = "OpenCode";
-      const pendingText = document.createElement("div");
-      pendingText.className = "cli-msg-text cli-pending";
-      pendingText.textContent = "Thinking";
-      pendingNode.append(role, pendingText);
-      root.appendChild(pendingNode);
-      pending = pendingNode;
-      cliScrollBottom();
-
-      const before = await bridgeJson(`api/session/${encodeURIComponent(sessionId)}/message`)
-        .then((payload) => new Set((payload && payload.data ? payload.data : []).map((item) => item.id)))
-        .catch(() => new Set());
-      await bridgeJson(`api/session/${encodeURIComponent(sessionId)}/prompt`, {
-        method: "POST",
-        body: { text: prompt, delivery: "steer" },
-      });
-      let reply = null;
-      const started = Date.now();
-      while (Date.now() - started < 15000) {
-        await new Promise((resolve) => setTimeout(resolve, 220));
-        const payload = await bridgeJson(`api/session/${encodeURIComponent(sessionId)}/message`).catch(() => null);
-        const items = payload && Array.isArray(payload.data) ? payload.data : [];
-        const found = items.find((item) => item.type === "assistant" && !before.has(item.id));
-        if (found) {
-          reply = found;
-          break;
-        }
-      }
-      if (!pending || !pending.isConnected) return;
-      pending.remove();
-      pending = null;
-      if (!reply) {
-        cliOut([{ text: "The mock backend did not return an assistant message in time. Try Reset demo.", cls: "warn" }]);
-      } else {
-        root.appendChild(cliMessageElement(reply));
-        cliScrollBottom();
-      }
-      await refreshCliSessions();
-      await refreshCliStatus(false);
-    } catch (error) {
-      if (pending && pending.isConnected) pending.remove();
-      cliOut([{ text: `Prompt failed: ${error && error.message ? error.message : String(error)}`, cls: "err" }]);
-    } finally {
-      labCli.busy = false;
-    }
-  }
-
-  function cliUsageLines(usage) {
-    const lines = [];
-    if (!usage || !Array.isArray(usage.groups)) return [{ text: "No quota data from the mock backend.", cls: "warn" }];
-    for (const group of usage.groups) {
-      lines.push({ text: group.name, cls: "accent" });
-      const buckets = Array.isArray(group.buckets) ? group.buckets : [];
-      for (const bucket of buckets) {
-        const label = bucket.window === "5h" ? "5-hour" : "Weekly";
-        if (bucket.disabled) {
-          lines.push({ text: `  ${label.padEnd(7)} disabled on this plan`, cls: "dim" });
-          continue;
-        }
-        const remaining = Number(bucket.remaining) || 0;
-        const filled = Math.round(clamp(remaining, 0, 1) * 10);
-        const bar = "█".repeat(filled) + "░".repeat(10 - filled);
-        const reset = formatCliReset(bucket.resetAt);
-        lines.push({
-          text: `  ${label.padEnd(7)} [${bar}] ${cliPct(remaining)} left · ${cliPct(1 - remaining)} used${reset ? ` · resets in ${reset}` : ""}`,
-          cls: remaining <= 0 ? "warn" : "",
-        });
-      }
-    }
-    return lines;
-  }
-
-  function cliCompactQuotaLines(usage) {
-    const lines = [];
-    if (!usage || !Array.isArray(usage.groups)) return lines;
-    for (const group of usage.groups) {
-      const shortGroup = /Claude/i.test(group.name) ? "Claude/GPT" : /Gemini/i.test(group.name) ? "Gemini" : group.name;
-      for (const bucket of Array.isArray(group.buckets) ? group.buckets : []) {
-        const windowLabel = bucket.window === "5h" ? "5-hour" : "Weekly";
-        if (bucket.disabled) {
-          lines.push(`  ${shortGroup} ${windowLabel}: disabled`);
-          continue;
-        }
-        const reset = formatCliReset(bucket.resetAt);
-        lines.push(`  ${shortGroup} ${windowLabel}: ${Math.round((Number(bucket.remaining) || 0) * 100)}% left${reset ? ` · ${reset}` : ""}`);
-      }
-    }
-    return lines;
-  }
-
-  async function runCliCommand(raw) {
-    const text = raw.trim();
-    if (!text) return;
-    const parts = text.split(/\s+/);
-    const cmd = parts[0].toLowerCase();
-    const args = parts.slice(1);
-    cliHistoryPush(text);
-    cliEcho(text);
-    try {
-      switch (cmd) {
-        case "/help": {
-          cliOut([
-            { text: "OpenCode CLI · interactive demo commands", cls: "accent" },
-            { text: "  /help                     Show this help" },
-            { text: "  /new [title]              Start a new session" },
-            { text: "  /sessions                 List sessions from the mock backend" },
-            { text: "  /open <number|id>         Open a session by list number or id" },
-            { text: "  /models                   Show the available models and variants" },
-            { text: "  /agents                   Show the primary agents" },
-            { text: "  /clear                    Clear the terminal scrollback" },
-            { text: "  /agy-status               ATool provider, transport, agy version and sync" },
-            { text: "  /agy-usage                Quota buckets and reset countdowns" },
-            { text: "  /agy-stats                Token, cache and cost stats for the current session" },
-            { text: "  /agy-mode [direct|acp]    Show or switch the global ATool transport" },
-            { text: "  /agy-task [next|session] [plan]  Show or assign a task plan" },
-            { text: "  /agy-sync [off|cli|app|all] [overwrite on|off]  Session sync" },
-            { text: "  /agy-quota                Post compact display-only quota notices" },
-            { text: "  /agy-update [check|download|install|rollback|notes|status|log]" },
-            { text: "  /agy-import [id]          List or import an Antigravity conversation" },
-            { text: "  /agy-reload               Reload the model catalog" },
-            { text: "" },
-            { text: "Plain text is sent to the in-browser mock backend; !cmd simulates a shell command.", cls: "dim" },
-          ]);
-          break;
-        }
-        case "/clear": {
-          cliResetTranscript();
-          setCliView("session");
-          break;
-        }
-        case "/new": {
-          const title = args.length ? args.join(" ") : "New CLI session";
-          const session = await createCliSession(title);
-          labCli.currentSession = session.id;
-          cliResetTranscript();
-          setCliView("session");
-          cliOut([
-            { text: `Started new session: ${session.title || title}`, cls: "ok" },
-            { text: `  id ${session.id}` },
-            { text: "Type a prompt below, or run /sessions to list and open sessions.", cls: "dim" },
-          ]);
-          await refreshCliSessions();
-          await refreshCliStatus(false);
-          break;
-        }
-        case "/sessions": {
-          const payload = await bridgeJson("api/session");
-          const list = payload && Array.isArray(payload.data) ? payload.data : [];
-          const lines = [{ text: `${list.length} session${list.length === 1 ? "" : "s"} in the mock backend`, cls: "accent" }];
-          for (let i = 0; i < Math.min(list.length, 12); i++) {
-            const session = list[i];
-            const active = session.id === labCli.currentSession ? "●" : "○";
-            lines.push({ text: `${active} ${String(i + 1).padStart(2)}  ${(session.title || "(untitled)").slice(0, 46)}`, cls: session.id === labCli.currentSession ? "ok" : "" });
-          }
-          if (!list.length) lines.push({ text: "No sessions yet. Type a prompt to create one.", cls: "dim" });
-          else lines.push({ text: "Run /open <number> to open a session, or /new [title] to start one.", cls: "dim" });
-          cliOut(lines);
-          break;
-        }
-        case "/open": {
-          const key = args[0] || "";
-          if (!key) {
-            cliOut([{ text: "Usage: /open <number|session-id>", cls: "warn" }]);
-            break;
-          }
-          const payload = await bridgeJson("api/session");
-          const list = payload && Array.isArray(payload.data) ? payload.data : [];
-          let session = /^\d+$/.test(key) ? list[Number(key) - 1] : list.find((item) => item.id === key || item.id.startsWith(key));
-          if (!session) {
-            cliOut([{ text: `No session matches "${key}". Run /sessions to see the numbered list.`, cls: "warn" }]);
-            break;
-          }
-          await selectCliSession(session.id);
-          break;
-        }
-        case "/models": {
-          const catalog = await bridgeRpc("catalog");
-          const models = catalog && Array.isArray(catalog.models) ? catalog.models : [];
-          const lines = [{ text: `${models.length} models available in the mock catalog`, cls: "accent" }];
-          for (const model of models) {
-            const current = model.id === "gemini-4-neon" ? " (active)" : "";
-            const variants = Array.isArray(model.variants) && model.variants.length ? ` · ${model.variants.join("/")}` : "";
-            lines.push({ text: `  ${model.name}${current}${variants}` });
-          }
-          lines.push({ text: "The CLI view keeps Gemini 4 Neon for its prompts; switch models in the App composer.", cls: "dim" });
-          cliOut(lines);
-          break;
-        }
-        case "/agents": {
-          cliOut([
-            { text: "Primary agents", cls: "accent" },
-            { text: "  Build (active)  Executes tools based on configured permissions" },
-            { text: "  Plan            Read-only analysis before implementation" },
-            { text: "The CLI view uses Build; switch agents in the App with Shift+Tab.", cls: "dim" },
-          ]);
-          break;
-        }
-        case "/agy-status": {
-          const [status, mode, sync, task, info] = await Promise.all([
-            bridgeRpc("status"),
-            bridgeRpc("mode"),
-            bridgeRpc("sessionSync"),
-            bridgeRpc("taskMode", labCli.currentSession ? { sessionID: labCli.currentSession } : {}),
-            bridgeRpc("updateInfo").catch(() => null),
-          ]);
-          const transport = mode && mode.transport === "acp" ? "ACP" : "Direct";
-          const effective = task && task.effective === "acp" ? "ACP" : "Direct";
-          const plan = task && task.plan ? task.plan : "off";
-          const pending = task && task.pending ? task.pending : "";
-          const syncLabel = sync && sync.scope && sync.scope !== "off" ? `${sync.scope}${sync.overwrite ? " · overwrite" : ""}` : "off";
-          cliOut([
-            { text: `ATool ${info && info.installedVersion ? "v" + info.installedVersion : "companion plugin"} · mock provider status`, cls: "accent" },
-            { text: `  transport:   ${transport}${plan !== "off" ? ` · task plan ${plan} (effective ${effective})` : ""}${pending ? ` · next task ${pending}` : ""}` },
-            { text: `  provider:    ${status && status.connected ? "connected" : "offline"} · ${status && status.modelCount ? status.modelCount : 0} models · agy ${status && status.agyVersion ? status.agyVersion : "unknown"}` },
-            { text: `  binary:      ${status && status.binary ? status.binary : "unknown"}` },
-            { text: `  session sync: ${syncLabel}${sync && sync.watcher ? " · watcher on" : ""}` },
-            { text: `  updates:     installed v${info && info.installedVersion ? info.installedVersion : "0.5.2"} · rollback ${info && info.rollbackAvailable ? "available" : "none"}` },
-            { text: "Simulated state from the in-browser mock backend; no provider was contacted.", cls: "dim" },
-          ]);
-          labCli.mode = mode && mode.transport === "acp" ? "acp" : "direct";
-          labCli.effective = effective === "ACP" ? "acp" : "direct";
-          labCli.plan = plan === "off" ? "" : plan;
-          labCli.pendingPlan = pending;
-          updateCliFooter();
-          break;
-        }
-        case "/agy-usage": {
-          const usage = await bridgeRpc("usage");
-          const lines = cliUsageLines(usage);
-          const first = usage && usage.groups && usage.groups[0] && usage.groups[0].buckets ? usage.groups[0].buckets.find((bucket) => !bucket.disabled) : null;
-          if (first && typeof first.remaining === "number") labCli.weeklyRemaining = first.remaining;
-          lines.push({ text: "Quota data is synthetic from the browser demo fixture.", cls: "dim" });
-          cliOut(lines);
-          updateCliFooter();
-          break;
-        }
-        case "/agy-stats": {
-          const usage = await bridgeRpc("usage");
-          const sessions = usage && Array.isArray(usage.sessions) ? usage.sessions : [];
-          const current = sessions.find((session) => session.sessionID === labCli.currentSession);
-          const stats = current || sessions[0];
-          if (!stats) {
-            cliOut([{ text: "No session stats yet.", cls: "dim" }]);
-            break;
-          }
-          const sample = current ? "" : " (sample session from the fixture)";
-          cliOut([
-            { text: `Session stats${sample}`, cls: "accent" },
-            { text: `  model:   ${LAB_MODEL_NAMES[stats.modelID] || stats.modelID} · ${stats.variant || "medium"} · ${stats.transport === "acp" ? "ACP" : "Direct"}` },
-            { text: `  context: ${formatTokens(stats.contextUsed)} / ${formatTokens(stats.contextSize)} tokens (${Number(stats.contextPercent || 0).toFixed(2)}%) · cache hit ${Number(stats.cacheHitPercent || 0).toFixed(1)}%` },
-            { text: `  tokens:  input ${formatTokens(stats.inputTokens)} (cached ${formatTokens(stats.cacheReadInputTokens || 0)}) · output ${formatTokens(stats.outputTokens)} · reasoning ${formatTokens(stats.reasoningTokens || 0)} · total ${formatTokens(stats.totalTokens)}` },
-            { text: `  cost:    $${Number(stats.costUsd || 0).toFixed(4)} equivalent API cost · ${stats.turns || 0} turn${stats.turns === 1 ? "" : "s"}` },
-            { text: "Synthetic usage from the mock backend.", cls: "dim" },
-          ]);
-          break;
-        }
-        case "/agy-mode": {
-          if (args.length === 0) {
-            const mode = await bridgeRpc("mode");
-            cliOut([{ text: `ATool transport: ${mode && mode.transport === "acp" ? "ACP" : "Direct"}` }]);
-            break;
-          }
-          const next = args[0].toLowerCase() === "acp" ? "acp" : args[0].toLowerCase() === "direct" ? "direct" : "";
-          if (!next) {
-            cliOut([{ text: "Usage: /agy-mode [direct|acp]", cls: "warn" }]);
-            break;
-          }
-          const result = await bridgeRpc("setMode", { transport: next });
-          labCli.mode = result && result.transport === "acp" ? "acp" : "direct";
-          await refreshCliStatus(false);
-          cliOut([
-            { text: `ATool transport switched to ${next === "acp" ? "ACP" : "Direct"} (${result && result.modelCount ? result.modelCount + " models" : "mock provider"}).`, cls: "ok" },
-            { text: next === "acp" ? "ACP runs agy acp's own harness — the ToS-compliant route." : "Note: Direct uses Antigravity OAuth inside OpenCode's loop and is not ToS-compliant. Prefer ACP or an official Gemini API key.", cls: next === "acp" ? "dim" : "warn" },
-            { text: "Shared state: open the ATool panel in the App view to see the same mode.", cls: "dim" },
-          ]);
-          break;
-        }
-        case "/agy-task": {
-          let target = "session";
-          let index = 0;
-          if (args[0] === "next" || args[0] === "session") {
-            target = args[0];
-            index = 1;
-          }
-          const plan = args[index] ? args[index].toLowerCase() : "";
-          if (!plan) {
-            const task = await bridgeRpc("taskMode", labCli.currentSession ? { sessionID: labCli.currentSession } : {});
-            cliOut([
-              { text: "Task plan", cls: "accent" },
-              { text: `  global transport: ${task && task.transport === "acp" ? "ACP" : "Direct"}` },
-              { text: `  session plan:     ${task && task.plan ? task.plan : "off"} · effective ${task && task.effective === "acp" ? "ACP" : "Direct"}` },
-              { text: `  next task:        ${task && task.pending ? task.pending : "off"}` },
-              { text: "Usage: /agy-task [next|session] <off|direct|acp|direct->acp|acp->direct|direct<->acp|acp<->direct>", cls: "dim" },
-            ]);
-            break;
-          }
-          if (!LAB_PLANS.includes(plan)) {
-            cliOut([{ text: `Unknown plan "${plan}". Use: ${LAB_PLANS.join(", ")}`, cls: "warn" }]);
-            break;
-          }
-          const input = { plan };
-          if (target === "session" && labCli.currentSession) input.sessionID = labCli.currentSession;
-          const result = await bridgeRpc("setTaskMode", input);
-          labCli.plan = result && result.plan ? result.plan : "";
-          labCli.pendingPlan = result && result.pending ? result.pending : "";
-          labCli.effective = result && result.effective === "acp" ? "acp" : "direct";
-          updateCliFooter();
-          cliOut([
-            { text: `Task plan updated (${target === "next" || !labCli.currentSession ? "next task" : "this session"}): ${plan}.`, cls: "ok" },
-            { text: `  global ${result && result.transport === "acp" ? "ACP" : "Direct"} · active plan ${result && result.plan ? result.plan : "off"} · effective ${result && result.effective === "acp" ? "ACP" : "Direct"}${result && result.pending ? ` · pending next ${result.pending}` : ""}` },
-            { text: "Open the ATool panel in App to see the Task plan card in sync.", cls: "dim" },
-          ]);
-          break;
-        }
-        case "/agy-sync": {
-          let scope;
-          let overwrite;
-          for (let i = 0; i < args.length; i++) {
-            const arg = args[i].toLowerCase();
-            if (["off", "cli", "app", "all"].includes(arg)) scope = arg;
-            if (arg === "overwrite" && args[i + 1]) {
-              const value = args[i + 1].toLowerCase();
-              if (value === "on") overwrite = true;
-              else if (value === "off") overwrite = false;
-              i += 1;
-            }
-          }
-          if (scope === undefined && overwrite === undefined) {
-            const sync = await bridgeRpc("sessionSync");
-            cliOut([
-              { text: "Session sync", cls: "accent" },
-              { text: `  scope: ${sync && sync.scope ? sync.scope : "off"} · enabled ${sync && sync.enabled ? "yes" : "no"} · watcher ${sync && sync.watcher ? "on" : "off"}` },
-              { text: `  stores: ${sync && Array.isArray(sync.stores) && sync.stores.length ? sync.stores.join(", ") : "none"} · overwrite ${sync && sync.overwrite ? "on" : "off"} · linked ${sync && sync.links ? sync.links : 0}` },
-              { text: "Usage: /agy-sync <off|cli|app|all> [overwrite on|off]", cls: "dim" },
-            ]);
-            break;
-          }
-          const input = {};
-          if (scope !== undefined) input.scope = scope;
-          if (overwrite !== undefined) input.overwrite = overwrite;
-          const sync = await bridgeRpc("setSessionSync", input);
-          cliOut([
-            { text: `Session sync updated: scope ${sync && sync.scope ? sync.scope : "off"} · overwrite ${sync && sync.overwrite ? "on" : "off"} · watcher ${sync && sync.watcher ? "running" : "idle"}.`, cls: "ok" },
-            { text: "Antigravity stores stay read-only; this is a simulated watcher state.", cls: "dim" },
-          ]);
-          break;
-        }
-        case "/agy-quota": {
-          const [report, usage] = await Promise.all([bridgeRpc("quotaReport"), bridgeRpc("usage")]);
-          const compact = cliCompactQuotaLines(usage);
-          cliOut([
-            { text: `Posted ${report && typeof report.posted === "number" ? report.posted : compact.length} display-only quota notices to the session (resume: false).`, cls: "ok" },
-            ...compact.map((line) => ({ text: line })),
-            { text: "This is the compact format Remote/Mobile clients receive from the server command.", cls: "dim" },
-          ]);
-          break;
-        }
-        case "/agy-update": {
-          const op = (args[0] || "status").toLowerCase();
-          if (op === "status" || op === "info") {
-            const [info, checked] = await Promise.all([bridgeRpc("updateInfo"), bridgeRpc("checkUpdate").catch(() => null)]);
-            cliOut([
-              { text: "ATool update center (simulated)", cls: "accent" },
-              { text: `  installed: v${info && info.installedVersion ? info.installedVersion : "?"} · previous v${info && info.previousVersion ? info.previousVersion : "-"} · rollback ${info && info.rollbackAvailable ? "available" : "none"}` },
-              { text: `  staged:    ${info && info.stagedVersion ? "v" + info.stagedVersion : "none"} · latest v${checked && checked.latestVersion ? checked.latestVersion : "?"}${checked && checked.updateAvailable ? " (update available)" : " (up to date)"}` },
-              { text: `  log:       ${info && info.logPath ? info.logPath : "C:\\AToolDemo\\config\\antigravity-update.log"}` },
-            ]);
-            break;
-          }
-          if (op === "check") {
-            const result = await bridgeRpc("checkUpdate");
-            cliOut([
-              { text: result && result.updateAvailable ? `Update available: v${result.latestVersion} (installed v${result.currentVersion}).` : `ATool is up to date (v${result && result.currentVersion ? result.currentVersion : "?"}).`, cls: result && result.updateAvailable ? "ok" : "" },
-              ...(result && result.releaseName ? [{ text: `  ${result.releaseName}` }, { text: `  ${result.releaseUrl || ""}`, cls: "dim" }] : []),
-              { text: "Simulated check: nothing was downloaded from GitHub.", cls: "dim" },
-            ]);
-            break;
-          }
-          if (op === "download") {
-            const result = await bridgeRpc("downloadUpdate");
-            cliOut([{ text: `Downloaded and verified v${result && result.latestVersion ? result.latestVersion : "?"} into the simulated update cache.`, cls: "ok" }, { text: "Run /agy-update install to apply it.", cls: "dim" }]);
-            break;
-          }
-          if (op === "install") {
-            const result = await bridgeRpc("installUpdate");
-            cliOut([{ text: `Installed v${result && result.installedVersion ? result.installedVersion : "?"} (was v${result && result.previousVersion ? result.previousVersion : "?"}).`, cls: "ok" }, { text: "The real UI keeps running the plugin files shipped in the bundle; this updates the mock state only.", cls: "dim" }]);
-            break;
-          }
-          if (op === "rollback") {
-            const result = await bridgeRpc("rollbackUpdate");
-            cliOut([{ text: `Rolled back to v${result && result.installedVersion ? result.installedVersion : "?"}.`, cls: "ok" }]);
-            break;
-          }
-          if (op === "notes" || op === "releases") {
-            const payload = await bridgeRpc("releaseNotes");
-            const releases = payload && Array.isArray(payload.releases) ? payload.releases : [];
-            cliOut([{ text: "Recent releases (simulated feed)", cls: "accent" }, ...releases.slice(0, 4).map((release) => ({ text: `  ${release.tag || release.version}  ${release.name || ""}` }))]);
-            break;
-          }
-          if (op === "log") {
-            const payload = await bridgeRpc("readUpdateLog");
-            const lines = String((payload && payload.content) || "").split("\n").slice(-8);
-            cliOut([{ text: `Update log · ${payload && payload.path ? payload.path : ""}`, cls: "accent" }, ...lines.map((line) => ({ text: `  ${line}` }))]);
-            break;
-          }
-          cliOut([{ text: `Update actions: check · download · install · rollback · notes · status · log`, cls: "warn" }]);
-          break;
-        }
-        case "/agy-import": {
-          const payload = await bridgeRpc("sessions", { limit: 12 });
-          const list = payload && Array.isArray(payload.sessions) ? payload.sessions : [];
-          if (!args.length) {
-            cliOut([
-              { text: `${list.length} Antigravity conversations available (read-only mock catalog)`, cls: "accent" },
-              ...list.map((item) => ({ text: `  ${item.id}  ${item.store.padEnd(16)}  ${String(item.stepCount).padStart(2)} steps  ${item.title}` })),
-              { text: "Import one with /agy-import <id>, or use the Antigravity sessions card in the App panel.", cls: "dim" },
-            ]);
-            break;
-          }
-          const id = args[0];
-          const item = list.find((entry) => entry.id === id);
-          if (!item) {
-            cliOut([{ text: `Session "${id}" was not found. Run /agy-import to list available ids.`, cls: "warn" }]);
-            break;
-          }
-          const result = await bridgeRpc("importSession", { id: item.id, store: item.store });
-          await refreshCliSessions();
-          if (result && result.sessionID) {
-            cliOut([{ text: `Imported "${item.title}" as ${result.sessionID}. Opening it now.`, cls: "ok" }]);
-            await selectCliSession(result.sessionID);
-          } else {
-            cliOut([{ text: "Import returned no session id.", cls: "warn" }]);
-          }
-          break;
-        }
-        case "/agy-reload": {
-          const result = await bridgeRpc("reloadModels");
-          cliOut([{ text: `Reloaded ${result && result.modelCount ? result.modelCount : "the"} models from the mock catalog.`, cls: "ok" }]);
-          break;
-        }
-        default: {
-          cliOut([{ text: `Unknown command "${cmd}". Type /help for the available commands.`, cls: "err" }]);
-        }
-      }
-    } catch (error) {
-      cliOut([{ text: `${cmd} failed: ${error && error.message ? error.message : String(error)}`, cls: "err" }]);
-    }
-  }
-
-  function cliShellSim(command) {
-    const cmd = command.trim();
-    if (!cmd) {
-      cliOut([{ text: "Usage: !<command> (for example !git status). Shell execution is simulated in this browser demo.", cls: "dim" }]);
-      return;
-    }
-    if (/^git\s+status/i.test(cmd)) {
-      cliOut([
-        { text: "On branch main", cls: "dim" },
-        { text: "Your branch is up to date with 'origin/main'.", cls: "dim" },
-        { text: "nothing to commit, working tree clean", cls: "ok" },
-        { text: "(simulated output — no shell was executed)", cls: "dim" },
-      ]);
-      return;
-    }
-    cliOut([
-      { text: `simulated: ${cmd}: command not executed in the browser demo`, cls: "dim" },
-      { text: "This terminal view has no shell access; use the in-browser mock API only.", cls: "dim" },
-    ]);
-  }
-
-  async function submitCliInput(raw) {
-    const text = String(raw == null ? "" : raw).trim();
-    if (!text) return;
-    focusCliInput();
-    if (text.startsWith("/")) {
-      await runCliCommand(text);
-      return;
-    }
-    if (text.startsWith("!")) {
-      cliHistoryPush(text);
-      const root = cliTranscript();
-      if (root && root.dataset.view === "home") {
-        root.replaceChildren();
-        setCliView("session");
-      }
-      cliEcho(text);
-      cliShellSim(text.slice(1));
-      return;
-    }
-    cliHistoryPush(text);
-    await sendCliPrompt(text);
-  }
-
-  // ---------- Android Remote view: recreation of the official OpenCode Android app UI ----------
-  // The official Android client is native Kotlin + Jetpack Compose. This view recreates its
-  // Material 3 layout, palette and copy from anomalyco/opencode-mobile and talks to the same
-  // in-browser mock backend through bridge.html (no APK, server, tunnel or account involved).
-  const ANDROID_ICONS = {
-    search: '<circle cx="11" cy="11" r="7"/><path d="M16.5 16.5L21 21"/>',
-    dots: '<circle cx="5" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.3" fill="currentColor" stroke="none"/>',
-    "dots-v": '<circle cx="12" cy="5" r="1.3" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="12" cy="19" r="1.3" fill="currentColor" stroke="none"/>',
-    layers: '<path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 12l9 5 9-5"/><path d="M3 16l9 5 9-5"/>',
-    "chevron-down": '<path d="M6 9l6 6 6-6"/>',
-    pencil: '<path d="M12 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6"/><path d="M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>',
-    phone: '<path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.4 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/>',
-    gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
-    menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
-    plus: '<path d="M12 5v14M5 12h14"/>',
-    mic: '<path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v3M8 22h8"/>',
-    "arrow-up": '<path d="M12 19V5M5 12l7-7 7 7"/>',
-    copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>',
-    check: '<path d="M20 6L9 17l-5-5"/>',
-    refresh: '<path d="M21 12a9 9 0 1 1-2.6-6.4M21 3v6h-6"/>',
-    phoneend: '<path d="M3.5 8.5c5-3.5 12-3.5 17 0l-2.2 2.7-3.4-1.2-.7 2.1a12.7 12.7 0 0 0-4.4 0l-.7-2.1-3.4 1.2L3.5 8.5z" transform="rotate(135 12 12)"/>',
-    pause: '<path d="M9 5v14M15 5v14"/>',
-    play: '<path d="M8 5l11 7-11 7V5z"/>',
-    file: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/>',
-    x: '<path d="M6 6l12 12M18 6L6 18"/>',
-    server: '<rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/>',
-  };
-
-  function andIcon(name, cls = "") {
-    const body = ANDROID_ICONS[name] || "";
-    return `<svg${cls ? ` class="${cls}"` : ""} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
-  }
-
-  function updateAndroidClock() {
-    const el = $("#android-clock");
-    if (!el) return;
-    try {
-      el.textContent = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-    } catch {
-      el.textContent = "10:50";
-    }
-  }
-
-  function showAndroidToast(message) {
-    const el = $("#and-toast");
-    if (!el) return;
-    el.textContent = message;
-    el.hidden = false;
-    if (labAndroid.toastTimer) clearTimeout(labAndroid.toastTimer);
-    labAndroid.toastTimer = setTimeout(() => {
-      el.hidden = true;
-      labAndroid.toastTimer = null;
-    }, 2800);
-  }
-
-  async function copyPlainText(text) {
-    try {
-      await navigator.clipboard.writeText(text);
-      return true;
-    } catch {
-      try {
-        const area = document.createElement("textarea");
-        area.value = text;
-        area.style.position = "fixed";
-        area.style.opacity = "0";
-        document.body.appendChild(area);
-        area.select();
-        const ok = document.execCommand("copy");
-        document.body.removeChild(area);
-        return ok;
-      } catch {
-        return false;
-      }
-    }
-  }
-
-  function androidProjectName(session) {
-    const dir = (session && session.location && session.location.directory) || "";
-    if (/voxel/i.test(dir)) return "voxel-sandbox";
-    return "atool-workspace";
-  }
-
-  function androidDictate() {
-    const input = $("#android-input");
-    if (!input) return;
-    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SR) {
-      showAndroidToast("Voice dictation isn't available in this browser. Type your message instead.");
-      return;
-    }
-    try {
-      const rec = new SR();
-      rec.lang = "en-US";
-      rec.interimResults = false;
-      rec.maxAlternatives = 1;
-      rec.onresult = (event) => {
-        let text = "";
-        for (let i = 0; i < event.results.length; i++) text += event.results[i][0].transcript;
-        text = text.trim();
-        if (!text) return;
-        input.value = `${input.value}${input.value && !/\s$/.test(input.value) ? " " : ""}${text}`;
-        labAndroid.draftPrompt = input.value;
-        updateAndroidComposer();
-      };
-      rec.onerror = () => showAndroidToast("Voice dictation failed or was denied.");
-      rec.start();
-      showAndroidToast("Listening…");
-    } catch {
-      showAndroidToast("Voice dictation is unavailable.");
-    }
-  }
-
-  function initAndroidUi() {
-    if (labAndroid.booted) return;
-    labAndroid.booted = true;
-    const app = $("#android-app");
-    if (!app) return;
-    app.dataset.theme = labAndroid.theme;
-    app.innerHTML =
-      `<div class="and-view" id="and-view-home">` +
-      `<div class="and-home">` +
-      `<header class="and-home-head">` +
-      `<button type="button" class="and-title-btn" data-action="android-server-picker" aria-label="Paired server and projects"><span id="and-server-title">Demo Server</span>${andIcon("chevron-down")}</button>` +
-      `<div class="and-head-actions">` +
-      `<button type="button" class="and-search-btn" data-action="android-toggle-search" aria-label="Search sessions" title="Search sessions">${andIcon("search")}</button>` +
-      `<button type="button" class="and-dots-btn" data-action="android-toggle-menu" aria-label="More options" title="More options">${andIcon("dots")}</button>` +
-      `</div></header>` +
-      `<div class="and-search-row" id="and-search-row" hidden>` +
-      `<input class="and-search-input" id="android-search-input" type="search" placeholder="Search sessions" aria-label="Search sessions" autocomplete="off">` +
-      `<button type="button" class="and-search-cancel" data-action="android-toggle-search">Cancel</button>` +
-      `</div>` +
-      `<div class="and-scroll" id="and-scroll">` +
-      `<button type="button" class="and-catchup" data-action="android-catchup">${andIcon("layers")}<span>Catch Up</span><span class="and-catchup-count" id="and-catchup-count"></span></button>` +
-      `<div class="and-section-label" id="and-section-label">Recents</div>` +
-      `<div class="and-sessions" id="and-sessions"></div>` +
-      `</div>` +
-      `<footer class="and-home-foot">` +
-      `<button type="button" class="and-new-btn" data-action="android-new-session">${andIcon("pencil")}<span>New Session</span></button>` +
-      `<div class="and-foot-group">` +
-      `<button type="button" class="and-foot-btn" data-action="android-call" aria-label="Call a session" title="Call a session">${andIcon("phone")}</button>` +
-      `<button type="button" class="and-foot-btn" data-action="android-settings" aria-label="Settings" title="Settings">${andIcon("gear")}</button>` +
-      `</div></footer>` +
-      `</div></div>` +
-      `<div class="and-view" id="and-view-session" hidden>` +
-      `<div class="and-session">` +
-      `<header class="and-session-head">` +
-      `<button type="button" class="and-head-icon" id="and-menu-btn" data-action="android-back-home" aria-label="Back to sessions">${andIcon("menu")}<i class="and-menu-dot"></i></button>` +
-      `<div class="and-session-heading"><b id="and-session-title">Session</b><span id="and-session-sub">atool-workspace</span></div>` +
-      `<button type="button" class="and-head-icon" id="and-session-more" data-action="android-session-menu" aria-label="Session options" title="Session options">${andIcon("dots-v")}</button>` +
-      `</header>` +
-      `<div class="and-transcript" id="and-transcript"><div class="and-transcript-inner" id="and-transcript-inner"></div></div>` +
-      `<footer class="and-composer-dock">` +
-      `<div class="and-attachments" id="and-attachments" hidden></div>` +
-      `<form class="and-composer" id="android-form" autocomplete="off">` +
-      `<button type="button" class="and-composer-icon" data-action="android-attach" aria-label="Attach a file" title="Attach a file">${andIcon("plus")}</button>` +
-      `<textarea class="and-composer-input" id="android-input" rows="1" placeholder="Message" aria-label="Message"></textarea>` +
-      `<button type="button" class="and-composer-icon" data-action="android-mic" aria-label="Dictate" title="Dictate">${andIcon("mic")}</button>` +
-      `<button type="submit" class="and-send-btn" id="android-send" aria-label="Send message" title="Send message">${andIcon("phone", "icon-call")}${andIcon("arrow-up", "icon-send")}</button>` +
-      `</form>` +
-      `<input type="file" id="android-file-input" hidden>` +
-      `</footer>` +
-      `</div></div>` +
-      `<div class="and-sheet-host" id="and-sheet-host"></div>` +
-      `<div class="and-toast" id="and-toast" hidden></div>`;
-    updateAndroidClock();
-    setAndroidView("home");
-    renderAndroidHome();
-  }
-
-  function setAndroidView(view) {
-    labAndroid.view = view === "session" ? "session" : "home";
-    const home = $("#and-view-home");
-    const session = $("#and-view-session");
-    if (home) home.hidden = labAndroid.view !== "home";
-    if (session) session.hidden = labAndroid.view !== "session";
-  }
-
-  function androidSessionItems() {
-    let list = labAndroid.allSessions.slice();
-    if (labAndroid.projectFilter !== "all") {
-      list = list.filter((session) => androidProjectName(session) === labAndroid.projectFilter);
-    }
-    const query = labAndroid.query.trim().toLowerCase();
-    if (query) {
-      list = list.filter((session) => String(session.title || "").toLowerCase().includes(query) || String(session.id || "").toLowerCase().includes(query));
-    }
-    return list;
-  }
-
-  function renderAndroidHome() {
-    if (!labAndroid.booted) return;
-    const app = $("#android-app");
-    if (app) app.dataset.theme = labAndroid.theme;
-    const searchRow = $("#and-search-row");
-    if (searchRow) searchRow.hidden = !labAndroid.searchOpen;
-    const searchInput = $("#android-search-input");
-    if (searchInput && document.activeElement !== searchInput) searchInput.value = labAndroid.query;
-    const listRoot = $("#and-sessions");
-    if (!listRoot) return;
-    listRoot.replaceChildren();
-    const visible = androidSessionItems();
-    const count = labAndroid.unread.size;
-    const countEl = $("#and-catchup-count");
-    if (countEl) countEl.textContent = count > 0 ? String(count) : "";
-    const label = $("#and-section-label");
-    if (label) label.textContent = labAndroid.query.trim() ? "Results" : labAndroid.projectFilter !== "all" ? `Recents · ${labAndroid.projectFilter}` : "Recents";
-    if (!labAndroid.allSessions.length) {
-      const empty = document.createElement("div");
-      empty.className = "and-empty";
-      empty.textContent = labBridge.ready ? "No sessions yet. Tap New Session to start one on the mock backend." : "Connecting to the mock backend…";
-      listRoot.appendChild(empty);
-      return;
-    }
-    if (!visible.length) {
-      const empty = document.createElement("div");
-      empty.className = "and-empty";
-      empty.textContent = "No sessions match this view. Clear the search or pick All projects.";
-      listRoot.appendChild(empty);
-      return;
-    }
-    for (const session of visible) {
-      const row = document.createElement("button");
-      row.type = "button";
-      row.className = "and-session-row";
-      row.dataset.action = "android-open-session";
-      row.dataset.id = session.id;
-      const tile = document.createElement("span");
-      tile.className = "and-tile";
-      tile.textContent = androidProjectName(session).charAt(0).toUpperCase();
-      const title = document.createElement("span");
-      title.className = "and-session-title";
-      title.textContent = session.title || "Untitled session";
-      row.append(tile, title);
-      if (labAndroid.unread.has(session.id)) {
-        const dot = document.createElement("span");
-        dot.className = "and-unread-dot";
-        row.appendChild(dot);
-      }
-      listRoot.appendChild(row);
-    }
-  }
-
-  async function refreshAndroidSessions() {
-    if (!labAndroid.booted) return;
-    if (!labBridge.ready) {
-      renderAndroidHome();
-      return;
-    }
-    try {
-      const payload = await bridgeJson("api/session");
-      const list = payload && Array.isArray(payload.data) ? payload.data : [];
-      labAndroid.allSessions = list;
-      labAndroid.sessions = list;
-      if (!labAndroid.unreadInitialized && list.length) {
-        labAndroid.unreadInitialized = true;
-        labAndroid.unread = new Set(list.slice(0, 2).map((session) => session.id));
-      }
-      renderAndroidHome();
-    } catch (error) {
-      renderAndroidHome();
-    }
-  }
-
-  function updateAndroidAtoolHint() {
-    const el = $("#android-atool-status");
-    if (!el) return;
-    const mode = labAndroid.effective === "acp" ? "ACP" : "Direct";
-    const pct = Math.round((labAndroid.weeklyRemaining == null ? 0.712 : labAndroid.weeklyRemaining) * 100);
-    el.textContent = `${mode} · weekly ${pct}% left${labAndroid.plan ? ` · task ${labAndroid.plan}` : ""}`;
-  }
-
-  async function refreshAndroidStatus() {
-    if (!labBridge.ready) {
-      updateAndroidAtoolHint();
-      return;
-    }
-    try {
-      const [mode, usage, task] = await Promise.all([
-        bridgeRpc("mode").catch(() => null),
-        bridgeRpc("usage").catch(() => null),
-        bridgeRpc("taskMode", labAndroid.currentSession ? { sessionID: labAndroid.currentSession } : {}).catch(() => null),
-      ]);
-      if (mode && mode.transport) labAndroid.mode = mode.transport === "acp" ? "acp" : "direct";
-      if (task) {
-        labAndroid.effective = task.effective === "acp" ? "acp" : "direct";
-        labAndroid.plan = task.plan || "";
-      }
-      if (usage && Array.isArray(usage.groups)) {
-        const first = usage.groups[0] && Array.isArray(usage.groups[0].buckets) ? usage.groups[0].buckets.find((bucket) => !bucket.disabled) : null;
-        if (first && typeof first.remaining === "number") labAndroid.weeklyRemaining = first.remaining;
-      }
-      updateAndroidAtoolHint();
-      if (labAndroid.sheet === "settings") renderAndroidSheet();
-    } catch {}
-  }
-
-  function resetAndroidAfterReset() {
-    labAndroid.pollToken += 1;
-    stopAndroidCallTimer();
-    labAndroid.sessions = [];
-    labAndroid.allSessions = [];
-    labAndroid.unread = new Set();
-    labAndroid.unreadInitialized = false;
-    labAndroid.currentSession = null;
-    labAndroid.currentTitle = "";
-    labAndroid.currentSubtitle = "atool-workspace";
-    labAndroid.messages = [];
-    labAndroid.busy = false;
-    labAndroid.draftPrompt = "";
-    labAndroid.query = "";
-    labAndroid.searchOpen = false;
-    labAndroid.sheet = null;
-    labAndroid.projectFilter = "all";
-    labAndroid.attachment = null;
-    labAndroid.mode = "direct";
-    labAndroid.effective = "direct";
-    labAndroid.plan = "";
-    labAndroid.weeklyRemaining = 0.712;
-    if (labAndroid.booted) {
-      const input = $("#android-input");
-      if (input) {
-        input.value = "";
-        input.style.height = "auto";
-      }
-      setAndroidView("home");
-      renderAndroidHome();
-      renderAndroidSheet();
-      updateAndroidComposer();
-    }
-    setTimeout(() => {
-      if (!labBridge.ready) return;
-      refreshAndroidSessions();
-      refreshAndroidStatus();
-    }, 160);
-  }
-
-  function updateAndroidSessionHeader() {
-    const title = $("#and-session-title");
-    if (title) title.textContent = labAndroid.currentTitle || (labAndroid.currentSession ? "Session" : "New session");
-    const sub = $("#and-session-sub");
-    if (sub) sub.textContent = labAndroid.currentSubtitle || "atool-workspace";
-    const menuBtn = $("#and-menu-btn");
-    if (menuBtn) menuBtn.classList.toggle("has-unread", Boolean(labAndroid.busy));
-  }
-
-  function updateAndroidComposer() {
-    const input = $("#android-input");
-    const send = $("#android-send");
-    const attachments = $("#and-attachments");
-    if (input) {
-      input.style.height = "auto";
-      const h = Math.min(92, Math.max(22, input.scrollHeight || 22));
-      input.style.height = `${h}px`;
-    }
-    const hasText = Boolean(input && input.value.trim());
-    if (send) {
-      send.classList.toggle("has-text", hasText);
-      send.setAttribute("aria-label", hasText ? "Send message" : "Call this session");
-      send.title = hasText ? "Send message" : "Call this session (visual mock)";
-    }
-    if (attachments) {
-      attachments.replaceChildren();
-      if (labAndroid.attachment) {
-        attachments.hidden = false;
-        const chip = document.createElement("span");
-        chip.className = "and-attachment-chip";
-        const name = document.createElement("span");
-        name.textContent = labAndroid.attachment.name;
-        const remove = document.createElement("button");
-        remove.type = "button";
-        remove.dataset.action = "android-attach-clear";
-        remove.setAttribute("aria-label", "Remove attachment");
-        remove.textContent = "×";
-        chip.append(name, remove);
-        attachments.appendChild(chip);
-      } else {
-        attachments.hidden = true;
-      }
-    }
-  }
-
-  function androidInlineMarkdown(text) {
-    let html = esc(String(text || ""));
-    html = html.replace(/`([^`\n]+)`/g, '<code class="and-inline-code">$1</code>');
-    html = html.replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>");
-    return html;
-  }
-
-  function renderAndroidMarkdown(container, text) {
-    const source = String(text || "").replace(/\r\n/g, "\n");
-    const lines = source.split("\n");
-    let para = [];
-    let code = null;
-    const flushPara = () => {
-      if (!para.length) return;
-      const p = document.createElement("p");
-      p.innerHTML = para.map((line) => androidInlineMarkdown(line)).join("<br>");
-      container.appendChild(p);
-      para = [];
-    };
-    const flushCode = () => {
-      if (code === null) return;
-      const wrap = document.createElement("div");
-      wrap.className = "and-code";
-      const pre = document.createElement("code");
-      pre.textContent = code.join("\n");
-      const copy = document.createElement("button");
-      copy.type = "button";
-      copy.className = "and-code-copy";
-      copy.dataset.action = "android-copy-code";
-      copy.setAttribute("aria-label", "Copy code");
-      copy.title = "Copy code";
-      copy.innerHTML = andIcon("copy");
-      wrap.append(pre, copy);
-      container.appendChild(wrap);
-      code = null;
-    };
-    for (const line of lines) {
-      if (/^```/.test(line.trim())) {
-        if (code === null) {
-          flushPara();
-          code = [];
-        } else {
-          flushCode();
-        }
-        continue;
-      }
-      if (code !== null) {
-        code.push(line);
-      } else if (!line.trim()) {
-        flushPara();
-      } else {
-        para.push(line);
-      }
-    }
-    flushPara();
-    flushCode();
-  }
-
-  function androidMessageNode(item) {
-    if (!item) return null;
-    if (item.type === "user") {
-      const bubble = document.createElement("div");
-      bubble.className = "and-bubble";
-      bubble.textContent = item.text || "";
-      return bubble;
-    }
-    if (item.type === "assistant") {
-      const wrap = document.createElement("div");
-      wrap.className = "and-assistant";
-      const content = Array.isArray(item.content) ? item.content : [];
-      const reasoning = content.filter((part) => part && part.type === "reasoning").map((part) => part.text || "").filter(Boolean).join("\n\n");
-      const text = content.filter((part) => part && part.type === "text").map((part) => part.text || "").join("\n\n");
-      if (reasoning) {
-        const details = document.createElement("details");
-        details.className = "and-reason";
-        const summary = document.createElement("summary");
-        summary.textContent = "Reasoning";
-        const body = document.createElement("p");
-        body.textContent = reasoning;
-        details.append(summary, body);
-        wrap.appendChild(details);
-      }
-      renderAndroidMarkdown(wrap, text || "(no text)");
-      const actions = document.createElement("div");
-      actions.className = "and-msg-actions";
-      const copy = document.createElement("button");
-      copy.type = "button";
-      copy.dataset.action = "android-copy-message";
-      copy.dataset.copy = text || "";
-      copy.setAttribute("aria-label", "Copy response");
-      copy.title = "Copy response";
-      copy.innerHTML = andIcon("copy");
-      actions.appendChild(copy);
-      wrap.appendChild(actions);
-      return wrap;
-    }
-    return null;
-  }
-
-  function androidPendingNode() {
-    const wrap = document.createElement("div");
-    wrap.className = "and-assistant";
-    const thinking = document.createElement("div");
-    thinking.className = "and-thinking";
-    thinking.innerHTML = "<i></i><i></i><i></i><span>Thinking</span>";
-    wrap.appendChild(thinking);
-    return wrap;
-  }
-
-  function scrollAndroidTranscript() {
-    const el = $("#and-transcript");
-    if (el) el.scrollTop = el.scrollHeight;
-  }
-
-  function renderAndroidTranscript(items, pending = false) {
-    const root = $("#and-transcript-inner");
-    if (!root) return;
-    root.replaceChildren();
-    const chronological = (Array.isArray(items) ? items.slice() : []).reverse();
-    const visible = chronological.filter((item) => item && (item.type === "user" || item.type === "assistant"));
-    if (visible.length) {
-      const day = document.createElement("div");
-      day.className = "and-day";
-      const stamp = visible[visible.length - 1] && visible[visible.length - 1].time && visible[visible.length - 1].time.created ? new Date(visible[visible.length - 1].time.created) : new Date();
-      let timeText = "";
-      try {
-        timeText = stamp.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-      } catch {}
-      day.textContent = `Today${timeText ? ` ${timeText}` : ""}`;
-      root.appendChild(day);
-      for (const item of visible) {
-        const node = androidMessageNode(item);
-        if (node) root.appendChild(node);
-      }
-    }
-    if (pending) root.appendChild(androidPendingNode());
-    scrollAndroidTranscript();
-  }
-
-  async function loadAndroidSessionMessages(id) {
-    const payload = await bridgeJson(`api/session/${encodeURIComponent(id)}/message`);
-    return payload && Array.isArray(payload.data) ? payload.data : [];
-  }
-
-  async function openAndroidSession(id) {
-    const session = labAndroid.allSessions.find((item) => item.id === id);
-    if (!session) return;
-    labAndroid.pollToken += 1;
-    labAndroid.sheet = null;
-    labAndroid.busy = false;
-    labAndroid.currentSession = id;
-    labAndroid.currentTitle = session.title || "Session";
-    labAndroid.currentSubtitle = androidProjectName(session);
-    labAndroid.attachment = null;
-    labAndroid.unread.delete(id);
-    setAndroidView("session");
-    updateAndroidSessionHeader();
-    updateAndroidComposer();
-    renderAndroidHome();
-    renderAndroidSheet();
-    const root = $("#and-transcript-inner");
-    if (root) root.replaceChildren();
-    try {
-      const items = await loadAndroidSessionMessages(id);
-      if (labAndroid.currentSession === id) renderAndroidTranscript(items);
-    } catch (error) {
-      showAndroidToast(`Couldn't load the session: ${error.message || error}`);
-    }
-    refreshAndroidStatus();
-  }
-
-  function newAndroidSession() {
-    labAndroid.pollToken += 1;
-    labAndroid.sheet = null;
-    labAndroid.busy = false;
-    labAndroid.currentSession = null;
-    labAndroid.currentTitle = "New session";
-    labAndroid.currentSubtitle = "atool-workspace";
-    labAndroid.attachment = null;
-    const input = $("#android-input");
-    if (input) input.value = "";
-    setAndroidView("session");
-    updateAndroidSessionHeader();
-    updateAndroidComposer();
-    const root = $("#and-transcript-inner");
-    if (root) root.replaceChildren();
-    renderAndroidSheet();
-    if (input) {
-      try {
-        input.focus({ preventScroll: true });
-      } catch {}
-    }
-  }
-
-  async function refreshAndroidCurrentSession() {
-    if (!labAndroid.currentSession) {
-      renderAndroidTranscript([]);
-      return;
-    }
-    const id = labAndroid.currentSession;
-    try {
-      const items = await loadAndroidSessionMessages(id);
-      if (labAndroid.currentSession === id) renderAndroidTranscript(items, labAndroid.busy);
-    } catch (error) {
-      showAndroidToast("Couldn't refresh the session.");
-    }
-  }
-
-  async function sendAndroidPrompt(text) {
-    const prompt = text.trim();
-    if (!prompt) return;
-    if (labAndroid.busy) {
-      showAndroidToast("Wait for the current reply to finish, or start a new session.");
-      return;
-    }
-    if (labAndroid.view !== "session") setAndroidView("session");
-    labAndroid.busy = true;
-    labAndroid.pollToken += 1;
-    const token = labAndroid.pollToken;
-    const root = $("#and-transcript-inner");
-    let pendingNode = null;
-    try {
-      let sessionId = labAndroid.currentSession;
-      if (!sessionId) {
-        const session = await createCliSession(prompt.replace(/\s+/g, " ").slice(0, 58));
-        sessionId = session.id;
-        labAndroid.currentSession = sessionId;
-        labAndroid.currentTitle = session.title || prompt.slice(0, 58);
-        labAndroid.currentSubtitle = androidProjectName(session);
-        updateAndroidSessionHeader();
-        refreshAndroidSessions();
-      }
-      if (token !== labAndroid.pollToken) return;
-      const bubble = document.createElement("div");
-      bubble.className = "and-bubble";
-      bubble.textContent = prompt;
-      let day = root.querySelector(".and-day");
-      if (!day) {
-        day = document.createElement("div");
-        day.className = "and-day";
-        let timeText = "";
-        try {
-          timeText = new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-        } catch {}
-        day.textContent = `Today${timeText ? ` ${timeText}` : ""}`;
-        root.appendChild(day);
-      }
-      root.appendChild(bubble);
-      pendingNode = androidPendingNode();
-      root.appendChild(pendingNode);
-      scrollAndroidTranscript();
-      updateAndroidSessionHeader();
-      const files = labAndroid.attachment ? [{ name: labAndroid.attachment.name, type: labAndroid.attachment.type }] : [];
-      labAndroid.attachment = null;
-      updateAndroidComposer();
-      const before = await bridgeJson(`api/session/${encodeURIComponent(sessionId)}/message`)
-        .then((payload) => new Set((payload && payload.data ? payload.data : []).map((item) => item.id)))
-        .catch(() => new Set());
-      await bridgeJson(`api/session/${encodeURIComponent(sessionId)}/prompt`, {
-        method: "POST",
-        body: { text: prompt, delivery: "steer", files },
-      });
-      let reply = null;
-      const started = Date.now();
-      while (Date.now() - started < 15000) {
-        await new Promise((resolve) => setTimeout(resolve, 220));
-        if (token !== labAndroid.pollToken) return;
-        const payload = await bridgeJson(`api/session/${encodeURIComponent(sessionId)}/message`).catch(() => null);
-        const items = payload && Array.isArray(payload.data) ? payload.data : [];
-        const found = items.find((item) => item.type === "assistant" && !before.has(item.id));
-        if (found) {
-          reply = found;
-          break;
-        }
-      }
-      if (token !== labAndroid.pollToken) return;
-      if (pendingNode && pendingNode.isConnected) pendingNode.remove();
-      pendingNode = null;
-      if (!reply) {
-        showAndroidToast("The mock backend didn't reply in time. Try Reset demo.");
-      } else {
-        const node = androidMessageNode(reply);
-        if (node) root.appendChild(node);
-        scrollAndroidTranscript();
-      }
-      await refreshAndroidSessions();
-      await refreshAndroidStatus();
-    } catch (error) {
-      if (token === labAndroid.pollToken) {
-        if (pendingNode && pendingNode.isConnected) pendingNode.remove();
-        showAndroidToast(`Prompt failed: ${error && error.message ? error.message : String(error)}`);
-      }
-    } finally {
-      if (token === labAndroid.pollToken) {
-        labAndroid.busy = false;
-        updateAndroidSessionHeader();
-      }
-    }
-  }
-
-  function submitAndroidComposer() {
-    const input = $("#android-input");
-    if (!input) return;
-    const value = input.value;
-    if (!value.trim()) {
-      if (labAndroid.currentSession) androidStartCall(labAndroid.currentSession);
-      else showAndroidToast("Type a message first — then you can call the session.");
-      return;
-    }
-    input.value = "";
-    updateAndroidComposer();
-    sendAndroidPrompt(value);
-  }
-
-  function stopAndroidCallTimer() {
-    if (labAndroid.sheetTimer) {
-      clearInterval(labAndroid.sheetTimer);
-      labAndroid.sheetTimer = null;
-    }
-  }
-
-  function updateAndroidCallTimer() {
-    const el = $("#and-call-timer");
-    if (!el) return;
-    const secs = labAndroid.callSeconds;
-    const m = Math.floor(secs / 60);
-    const s = String(secs % 60).padStart(2, "0");
-    el.textContent = `${m}:${s}`;
-  }
-
-  function androidStartCall(sessionId) {
-    const session = labAndroid.allSessions.find((item) => item.id === sessionId);
-    const title = session ? session.title : labAndroid.currentTitle || "Session";
-    stopAndroidCallTimer();
-    labAndroid.callSession = sessionId || null;
-    labAndroid.callTitle = title;
-    labAndroid.callSeconds = 0;
-    labAndroid.callActive = true;
-    labAndroid.sheet = "call";
-    labAndroid.sheetTimer = setInterval(() => {
-      labAndroid.callSeconds += 1;
-      updateAndroidCallTimer();
-    }, 1000);
-    renderAndroidSheet();
-  }
-
-  function closeAndroidSheet() {
-    if (labAndroid.sheet === "call") stopAndroidCallTimer();
-    labAndroid.sheet = null;
-    renderAndroidSheet();
-  }
-
-  function androidSheetList(rows) {
-    return `<div class="and-sheet-list">${rows.join("")}</div>`;
-  }
-
-  function renderAndroidSheet() {
-    const host = $("#and-sheet-host");
-    if (!host) return;
-    host.replaceChildren();
-    const sheet = labAndroid.sheet;
-    if (!sheet) return;
-    const backdrop = document.createElement("div");
-    backdrop.className = "and-sheet-backdrop";
-    backdrop.dataset.action = "android-close-sheet";
-    const panel = document.createElement("div");
-    panel.dataset.action = "preserve";
-    panel.className = "and-sheet";
-    let html = "";
-    if (sheet === "menu") {
-      html =
-        `<div class="and-grabber"></div><h3>Options</h3>` +
-        androidSheetList([
-          `<button type="button" class="and-sheet-row" data-action="android-new-session">${andIcon("pencil")}<span class="and-row-title">New Session</span></button>`,
-          `<button type="button" class="and-sheet-row" data-action="android-refresh-sessions">${andIcon("refresh")}<span class="and-row-title">Refresh sessions</span></button>`,
-          `<button type="button" class="and-sheet-row" data-action="android-settings">${andIcon("gear")}<span class="and-row-title">Settings</span></button>`,
-        ]);
-    } else if (sheet === "settings") {
-      html =
-        `<div class="and-grabber"></div><h3>Settings</h3>` +
-        `<div class="and-settings-row"><span>Appearance</span><div class="and-seg">` +
-        `<button type="button" class="${labAndroid.theme === "dark" ? "active" : ""}" data-action="android-theme" data-theme="dark">Dark</button>` +
-        `<button type="button" class="${labAndroid.theme === "light" ? "active" : ""}" data-action="android-theme" data-theme="light">Light</button>` +
-        `</div></div>` +
-        `<div class="and-settings-row"><span>Paired server</span><b>Demo Server · demo tunnel</b></div>` +
-        `<div class="and-settings-row"><span>ATool on mock backend</span><b id="android-atool-status"></b></div>` +
-        `<div class="and-sheet-note">Recreation of the official OpenCode Android app UI (Kotlin + Jetpack Compose, Material 3) from anomalyco/opencode-mobile. The native APK is not bundled; all data comes from the in-browser mock backend.</div>` +
-        `<div class="and-sheet-actions"><button type="button" class="and-btn primary" data-action="android-close-sheet">Done</button></div>`;
-    } else if (sheet === "server") {
-      const projects = [
-        ["all", "All projects"],
-        ["atool-workspace", "atool-workspace"],
-        ["voxel-sandbox", "voxel-sandbox"],
-      ];
-      html =
-        `<div class="and-grabber"></div><h3>Paired server</h3>` +
-        `<p>Demo Server · <code class="and-inline-code">opencode pair --remote</code> · demo tunnel (simulated)</p>` +
-        `<div class="and-sheet-list">` +
-        projects
-          .map(
-            ([id, label]) =>
-              `<button type="button" class="and-sheet-row" data-action="android-filter-project" data-project="${id}">${andIcon("layers")}<span class="and-row-title">${label}</span>${labAndroid.projectFilter === id ? `<span class="and-check">${andIcon("check")}</span>` : ""}</button>`
-          )
-          .join("") +
-        `</div>` +
-        `<div class="and-sheet-actions"><button type="button" class="and-btn primary" data-action="android-close-sheet">Done</button></div>`;
-    } else if (sheet === "catchup") {
-      const unreadSessions = labAndroid.allSessions.filter((session) => labAndroid.unread.has(session.id));
-      html =
-        `<div class="and-grabber"></div><h3>Catch Up</h3>` +
-        (unreadSessions.length
-          ? `<p>${unreadSessions.length} session${unreadSessions.length === 1 ? "" : "s"} with new activity since you last looked.</p>` +
-            androidSheetList(
-              unreadSessions.map(
-                (session) =>
-                  `<button type="button" class="and-sheet-row" data-action="android-catchup-open" data-id="${esc(session.id)}"><span class="and-tile">${esc(androidProjectName(session).charAt(0).toUpperCase())}</span><span class="and-row-title">${esc(session.title || "Untitled session")}</span><span class="and-unread-dot"></span></button>`
-              )
-            )
-          : `<p>You're all caught up. No unread sessions on this mock server.</p>`) +
-        `<div class="and-sheet-actions">` +
-        (unreadSessions.length ? `<button type="button" class="and-btn" data-action="android-catchup-clear">Mark all caught up</button>` : "") +
-        `<button type="button" class="and-btn primary" data-action="android-close-sheet">Close</button></div>`;
-    } else if (sheet === "session-menu") {
-      html =
-        `<div class="and-grabber"></div><h3>${esc(labAndroid.currentTitle || "Session")}</h3>` +
-        androidSheetList([
-          `<button type="button" class="and-sheet-row" data-action="android-refresh-session">${andIcon("refresh")}<span class="and-row-title">Refresh session</span></button>`,
-          `<button type="button" class="and-sheet-row" data-action="android-new-session">${andIcon("pencil")}<span class="and-row-title">New Session</span></button>`,
-          `<button type="button" class="and-sheet-row" data-action="android-back-home">${andIcon("menu")}<span class="and-row-title">Back to sessions</span></button>`,
-        ]);
-    } else if (sheet === "call-picker") {
-      const recent = labAndroid.allSessions.slice(0, 6);
-      html =
-        `<div class="and-grabber"></div><h3>Call a session</h3>` +
-        `<p>Pick a session to open the voice-call screen (visual recreation; no audio is captured or sent).</p>` +
-        (recent.length
-          ? androidSheetList(
-              recent.map(
-                (session) =>
-                  `<button type="button" class="and-sheet-row" data-action="android-call-start" data-id="${esc(session.id)}">${andIcon("phone")}<span class="and-row-title">${esc(session.title || "Untitled session")}</span></button>`
-              )
-            )
-          : `<p>No sessions to call yet. Start one from the App, CLI or New Session.</p>`) +
-        `<div class="and-sheet-actions"><button type="button" class="and-btn primary" data-action="android-close-sheet">Close</button></div>`;
-    } else if (sheet === "call") {
-      panel.classList.add("and-call-sheet");
-      panel.dataset.active = labAndroid.callActive ? "true" : "false";
-      const seconds = labAndroid.callSeconds;
-      const timer = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
-      html =
-        `<div class="and-grabber"></div>` +
-        `<div class="and-call-head"><div><div class="and-call-kicker">Talking in</div><div class="and-call-title">${esc(labAndroid.callTitle || "Session")}</div></div><div class="and-call-timer" id="and-call-timer">${timer}</div></div>` +
-        `<div class="and-orb" aria-hidden="true"></div>` +
-        `<div class="and-call-status">${labAndroid.callActive ? "Simulated call · no audio is captured" : "Call paused"}</div>` +
-        `<div class="and-call-lines"><span>You</span><p>Can you check the Antigravity quota and summarize what changed in this session?</p><span>OpenCode</span><p>This is a visual recreation of the Android call screen. Voice audio and the native call engine are not available in the browser demo — use the text composer for a simulated reply.</p></div>` +
-        `<div class="and-sheet-actions">` +
-        `<button type="button" class="and-btn subtle" data-action="android-call-toggle">${labAndroid.callActive ? `${andIcon("pause")} Pause` : `${andIcon("play")} Resume`}</button>` +
-        `</div>` +
-        `<button type="button" class="and-call-end" data-action="android-call-end" aria-label="End call" title="End call">${andIcon("phone")}</button>`;
-    }
-    panel.innerHTML = html;
-    backdrop.appendChild(panel);
-    host.appendChild(backdrop);
-    if (sheet === "settings") updateAndroidAtoolHint();
-  }
-
   function setLabClient(client) {
     const next = normalizeLabClient(client);
-    if (next !== "remote" && labAndroid.sheet) {
-      if (labAndroid.sheet === "call") stopAndroidCallTimer();
-      labAndroid.sheet = null;
-      if (labAndroid.booted) renderAndroidSheet();
-    }
     state.labClient = next;
     state.startMenuOpen = false;
-    if (next === "cli") {
-      ensureBridge();
-      initCliUi();
-      syncLabVisibility();
-      updateFullscreenUi();
-      refreshCliStatus(false);
-      refreshCliSessions();
-      focusCliInput();
-    } else if (next === "remote") {
-      ensureBridge();
-      initAndroidUi();
-      syncLabVisibility();
-      updateFullscreenUi();
-      refreshAndroidSessions();
-      refreshAndroidStatus();
-    } else {
-      syncLabVisibility();
-      updateFullscreenUi();
-      maybeStartRealUi();
-    }
-  }
-
-  function refreshCliBackendUiOnly() {
-    updateCliBackendUi();
+    syncLabVisibility();
+    updateFullscreenUi();
+    maybeStartRealUi();
   }
 
   function loadPersisted() {
@@ -3018,6 +945,7 @@ After the tool returns, verify the game files exist and reply with the tool's an
         html += `<p class="panel-hint" style="margin-top:6px">Quota buckets disabled on this plan: ${disabled.map((b) => `${esc(b.groupName)} (${esc(b.label)})`).join(", ")}.</p>`;
       }
     }
+    if (!html) html = `<p class="panel-hint">Quota data is not included in this public demo.</p>`;
     return html;
   }
 
@@ -3139,10 +1067,10 @@ After the tool returns, verify the game files exist and reply with the tool's an
     const pct = pillPct();
     const content = state.prefs.pillContent;
     let label = "";
-    if (content === "quota") label = pct || "Quota";
+    if (content === "quota") label = pct || "";
     else if (content === "compact") label = `${mode}${task ? " task" : ""}`;
-    else if (content === "full") label = `${mode}${pct ? ` · ${pct}` : ""}${task ? " · task" : ""}`;
-    const help = `ATool · ${mode}${task ? " task" : ""}${pct ? ` · ${pct} left` : ""} — click for limits, session usage and mode`;
+    else if (content === "full") label = `${mode}${task ? " · task" : ""}`;
+    const help = `ATool · ${mode}${task ? " task" : ""} — click for status, session usage and mode`;
     return (
       `<button type="button" id="composer-control-btn" class="composer-control ${content === "icon" ? "icon-only" : ""}" data-action="toggle-popover" aria-haspopup="dialog" aria-expanded="${state.popoverOpen}" title="${esc(help)}">` +
       `<span class="cc-icon">A</span>${label ? `<span>${esc(label)}</span>` : ""}</button>`
@@ -3158,13 +1086,10 @@ After the tool returns, verify the game files exist and reply with the tool's an
     const task = activePlan();
     const pct = pillPct();
     let label;
-    if (prefs.titlebarContent === "quota") label = pct || "—";
+    if (prefs.titlebarContent === "quota" && pct) label = pct;
     else if (prefs.titlebarContent === "mode") label = `${mode}${task ? " task" : ""}`;
     else label = `${mode}${task ? " task" : ""}${pct ? ` · ${pct}` : ""}`;
-    const primary = primaryQuota();
-    const tip = primary
-      ? `ATool · ${mode}${task ? " task" : ""} — ${summaryQuotaText()} · ${fmtPct(1 - primary.remaining)} used · resets ${primary.reset || "soon"} (click to ${task ? "flip the task plan" : "toggle mode"})`
-      : `ATool · ${mode} — click to toggle mode`;
+    const tip = `ATool · ${mode} — click to ${task ? "flip the task plan" : "toggle mode"}`;
     pill.classList.toggle("task", Boolean(task));
     pill.title = tip;
     pill.innerHTML = `<span class="pill-mark">A</span><span>${esc(label)}</span>`;
@@ -3206,7 +1131,7 @@ After the tool returns, verify the game files exist and reply with the tool's an
     const meta = $("#session-meta");
     if (meta) {
       const plan = activePlan();
-      meta.textContent = `ATool demo · ${MODE_LABELS[effectiveMode()]}${plan ? ` · ${PLAN_LABELS[plan]}` : ""} · ${summaryQuotaText()}`;
+      meta.textContent = `ATool demo · ${MODE_LABELS[effectiveMode()]}${plan ? ` · ${PLAN_LABELS[plan]}` : ""} · public demo`;
     }
     const context = $("#context-pill");
     if (context) {
@@ -3226,7 +1151,8 @@ After the tool returns, verify the game files exist and reply with the tool's an
       html += `<div class="mode-row" style="margin-top:7px"><span class="panel-hint" style="flex:1">Effective mode: ${MODE_LABELS[effectiveMode()]}</span><button type="button" class="p-btn" data-action="task-flip">Flip task plan</button><button type="button" class="p-btn ghost" data-action="task-clear">Clear override</button></div>`;
     }
     if (pending) html += `<p class="panel-hint" style="margin-top:6px">Next task plan: ${esc(PLAN_LABELS[pending])} (applies when the next task starts).</p>`;
-    html += `</div><div class="popover-section"><div class="popover-label">Limits &amp; quota</div>${quotaGroupsHtml(true)}</div>`;
+    html += `</div>`;
+    if (enabledBuckets().length > 0) html += `<div class="popover-section"><div class="popover-label">Limits &amp; quota</div>${quotaGroupsHtml(true)}</div>`;
     html +=
       `<div class="popover-footer">` +
       `<button type="button" class="p-btn" data-action="refresh-demo">Refresh</button>` +
@@ -3278,6 +1204,7 @@ After the tool returns, verify the game files exist and reply with the tool's an
         html += `<div class="msg assistant">${esc(message.text)}${message.meta ? `<div class="msg-meta">${esc(message.meta)}</div>` : ""}</div>`;
       }
     }
+    if (!html) html = `<div class="empty-note" style="margin:auto;text-align:center;max-width:44ch">No chat history is preloaded in this public demo. Type a message above to try the simulated composer.</div>`;
     chat.innerHTML = html;
     chat.scrollTop = chat.scrollHeight;
   }
@@ -3291,20 +1218,11 @@ After the tool returns, verify the game files exist and reply with the tool's an
         `<div class="home-card"><h3>Home welcome card is hidden</h3><p class="panel-hint">Turn it back on in Settings → ATool → Home welcome card.</p><div class="panel-actions"><button type="button" class="p-btn primary" data-action="open-settings">Open settings</button></div></div>`;
       return;
     }
-    const groupsHtml = QUOTA_GROUPS.map((group) => {
-      const buckets = group.buckets.filter((b) => b.disabled !== true);
-      if (buckets.length === 0) return "";
-      const primary = buckets[0];
-      return (
-        `<div class="quota-mini"><div class="name">${esc(group.name)}</div><div class="val">${fmtPct(primary.remaining)} left</div><div class="sub">${esc(primary.label)} · resets ${esc(primary.reset || "—")}</div><div class="meter" style="margin-top:6px;margin-bottom:0"><i class="${quotaClass(primary.remaining)}" style="width:${clamp(primary.remaining * 100, 0, 100)}%"></i></div></div>`
-      );
-    }).join("");
     root.innerHTML =
       `<div class="home-hero"><span class="panel-logo">A</span><div><h2>Home</h2><p>OpenCode home draft view (simulation)</p></div></div>` +
       `<div class="home-card">` +
       `<div class="row between"><h3>ATool <span class="badge accent">v${esc(state.updates.installed)}</span> <span class="badge success">Ready</span></h3><button type="button" class="p-btn" data-action="refresh-demo">Refresh</button></div>` +
-      `<div class="row"><span class="badge ${effectiveMode() === "acp" ? "warning" : "accent"}">${MODE_LABELS[effectiveMode()]}</span><span class="panel-hint">${esc(summaryQuotaText())} · last turn $${state.session.lastCost.toFixed(3)}</span></div>` +
-      `<div class="quota-mini-grid">${groupsHtml}</div>` +
+      `<div class="row"><span class="badge ${effectiveMode() === "acp" ? "warning" : "accent"}">${MODE_LABELS[effectiveMode()]}</span><span class="panel-hint">Public demo · no chat history or quota data is preloaded</span></div>` +
       `<div class="mode-row">${modeButtonsHtml()}</div>` +
       `<div class="panel-actions"><button type="button" class="p-btn" data-action="reload-models">Reload models</button><button type="button" class="p-btn" data-action="open-settings">Settings</button><a class="p-btn" href="#guide">Docs</a></div>` +
       `</div>`;
@@ -3374,6 +1292,9 @@ After the tool returns, verify the game files exist and reply with the tool's an
       `<div style="border-top:1px solid #1e2d43;padding-top:8px" class="stack" >` +
       `<div class="row between wrap-row"><div style="flex:1;min-width:160px"><div class="setting-title">Import a conversation</div><p class="panel-hint">Recent Antigravity CLI and App/IDE conversations (read-only source).</p></div><button type="button" class="p-btn" data-action="load-sessions">${sync.sessionsLoaded ? "Refresh list" : "Load sessions"}</button></div>`;
     if (sync.sessionsLoaded) {
+      if (CONVERSATIONS.length === 0) {
+        sessionsBody += `<p class="panel-hint">No Antigravity conversations are included in this public demo.</p>`;
+      }
       sessionsBody += `<div>${CONVERSATIONS.map((c) => {
         const imported = sync.imported.includes(c.id);
         return (
@@ -3386,14 +1307,16 @@ After the tool returns, verify the game files exist and reply with the tool's an
     const syncBadge = watcher ? badge(`Sync: ${scopeLabel}`, "success") : badge("Sync off");
     html += panelCardHtml("panel-sessions", "Antigravity sessions", "Import conversations and mirror live Antigravity sessions into OpenCode.", syncBadge, sessionsBody);
 
-    // Limits & quota
-    html += panelCardHtml(
-      "panel-quota",
-      "Limits & quota",
-      "Available and consumed limits reported by Antigravity for this account.",
-      primary ? badge(summaryQuotaText(), "success") : "",
-      quotaGroupsHtml(false)
-    );
+    // Limits & quota is hidden in the public demo (no account quota data).
+    if (primary) {
+      html += panelCardHtml(
+        "panel-quota",
+        "Limits & quota",
+        "Available and consumed limits reported by Antigravity.",
+        badge(summaryQuotaText(), "success"),
+        quotaGroupsHtml(false)
+      );
+    }
 
     // This session
     if (p.showPanelSession) {
@@ -3410,9 +1333,9 @@ After the tool returns, verify the game files exist and reply with the tool's an
     // Provider status
     if (p.showPanelProvider) {
       let providerBody =
-        `<div class="quota-row"><span class="left">Models</span><span class="right muted">8 available</span></div>` +
-        `<p class="panel-hint">Gemini Neon · Gemini Carbon · Gemini Helium · Gemini Hydrogen · Orchestrator (Neon) · Orchestrator (Carbon) · Claude Opus 5.5 · Claude Sonnet 5.5</p>` +
-        `<div class="quota-row"><span class="left">agy binary</span><span class="right muted" style="font-family:var(--mono);font-size:10.5px">%LOCALAPPDATA%\\agy\\bin\\agy.exe</span></div>` +
+        `<div class="quota-row"><span class="left">Models</span><span class="right muted">2 demo models</span></div>` +
+        `<p class="panel-hint">Demo Model · Demo Antigravity Model — generic catalog, no account-specific models</p>` +
+        `<div class="quota-row"><span class="left">agy runtime</span><span class="right muted" style="font-family:var(--mono);font-size:10.5px">demo (simulated)</span></div>` +
         `<div class="panel-actions"><button type="button" class="p-btn" data-action="reload-models" ${state.modelsReloaded ? 'disabled' : ''}>${state.modelsReloaded ? "Reloaded" : "Reload models"}</button><button type="button" class="p-btn" data-action="refresh-demo">Refresh</button></div>`;
       html += panelCardHtml("panel-provider", "Provider status", "Model catalog and agy runtime used by ATool.", "", providerBody);
     }
@@ -3469,7 +1392,7 @@ After the tool returns, verify the game files exist and reply with the tool's an
         updatesBody += `<div class="release-notes"><strong>${esc(picked.name)}</strong><br>${esc(picked.notes)}</div>`;
       }
       if (updates.showLog) {
-        updatesBody += `<div class="log-box">2026-12-22T03:00:00Z [update] OK version=0.5.2 source=github\n2026-12-22T03:00:00Z [mode] OK transport=direct\n2026-12-22T03:00:00Z [orchestrator] OK planner="Gemini 4 Neon (High)" executor="Claude Sonnet 5.5 (High)"\n2026-12-22T03:00:00Z (simulated log tail)</div>`;
+        updatesBody += `<div class="log-box">2026-01-01T00:00:00Z [update] OK version=0.5.2 source=demo\n2026-01-01T00:00:00Z [mode] OK transport=direct\n2026-01-01T00:00:00Z (simulated log tail)</div>`;
       }
       updatesBody +=
         `<div style="border-top:1px solid #1e2d43;padding-top:8px"><p class="panel-hint" style="margin-bottom:6px">Uninstall removes the Antigravity provider, companion plugin, Desktop GUI link, Antigravity bridge plugin and ATool data files from this machine.</p><button type="button" class="p-btn" style="color:#fca5a5;border-color:rgba(248,113,113,.45)" data-action="uninstall-atool">Uninstall ATool</button></div>`;
@@ -3638,13 +1561,13 @@ After the tool returns, verify the game files exist and reply with the tool's an
   }
   function refreshDemo() {
     state.lastUpdated = "just now";
-    toast("success", "ATool", "Refreshed quota, mode and provider status (simulated).");
+    toast("success", "ATool", "Refreshed mode and provider status (simulated).");
     renderAll();
   }
   function reloadModels() {
     state.modelsReloaded = true;
     state.lastUpdated = "just now";
-    toast("success", "ATool models", "Reloaded 8 models from agy acp (simulated).");
+    toast("success", "ATool models", "Reloaded 2 demo models (simulated).");
     renderAll();
   }
   function setPref(key, value) {
@@ -3742,18 +1665,9 @@ After the tool returns, verify the game files exist and reply with the tool's an
     renderAll();
   }
   function postQuotaReport() {
-    const notices = [];
-    for (const group of QUOTA_GROUPS) {
-      for (const b of group.buckets) {
-        const short = group.name === "Gemini Models" ? "Gemini" : "Claude/GPT";
-        if (b.disabled) notices.push(`${short} ${b.label}: disabled`);
-        else notices.push(`${short} ${b.label}: ${Math.round(b.remaining * 100)}% left${b.reset ? ` · ${b.reset}` : ""}`);
-      }
-    }
-    state.notices = notices;
-    for (const notice of notices) state.session.messages.push({ role: "notice", text: notice });
-    toast("success", "ATool quota", `Posted ${notices.length} compact display-only notices to this chat (resume: false, no model turn).`);
-    return notices.length;
+    state.notices = [];
+    toast("info", "ATool quota", "Quota data is not included in this public demo; nothing to post.");
+    return 0;
   }
   function saveOrchestrator() {
     const d = state.orch.draft;
@@ -3824,21 +1738,13 @@ After the tool returns, verify the game files exist and reply with the tool's an
     renderAll();
   }
   function quotaDigest() {
-    const parts = [];
-    for (const group of QUOTA_GROUPS) {
-      for (const bucket of group.buckets) {
-        if (bucket.disabled) continue;
-        const short = group.name === "Gemini Models" ? "Gemini" : "Claude/GPT";
-        parts.push(`${short} ${bucket.label} ${fmtPct(bucket.remaining)} left${bucket.reset ? ` (resets ${bucket.reset})` : ""}`);
-      }
-    }
-    return parts.join(" · ");
+    return "";
   }
   function simulatedReply(prompt, turnMode) {
     const p = prompt.toLowerCase();
     const plan = activePlan();
     if (/quota|limit|usage/.test(p)) {
-      return `Quota check (simulated): ${summaryQuotaText()} is the primary metric. ${quotaDigest()}.\nEquivalent API cost for this session: $${state.session.cost.toFixed(3)} cumulative across ${state.session.turns} simulated turn(s). In the real app, /agy-quota also posts these as compact display-only notices (resume: false).`;
+      return "Quota data is intentionally not included in this public demo. No account, plan or usage information is simulated or displayed. This reply is generated locally by the browser mock.";
     }
     if (/acp|direct|transport|mode|complian|tos|terms/.test(p)) {
       return `Current effective transport: ${MODE_LABELS[turnMode]}${plan ? ` (task plan: ${PLAN_LABELS[plan]})` : ""}.\nDirect keeps OpenCode's prompt, tools, MCP, compaction and cache affinity, but using Antigravity OAuth inside OpenCode's loop is NOT ToS-compliant. ACP runs agy acp's own harness and is the supported route. Switch with the titlebar pill, the composer control, or /agy-mode acp.`;
@@ -3867,7 +1773,7 @@ After the tool returns, verify the game files exist and reply with the tool's an
       return "OpenCode delegates to Antigravity with the antigravity_delegate tool (agy --print --output-format json) and Antigravity delegates back through the installed opencode-delegate skill (opencode run). No MCP server is required.\nTry the 5-hop interactive chain on this page, or install ATool to run it for real.";
     }
     const shortPrompt = prompt.length > 64 ? `${prompt.slice(0, 61)}…` : prompt;
-    return `Simulation only — no model was called for “${shortPrompt}”.\nIn the real app, OpenCode would stream a response from ${SESSION_MODEL_LABEL} here${plan ? ` under the ${PLAN_LABELS[plan]} task plan` : ` using ${MODE_LABELS[turnMode]}`}. Try “Check quota”, “Explain ACP mode”, “Show task plan” or “What is syncing?” for state-aware simulated answers.`;
+    return `Simulation only — no model was called for “${shortPrompt}”.\nIn the real app, OpenCode would stream a response from ${SESSION_MODEL_LABEL} here${plan ? ` under the ${PLAN_LABELS[plan]} task plan` : ` using ${MODE_LABELS[turnMode]}`}. Try “Explain ACP mode”, “Show task plan”, “What is syncing?” or “Summarize this demo” for state-aware simulated answers.`;
   }
   function sendDemoMessage(overrideText) {
     const input = $("#composer-input");
@@ -3969,7 +1875,7 @@ After the tool returns, verify the game files exist and reply with the tool's an
       state.tour.applied = false;
       savePersisted();
       renderAll();
-      toast("success", "Guided tour complete", "You explored modes, popover, placement, task plans, import, sync and orchestrator/updates. Try the features freely or reset the demo any time.");
+      toast("success", "Guided tour complete", "You explored modes, popover, placement, task plans, the empty sessions card, sync and orchestrator/updates. Try the features freely or reset the demo any time.");
     } else {
       renderAll();
     }
@@ -4015,7 +1921,7 @@ After the tool returns, verify the game files exist and reply with the tool's an
         ? `Tour active: ${TOUR_STEPS[stepIndex]?.title || ""}${applied ? " — applied. Inspect the demo, then press Next." : ""}`
         : state.tour.completed
           ? "Tour completed — replay it any time or reset the demo to start from scratch."
-          : "14 live preferences, 10 palette commands, 8 panel cards, import/sync, orchestrator, updates and a 5-hop delegation chain — all simulated in your browser.";
+          : "14 live preferences, 10 palette commands, 7 panel cards, sync, orchestrator, updates and a 5-hop delegation chain — all simulated in your browser.";
     }
     $$(".tour-target").forEach((el) => el.classList.remove("tour-target"));
     const bubble = $("#tour-bubble");
@@ -4058,16 +1964,8 @@ After the tool returns, verify the game files exist and reply with the tool's an
   }
   function formatUsageLines() {
     const lines = ["QUOTA"];
-    for (const group of QUOTA_GROUPS) {
-      for (const b of group.buckets) {
-        if (b.disabled) {
-          if (state.prefs.showDisabledBuckets) lines.push(`${group.name} - ${b.label.padEnd(7)} disabled`);
-          continue;
-        }
-        const filled = Math.round(b.remaining * 10);
-        const bar = "█".repeat(filled) + "░".repeat(10 - filled);
-        lines.push(`${group.name} - ${b.label.padEnd(7)} [${bar}] ${fmtPct(b.remaining)} left · ${fmtPct(1 - b.remaining)} used${b.reset ? ` · resets ${b.reset}` : ""}`);
-      }
+    if (QUOTA_GROUPS.length === 0) {
+      lines.push("  Quota data is not included in this public demo.");
     }
     lines.push("SESSION");
     const s = state.session;
@@ -4147,14 +2045,14 @@ After the tool returns, verify the game files exist and reply with the tool's an
       }
       case "/agy-status":
         pushTerm(`Transport: ${MODE_LABELS[state.mode]} (${state.mode === "direct" ? "OpenCode harness" : "agy acp fallback"})${activePlan() ? ` · effective ${MODE_LABELS[effectiveMode()]} (task plan ${PLAN_LABELS[activePlan()]})` : ""}`, "ok");
-        pushTerm("Connected: yes · 8 models · agy: %LOCALAPPDATA%\\agy\\bin\\agy.exe");
+        pushTerm("Connected: yes · 2 demo models · runtime: demo (simulated)");
         pushTerm(`Overrides: ${taskStatusLine()}`);
         pushTerm(`Sync: ${state.sync.scope} · overwrite ${state.sync.overwrite ? "on" : "off"} · linked ${state.sync.links} · watcher ${state.sync.scope === "off" ? "stopped" : "running"}`);
         pushTerm(`Orchestrator: ${state.orch.saved ? `${orchLabel(state.orch.saved.plannerModel, state.orch.saved.plannerEffort)} / ${orchLabel(state.orch.saved.executorModel, state.orch.saved.executorEffort)}` : "not set"}`);
         break;
       case "/agy-reload":
         state.modelsReloaded = true;
-        pushTerm("Reloaded 8 models from agy acp (simulated). Limit, modalities and variant IDs refreshed.", "ok");
+        pushTerm("Reloaded 2 demo models (simulated).", "ok");
         break;
       case "/agy-sync": {
         if (arg === "" || arg === "status") {
@@ -4180,8 +2078,11 @@ After the tool returns, verify the game files exist and reply with the tool's an
       }
       case "/agy-quota": {
         const count = postQuotaReport();
-        pushTerm(`Posted ${count} compact quota notices (resume: false, no model turn).`, "ok");
-        for (const n of state.notices) pushTerm(`  ${n}`, "dim");
+        if (count === 0) pushTerm("Quota data is not included in this public demo; nothing to post.", "dim");
+        else {
+          pushTerm(`Posted ${count} compact quota notices (resume: false, no model turn).`, "ok");
+          for (const n of state.notices) pushTerm(`  ${n}`, "dim");
+        }
         break;
       }
       case "/agy-update": {
@@ -4248,7 +2149,7 @@ After the tool returns, verify the game files exist and reply with the tool's an
       }
       case "/agy-import":
         state.sync.sessionsLoaded = true;
-        pushTerm("Loaded 5 recent Antigravity conversations from CLI and App/IDE stores (read-only).", "ok");
+        pushTerm("No Antigravity conversations are included in this public demo.", "dim");
         pushTerm("In the real TUI a picker opens; in the Desktop demo use Panel → Antigravity sessions → Import.", "dim");
         break;
       case "/agy-ui":
@@ -4283,18 +2184,18 @@ After the tool returns, verify the game files exist and reply with the tool's an
     if (!root) return;
     const query = (state.cmdQuery || "").trim().toLowerCase();
     const allChips = [
-      ["/agy-status", "Provider status", "Active transport, model count, agy path, overrides, sync and orchestrator."],
-      ["/agy-usage", "Quota and usage", "Quota bars per bucket plus open-session stats."],
+      ["/agy-status", "Provider status", "Active transport, demo model count, overrides, sync and orchestrator."],
+      ["/agy-usage", "Quota and usage", "Explains that quota data is not included, plus open-session stats."],
       ["/agy-stats", "Session stats", "Context, tokens, cache and equivalent API cost."],
       ["/agy-mode acp", "Switch to ACP", "Argument: direct or acp. With no argument it toggles."],
       ["/agy-task next direct->acp", "Next-task handoff", "Assign a plan to next task: next|session + off, direct, acp or handoff."],
       ["/agy-sync cli", "Sync CLI store", "off, cli, app or all — starts/restarts the watcher."],
       ["/agy-sync overwrite on", "Overwrite mirrors", "Antigravity wins on conflict; stores remain read-only."],
-      ["/agy-quota", "Post quota notices", "Posts compact display-only notices to chat (resume:false)."],
+      ["/agy-quota", "Quota notices", "Quota data is disabled in this public demo; nothing is posted."],
       ["/agy-update check", "Check updates", "Checks releases; download/install/rollback/notes/status also work."],
       ["/agy-update notes", "Release notes", "Lists recent GitHub releases."],
-      ["/agy-reload", "Reload models", "Re-discover models and limits from agy acp."],
-      ["/agy-import", "Import sessions", "Loads Antigravity CLI and App/IDE conversations."],
+      ["/agy-reload", "Reload models", "Reloads the two generic demo models."],
+      ["/agy-import", "Import sessions", "Shows the empty conversation state (no personal chats included)."],
       ["/agy-ui", "UI settings", "TUI preferences overview."],
       ["/agy-sidebar", "Sidebar block", "Toggle sidebar limits block (TUI-only)."],
       ["/agy-intro", "Removed in v0.5.1", "Try it to see: the intro is automatic after install/update only."],
@@ -4452,7 +2353,7 @@ After the tool returns, verify the game files exist and reply with the tool's an
     d.playing = false;
     d.previewName = "index.html";
     d.timer = null;
-    if (!keepModel) d.model = "gemini-helium-low";
+    if (!keepModel) d.model = "demo-model-a-low";
     renderDelegation();
   }
 
@@ -4614,123 +2515,6 @@ After the tool returns, verify the game files exist and reply with the tool's an
       state.startMenuOpen = !state.startMenuOpen;
       syncLabVisibility();
     },
-    "lab-cli-new": () => submitCliInput("/new"),
-    "lab-cli-prompt": (d) => submitCliInput(d.prompt || ""),
-    "lab-cli-chip": (d) => submitCliInput(d.cmd || ""),
-    "lab-cli-session": (d) => selectCliSession(d.session || ""),
-    "android-open-session": (d) => openAndroidSession(d.id || ""),
-    "android-back-home": () => {
-      labAndroid.pollToken += 1;
-      labAndroid.busy = false;
-      closeAndroidSheet();
-      setAndroidView("home");
-      updateAndroidSessionHeader();
-      refreshAndroidSessions();
-    },
-    "android-new-session": () => newAndroidSession(),
-    "android-toggle-search": () => {
-      labAndroid.searchOpen = !labAndroid.searchOpen;
-      if (!labAndroid.searchOpen) labAndroid.query = "";
-      renderAndroidHome();
-      if (labAndroid.searchOpen) {
-        const input = $("#android-search-input");
-        if (input) {
-          try { input.focus(); } catch {}
-        }
-      }
-    },
-    "android-toggle-menu": () => {
-      labAndroid.sheet = labAndroid.sheet === "menu" ? null : "menu";
-      renderAndroidSheet();
-    },
-    "android-refresh-sessions": () => {
-      labAndroid.sheet = null;
-      renderAndroidSheet();
-      refreshAndroidSessions().then(() => showAndroidToast("Sessions refreshed"));
-    },
-    "android-settings": () => {
-      labAndroid.sheet = "settings";
-      renderAndroidSheet();
-    },
-    "android-server-picker": () => {
-      labAndroid.sheet = "server";
-      renderAndroidSheet();
-    },
-    "android-filter-project": (d) => {
-      labAndroid.projectFilter = ["all", "atool-workspace", "voxel-sandbox"].includes(d.project) ? d.project : "all";
-      labAndroid.sheet = null;
-      renderAndroidHome();
-      renderAndroidSheet();
-    },
-    "android-catchup": () => {
-      labAndroid.sheet = "catchup";
-      renderAndroidSheet();
-    },
-    "android-catchup-open": (d) => {
-      labAndroid.sheet = null;
-      openAndroidSession(d.id || "");
-    },
-    "android-catchup-clear": () => {
-      labAndroid.unread = new Set();
-      labAndroid.sheet = null;
-      renderAndroidHome();
-      renderAndroidSheet();
-      showAndroidToast("All caught up.");
-    },
-    "android-theme": (d) => {
-      labAndroid.theme = d.theme === "light" ? "light" : "dark";
-      const app = $("#android-app");
-      if (app) app.dataset.theme = labAndroid.theme;
-      renderAndroidSheet();
-    },
-    "android-session-menu": () => {
-      labAndroid.sheet = "session-menu";
-      renderAndroidSheet();
-    },
-    "android-refresh-session": () => {
-      labAndroid.sheet = null;
-      renderAndroidSheet();
-      refreshAndroidCurrentSession().then(() => showAndroidToast("Session refreshed"));
-    },
-    "android-close-sheet": () => closeAndroidSheet(),
-    "android-call": () => {
-      if (!labAndroid.allSessions.length) {
-        showAndroidToast("No sessions to call yet.");
-        return;
-      }
-      labAndroid.sheet = "call-picker";
-      renderAndroidSheet();
-    },
-    "android-call-start": (d) => {
-      const id = d.id || labAndroid.currentSession;
-      if (id) androidStartCall(id);
-    },
-    "android-call-toggle": () => {
-      labAndroid.callActive = !labAndroid.callActive;
-      renderAndroidSheet();
-    },
-    "android-call-end": () => {
-      stopAndroidCallTimer();
-      labAndroid.sheet = null;
-      renderAndroidSheet();
-      showAndroidToast("Call ended (visual mock only).");
-    },
-    "android-attach": () => {
-      const input = $("#android-file-input");
-      if (input) input.click();
-    },
-    "android-attach-clear": () => {
-      labAndroid.attachment = null;
-      updateAndroidComposer();
-    },
-    "android-mic": () => androidDictate(),
-    "android-copy-code": (d, el) => {
-      const code = el.closest(".and-code")?.querySelector("code")?.textContent || "";
-      copyPlainText(code).then((ok) => showAndroidToast(ok ? "Copied code." : "Couldn't copy code."));
-    },
-    "android-copy-message": (d, el) => {
-      copyPlainText(el.dataset.copy || "").then((ok) => showAndroidToast(ok ? "Copied response." : "Couldn't copy response."));
-    },
     "hero-mode": (d) => {
       state.heroMode = d.mode;
       renderHero();
@@ -4787,7 +2571,7 @@ After the tool returns, verify the game files exist and reply with the tool's an
     "simulate-sync-edit": () => simulateSyncEdit(),
     "load-sessions": () => {
       state.sync.sessionsLoaded = true;
-      toast("success", "Antigravity sessions", "Loaded 5 recent conversations from CLI and App/IDE stores (read-only).");
+      toast("info", "Antigravity sessions", "No Antigravity conversations are included in this public demo.");
       renderAll();
     },
     "import-session": (d) => importConversation(d.id),
@@ -4934,16 +2718,6 @@ After the tool returns, verify the game files exist and reply with the tool's an
 
   function handleChange(event) {
     const el = event.target;
-    if (el.id === "android-file-input") {
-      const file = el.files && el.files[0];
-      if (file) {
-        labAndroid.attachment = { name: file.name, type: file.type || "" };
-        updateAndroidComposer();
-        showAndroidToast(`Attached ${file.name} (mock prompt only).`);
-      }
-      el.value = "";
-      return;
-    }
     if (el.matches("[data-orch-field]")) {
       const field = el.dataset.orchField;
       const value = el.value;
@@ -4978,20 +2752,6 @@ After the tool returns, verify the game files exist and reply with the tool's an
 
   function handleInput(event) {
     const el = event.target;
-    if (el.id === "cli-input") {
-      labCli.historyIndex = labCli.history.length;
-      return;
-    }
-    if (el.id === "android-search-input") {
-      labAndroid.query = el.value.slice(0, 80);
-      renderAndroidHome();
-      return;
-    }
-    if (el.id === "android-input") {
-      labAndroid.draftPrompt = el.value;
-      updateAndroidComposer();
-      return;
-    }
     if (el.id === "palette-search") {
       state.paletteQuery = el.value;
       renderPaletteList();
@@ -5011,21 +2771,6 @@ After the tool returns, verify the game files exist and reply with the tool's an
   }
 
   function handleSubmit(event) {
-    if (event.target.id === "android-form") {
-      event.preventDefault();
-      submitAndroidComposer();
-      return;
-    }
-    if (event.target.id === "cli-form") {
-      event.preventDefault();
-      const input = $("#cli-input");
-      if (!input) return;
-      const value = input.value;
-      input.value = "";
-      if (value.trim()) submitCliInput(value);
-      else focusCliInput();
-      return;
-    }
     if (event.target.id === "tui-form") {
       event.preventDefault();
       const input = $("#tui-input");
@@ -5038,64 +2783,7 @@ After the tool returns, verify the game files exist and reply with the tool's an
 
   function handleKeydown(event) {
     const key = event.key;
-    if (event.target && event.target.id === "android-input" && key === "Enter" && !event.shiftKey) {
-      event.preventDefault();
-      submitAndroidComposer();
-      return;
-    }
-    if (event.target && event.target.id === "cli-input") {
-      if (key === "ArrowUp" || key === "ArrowDown") {
-        if (!labCli.history.length) return;
-        event.preventDefault();
-        if (key === "ArrowUp") labCli.historyIndex = Math.max(0, labCli.historyIndex - 1);
-        else labCli.historyIndex = Math.min(labCli.history.length, labCli.historyIndex + 1);
-        const input = event.target;
-        input.value = labCli.historyIndex >= labCli.history.length ? "" : labCli.history[labCli.historyIndex];
-        try {
-          input.setSelectionRange(input.value.length, input.value.length);
-        } catch {}
-        return;
-      }
-      if (key === "Tab") {
-        const value = event.target.value;
-        if (value.startsWith("/") && !/\s/.test(value)) {
-          const matches = LAB_SLASH.filter((cmd) => cmd.startsWith(value.toLowerCase()));
-          if (matches.length === 1) {
-            event.preventDefault();
-            event.target.value = `${matches[0]} `;
-            return;
-          }
-          if (matches.length > 1) {
-            event.preventDefault();
-            let prefix = matches[0];
-            for (const item of matches) {
-              while (!item.startsWith(prefix)) prefix = prefix.slice(0, -1);
-            }
-            if (prefix.length > value.length) {
-              event.target.value = prefix;
-              return;
-            }
-            const root = cliTranscript();
-            if (root) {
-              const out = document.createElement("div");
-              out.className = "cli-out";
-              const line = document.createElement("div");
-              line.className = "cli-line dim";
-              line.textContent = matches.join("   ");
-              out.appendChild(line);
-              root.appendChild(out);
-              cliScrollBottom();
-            }
-            return;
-          }
-        }
-      }
-    }
     if (key === "Escape") {
-      if (labAndroid.sheet) {
-        closeAndroidSheet();
-        return;
-      }
       if (state.startMenuOpen) {
         state.startMenuOpen = false;
         syncLabVisibility();
@@ -5164,7 +2852,6 @@ After the tool returns, verify the game files exist and reply with the tool's an
     document.addEventListener("submit", handleSubmit);
     document.addEventListener("keydown", handleKeydown);
     document.addEventListener("fullscreenchange", updateFullscreenUi);
-    window.addEventListener("message", handleBridgeMessage);
     updateRealClock();
     setInterval(updateRealClock, 30000);
     const demo = $("#demo-window");
@@ -5194,12 +2881,6 @@ After the tool returns, verify the game files exist and reply with the tool's an
     }
     renderAll();
     updateFullscreenUi();
-    if (state.demoMode === "real" && state.labClient === "remote") setLabClient("remote");
-    if (realDemo.supported) {
-      const warm = () => ensureBridge();
-      if ("requestIdleCallback" in window) window.requestIdleCallback(warm, { timeout: 2500 });
-      else setTimeout(warm, 900);
-    }
     setTimeout(() => {
       maybeStartRealUi();
     }, 90);

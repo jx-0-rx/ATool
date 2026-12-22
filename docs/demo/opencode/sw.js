@@ -8,7 +8,7 @@ importScripts("./mock-api.js");
 const BUILD = "482a0fcaea30";
 const STATIC_CACHE = "atool-oc-static-" + BUILD + "-v1";
 const SCOPE_PATH = new URL("./", self.location.href).pathname;
-const BYPASS = new Set(["sw.js", "mock-api.js", "mock-fixtures.js", "bridge.html"]);
+const BYPASS = new Set(["sw.js", "mock-api.js", "mock-fixtures.js"]);
 const STATIC_FILE = /\.(?:js|mjs|css|wasm|woff2?|ttf|svg|png|jpe?g|webp|ico|json|txt|md|webmanifest|psbcpack)$/i;
 
 self.addEventListener("install", () => {

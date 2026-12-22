@@ -21,17 +21,13 @@ importScripts("./mock-fixtures.js");
   const state = {
     mode: "direct",
     task: { plan: "", pending: "", sessionID: "" },
-    sync: { enabled: false, scope: "off", stores: [], overwrite: false, links: 1, paused: 0, watcher: false, baselineAt: F.now, updatedAt: F.now },
-    updates: { installed: "0.5.1", previous: "0.4.1", rollbackAvailable: true, staged: "", latest: "0.5.2", checked: null, message: "" },
+    sync: { enabled: false, scope: "off", stores: [], overwrite: false, links: 0, paused: 0, watcher: false, baselineAt: F.now, updatedAt: F.now },
+    updates: { installed: "0.5.2", previous: "", rollbackAvailable: false, staged: "", latest: "0.5.2", checked: null, message: "" },
     orchestrator: {
       current: { plannerLabel: "", executorLabel: "", plannerModelID: "", plannerEffort: "", executorModelID: "", executorEffort: "" },
       candidates: [
-        { id: "gemini-4-neon", name: "Gemini Neon", label: "Gemini 4 Neon", variants: ["low", "medium", "high", "xhigh"], defaultVariant: "medium" },
-        { id: "gemini-4-carbon", name: "Gemini Carbon", label: "Gemini 4 Carbon", variants: ["low", "medium", "high"], defaultVariant: "medium" },
-        { id: "gemini-helium", name: "Gemini Helium", label: "Gemini 4 Helium", variants: ["low", "medium", "high", "xhigh"], defaultVariant: "medium" },
-        { id: "gemini-4-hydrogen", name: "Gemini Hydrogen", label: "Gemini 4 Hydrogen", variants: ["low", "medium", "high", "xhigh"], defaultVariant: "medium" },
-        { id: "claude-opus-5-5", name: "Claude Opus 5.5", label: "Claude Opus 5.5", variants: ["low", "medium", "high"], defaultVariant: "medium" },
-        { id: "claude-sonnet-5-5", name: "Claude Sonnet 5.5", label: "Claude Sonnet 5.5", variants: ["low", "medium", "high"], defaultVariant: "medium" },
+        { id: "demo-model-a", name: "Demo Model A", label: "Demo Model A", variants: ["low", "medium", "high"], defaultVariant: "medium" },
+        { id: "demo-model-b", name: "Demo Model B", label: "Demo Model B", variants: ["low", "medium", "high"], defaultVariant: "medium" },
       ],
     },
     imported: [],
@@ -42,8 +38,8 @@ importScripts("./mock-fixtures.js");
   function resetState() {
     state.mode = "direct";
     state.task = { plan: "", pending: "", sessionID: "" };
-    state.sync = { enabled: false, scope: "off", stores: [], overwrite: false, links: 1, paused: 0, watcher: false, baselineAt: F.now, updatedAt: F.now };
-    state.updates = { installed: "0.5.1", previous: "0.4.1", rollbackAvailable: true, staged: "", latest: "0.5.2", checked: null, message: "" };
+    state.sync = { enabled: false, scope: "off", stores: [], overwrite: false, links: 0, paused: 0, watcher: false, baselineAt: F.now, updatedAt: F.now };
+    state.updates = { installed: "0.5.2", previous: "", rollbackAvailable: false, staged: "", latest: "0.5.2", checked: null, message: "" };
     state.orchestrator.current = { plannerLabel: "", executorLabel: "", plannerModelID: "", plannerEffort: "", executorModelID: "", executorEffort: "" };
     state.imported = [];
     state.sessions = JSON.parse(JSON.stringify(F.sessions));
@@ -65,55 +61,8 @@ importScripts("./mock-fixtures.js");
   const locWrap = (url, data) => ({ location: baseLocation(url), data });
 
   function usagePayload() {
-    const now = Date.now();
-    const iso = (ms) => new Date(now + ms).toISOString();
-    const groups = [
-      {
-        name: "Gemini Models",
-        description: "Models within this group: Gemini Neon, Gemini Carbon, Gemini Helium, Gemini Hydrogen, Orchestrator (Neon), Orchestrator (Carbon)",
-        buckets: [
-          { id: "gemini-weekly", name: "Weekly Limit Remaining", description: "You have used some of your weekly limit, it will fully refresh in 4 days, 23 hours.", window: "weekly", remaining: 0.712, resetAt: iso(4 * 86400000 + 23 * 3600000) },
-          { id: "gemini-5h", name: "Five Hour Limit Remaining", description: "You have used some of your 5-hour limit, it will fully refresh in 2 hours, 53 minutes.", window: "5h", remaining: 0.603, resetAt: iso(2 * 3600000 + 53 * 60000) },
-        ],
-      },
-      {
-        name: "Claude and GPT models",
-        description: "Models within this group: Claude Opus 5.5, Claude Sonnet 5.5",
-        buckets: [
-          { id: "3p-weekly", name: "Weekly Limit Remaining", description: "You have hit your weekly limit, it refreshes in 20 hours, 2 minutes.", window: "weekly", remaining: 0, resetAt: iso(20 * 3600000 + 2 * 60000) },
-          { id: "3p-5h", name: "Five Hour Limit Remaining", description: "You have hit your weekly limit, the 5-hour limit does not currently apply.", window: "5h", remaining: 1, resetAt: "", disabled: true },
-        ],
-      },
-    ];
-    const sessions = state.sessions.map((s, index) => {
-      if (index > 1) return null;
-      const antigravity = s.model && s.model.providerID === "antigravity";
-      if (!antigravity) return null;
-      const input = 6200 + index * 580;
-      const output = 148;
-      const cacheRead = index === 0 ? 4200 : 0;
-      const cost = index === 0 ? 0.0042 : 0.0041;
-      return {
-        sessionID: s.id, updatedAt: s.time.updated, turns: 1, kind: "primary", agent: "build", mode: "build", transport: state.mode,
-        modelID: s.model.id, variant: s.model.variant || "medium",
-        contextUsed: input + output + 48, contextSize: 1048576, contextPercent: 0.61,
-        inputTokens: input + cacheRead, nonCachedInputTokens: input, cacheReadInputTokens: cacheRead, cacheWriteInputTokens: 0,
-        outputTokens: 40, reasoningTokens: 28, totalTokens: input + output + cacheRead + 48,
-        cacheHitPercent: cacheRead ? 40.4 : 0,
-        costUsd: cost, costInputUsd: cost * 0.9, costCacheReadUsd: 0, costCacheWriteUsd: 0, costOutputUsd: cost * 0.1,
-        pricingModel: s.model.id, pricingProvider: "Google Gemini (Developer API)", pricingSource: "https://ai.google.dev/gemini-api/docs/pricing",
-      };
-    }).filter(Boolean);
-    if (sessions.length === 0) {
-      sessions.push({
-        sessionID: defaultSession().id, updatedAt: now, turns: 1, kind: "primary", agent: "build", mode: "build", transport: state.mode,
-        modelID: "gemini-4-neon", variant: "medium", contextUsed: 6400, contextSize: 1048576, contextPercent: 0.61,
-        inputTokens: 6300, nonCachedInputTokens: 6300, cacheReadInputTokens: 0, cacheWriteInputTokens: 0, outputTokens: 40,
-        reasoningTokens: 28, totalTokens: 6368, cacheHitPercent: 0, costUsd: 0.0124, costInputUsd: 0.011, costCacheReadUsd: 0,
-        costCacheWriteUsd: 0, costOutputUsd: 0.0014, pricingModel: "gemini-4-neon", pricingProvider: "Google Gemini (Developer API)", pricingSource: "https://ai.google.dev/gemini-api/docs/pricing",
-      });
-    }
-    return { groups, sessions };
+    // Public demo: no quota or usage plan data is simulated or displayed.
+    return { groups: [], sessions: [] };
   }
 
   function updateInfoPayload() {
@@ -123,9 +72,9 @@ importScripts("./mock-fixtures.js");
       previousVersion: state.updates.previous,
       rollbackAvailable: state.updates.rollbackAvailable,
       stagedVersion: state.updates.staged || undefined,
-      logPath: "C:\\AToolDemo\\config\\antigravity-update.log",
-      stateFile: "C:\\AToolDemo\\config\\antigravity-update-state.json",
-      backupDir: "C:\\AToolDemo\\config\\antigravity-local-backups",
+      logPath: "/demo/atool/update.log",
+      stateFile: "/demo/atool/update-state.json",
+      backupDir: "/demo/atool/backups",
     };
   }
 
@@ -136,7 +85,7 @@ importScripts("./mock-fixtures.js");
       if (plan.startsWith("acp")) effective = "acp";
       else if (plan.startsWith("direct")) effective = "direct";
     }
-    return { transport: state.mode, effective, plan: state.task.plan, pending: state.task.pending, sessionID: sessionID || state.task.sessionID || defaultSession().id, active: Boolean(plan) };
+    return { transport: state.mode, effective, plan: state.task.plan, pending: state.task.pending, sessionID: sessionID || state.task.sessionID || (defaultSession() && defaultSession().id) || "", active: Boolean(plan) };
   }
 
   function rpcResult(method, input) {
@@ -146,7 +95,7 @@ importScripts("./mock-fixtures.js");
         const next = input.transport === "acp" ? "acp" : "direct";
         state.mode = next;
         log({ rpc: method, next });
-        return { transport: next, modelCount: 8 };
+        return { transport: next, modelCount: 2 };
       }
       case "taskMode": return taskModePayload(input.sessionID);
       case "setTaskMode": {
@@ -157,10 +106,10 @@ importScripts("./mock-fixtures.js");
           return taskModePayload(input.sessionID);
         }
         state.task.pending = plan === "off" ? "" : plan;
-        return taskModePayload(state.task.sessionID || defaultSession().id);
+        return taskModePayload(state.task.sessionID || (defaultSession() && defaultSession().id) || "");
       }
       case "usage": return usagePayload();
-      case "status": return { connected: true, modelCount: 8, binary: "C:\\AToolDemo\\bin\\agy.exe", agyVersion: "1.6.2", transport: state.mode };
+      case "status": return { connected: true, modelCount: 2, binary: "/demo/agy", agyVersion: "demo", transport: state.mode };
       case "catalog": return catalogPayload();
       case "updateInfo": return updateInfoPayload();
       case "sessionSync": return { ...state.sync };
@@ -204,12 +153,12 @@ importScripts("./mock-fixtures.js");
         if (!state.sessions.find((s) => s.id === sid)) {
           const messages = [
             { id: "msg_imp_idle_" + now.toString(36), time: { created: now }, type: "idle", outcome: "succeeded" },
-            F.assistantMsg("msg_imp_a_" + now.toString(36), "Imported from Antigravity: " + (item.preview || item.title) + ".\n\nThis simulated import keeps the original Antigravity conversation read-only. The copied transcript contains " + item.stepCount + " steps and two messages.", now - 1000, { id: "deepseek-v4.1-flash-free", providerID: "opencode", variant: "high" }, 0, F.tokens(900, 70, 0, 0), null),
+            F.assistantMsg("msg_imp_a_" + now.toString(36), "Imported from Antigravity: " + (item.preview || item.title) + ".\n\nThis simulated import keeps the original Antigravity conversation read-only. The copied transcript contains " + item.stepCount + " steps and two messages.", now - 1000, { id: "demo-model", providerID: "opencode", variant: "high" }, 0, F.tokens(900, 70, 0, 0), null),
             F.userMsg("msg_imp_u_" + now.toString(36), "Continue the Antigravity conversation: " + item.title, now - 2000),
           ];
           const imported = {
             id: sid, projectID: F.P1.id, agent: "build",
-            model: { id: "deepseek-v4.1-flash-free", providerID: "opencode", variant: "high" },
+            model: { id: "demo-model", providerID: "opencode", variant: "high" },
             cost: 0, tokens: F.tokens(900, 70, 0, 0), outcome: "succeeded",
             time: { created: now, updated: now, idle: now, viewed: now },
             title: item.title + " (imported)", location: { directory: F.ROOT }, _messages: messages, imported: true,
@@ -219,13 +168,13 @@ importScripts("./mock-fixtures.js");
         }
         return { sessionID: sid, userMessages: 2, assistantMessages: 2 };
       }
-      case "reloadModels": return { modelCount: 8 };
+      case "reloadModels": return { modelCount: 2 };
       case "checkUpdate": {
         const updateAvailable = state.updates.installed !== state.updates.latest;
         state.updates.checked = updateAvailable ? { latestVersion: state.updates.latest, updateAvailable: true } : { latestVersion: state.updates.latest, updateAvailable: false };
         return {
           currentVersion: state.updates.installed, latestVersion: state.updates.latest, updateAvailable,
-          releaseName: "ATool v" + state.updates.latest + " - Dynamic Antigravity CLI detection, interactive site and Real UI Beta demo",
+          releaseName: "ATool v" + state.updates.latest + " - Interactive website demo (simulated feed)",
           releaseUrl: "https://github.com/jx-0-rx/ATool/releases/tag/v" + (updateAvailable ? state.updates.latest : state.updates.installed),
           publishedAt: new Date(F.now).toISOString(),
           notes: "Simulated release notes for the browser demo. No download or installation happens in this demo.",
@@ -257,54 +206,49 @@ importScripts("./mock-fixtures.js");
         return { installedVersion: prev };
       }
       case "releaseNotes": return { releases: releaseNotes() };
-      case "readUpdateLog": return { path: "C:\\AToolDemo\\config\\antigravity-update.log", content: logText() };
-      case "openUpdateLog": return { opened: false, path: "C:\\AToolDemo\\config\\antigravity-update.log" };
+      case "readUpdateLog": return { path: "/demo/atool/update.log", content: logText() };
+      case "openUpdateLog": return { opened: false, path: "/demo/atool/update.log" };
       case "uninstallAtool": return { removed: false, simulated: true, message: "Uninstall is disabled in this browser demo." };
-      case "quotaReport": return { posted: 4 };
+      case "quotaReport": return { posted: 0 };
       default: throw Object.assign(new Error("Unknown mock RPC: " + method), { status: 404 });
     }
   }
 
   function catalogPayload() {
     return {
-      models: [
-        { id: "gemini-4-neon", name: "Gemini Neon", variants: ["low", "medium", "high", "xhigh"], defaultVariant: "medium" },
-        { id: "gemini-4-carbon", name: "Gemini Carbon", variants: ["low", "medium", "high"], defaultVariant: "medium" },
-        { id: "gemini-helium", name: "Gemini Helium", variants: ["low", "medium", "high", "xhigh"], defaultVariant: "medium" },
-        { id: "gemini-4-hydrogen", name: "Gemini Hydrogen", variants: ["low", "medium", "high", "xhigh"], defaultVariant: "medium" },
-        { id: "gemini-pro-orchestrator-neon", name: "Orchestrator (Neon)", variants: ["balanced", "quality", "max", "claude"], defaultVariant: "balanced" },
-        { id: "gemini-pro-orchestrator", name: "Orchestrator (Carbon)", variants: ["balanced", "quality", "max", "claude"], defaultVariant: "balanced" },
-        { id: "claude-opus-5-5", name: "Claude Opus 5.5", variants: ["low", "medium", "high"], defaultVariant: "medium" },
-        { id: "claude-sonnet-5-5", name: "Claude Sonnet 5.5", variants: ["low", "medium", "high"], defaultVariant: "medium" },
-      ],
+      models: F.models.map((model) => ({
+        id: model.id,
+        name: model.name,
+        variants: (model.variants || []).map((variant) => variant.id),
+        defaultVariant: (model.experimental && model.experimental.defaultVariant) || "medium",
+      })),
     };
   }
 
   function antigravitySessions() {
-    return [
-      { id: "ag-0001", store: "antigravity-cli", title: "Minecraft chain · hop 2", preview: "Spec + reverse bridge", stepCount: 10, updatedAt: F.now - 3600000, workspace: F.ROOT },
-      { id: "ag-0002", store: "antigravity-cli", title: "Minecraft chain · hop 4", preview: "Implement the Minecraft-like game", stepCount: 6, updatedAt: F.now - 3300000, workspace: F.ROOT },
-      { id: "ag-0003", store: "antigravity-cli", title: "VoxelCraft Web Game Development", preview: "Canvas prototype and controls", stepCount: 41, updatedAt: F.now - 86400000, workspace: F.ROOT2 },
-      { id: "ag-0004", store: "antigravity", title: "Análisis De Proyecto", preview: "Architecture notes", stepCount: 28, updatedAt: F.now - 2 * 86400000, workspace: F.ROOT },
-      { id: "ag-0005", store: "antigravity", title: "What Is Opencode", preview: "Overview conversation", stepCount: 6, updatedAt: F.now - 3 * 86400000, workspace: "" },
-    ];
+    // No Antigravity conversations are included in the public demo.
+    return [];
   }
 
   function releaseNotes() {
     return [
-      { tag: "v0.5.2", version: "0.5.2", name: "ATool v0.5.2 - Dynamic Antigravity CLI detection, interactive site and Real UI Beta demo", url: "https://github.com/jx-0-rx/ATool/releases/tag/v0.5.2", publishedAt: new Date(F.now).toISOString(), prerelease: false, notes: "Simulated release notes for the browser demo: detects the installed agy version and client build, plus the interactive website and Real UI Beta demo running with a mock in-browser backend." },
-      { tag: "v0.5.1", version: "0.5.1", name: "ATool v0.5.1 — Desktop GUI, delegation without MCP, sync overwrite and auto intro", url: "https://github.com/jx-0-rx/ATool/releases/tag/v0.5.1", publishedAt: "2026-12-21T20:00:00Z", prerelease: false, notes: "Native OpenCode Desktop GUI plugin, MCP-free delegation, overwrite mode for real-time session sync and automatic intro." },
-      { tag: "v0.5.0", version: "0.5.0", name: "ATool v0.5.0 — Sync, update center, UI customization and Gemini tool calling", url: "https://github.com/jx-0-rx/ATool/releases/tag/v0.5.0", publishedAt: "2026-12-20T20:00:00Z", prerelease: false, notes: "Antigravity session import & sync, update center with rollback, sidebar/UI customization, native reasoning variants and remote commands." },
-      { tag: "v0.4.1", version: "0.4.1", name: "ATool v0.4.1 — Configurable TUI entries and custom shortcuts", url: "https://github.com/jx-0-rx/ATool/releases/tag/v0.4.1", publishedAt: "2026-12-19T20:00:00Z", prerelease: false, notes: "Configurable TUI visibility, palette/slash/shortcut overrides and custom shortcut bindings." },
+      {
+        tag: "v0.5.2",
+        version: "0.5.2",
+        name: "ATool v0.5.2 — Public release notes (simulated feed)",
+        url: "https://github.com/jx-0-rx/ATool/releases/tag/v0.5.2",
+        publishedAt: new Date(F.now).toISOString(),
+        prerelease: false,
+        notes: "Simulated release notes for the browser demo. No download or installation happens in this demo.",
+      },
     ];
   }
 
   function logText() {
     return [
-      "2026-12-21T18:07:00Z [update] OK version=0.5.1 source=github",
-      "2026-12-21T18:07:01Z [mode] OK transport=direct",
-      "2026-12-21T18:07:02Z [orchestrator] OK planner=\"Gemini 4 Neon (High)\" executor=\"Claude Sonnet 5.5 (High)\"",
-      "2026-12-22T09:00:00Z [demo] INFO browser mock backend (no real commands were executed)",
+      "2026-01-01T00:00:00Z [update] OK version=0.5.2 source=demo",
+      "2026-01-01T00:00:00Z [mode] OK transport=direct",
+      "2026-01-01T00:00:00Z [demo] INFO in-browser mock backend (no real commands were executed)",
     ].join("\n");
   }
 
@@ -364,18 +308,17 @@ importScripts("./mock-fixtures.js");
   }
 
   // -------- session messages --------
-  function sessionInfo(s) { return { ...s }; }
-  function messageList(sessionID) {
-    const m = F.messages[Object.keys(F.messages).find((k) => F.sessions.find((s) => s.id === sessionID)?.id === ({ s1: F.sessions[0], s2: F.sessions[1], s3: F.sessions[2], s4: F.sessions[3] })[k])];
-    return m ? m.items : [];
+  // Sessions are created empty in this public demo. Messages exist only after
+  // the visitor sends a prompt, and live in memory until reset.
+  function sessionInfo(s) {
+    if (!s || typeof s !== "object") return s;
+    const { _messages, ...rest } = s;
+    return rest;
   }
-  function sessionKey(id) {
-    const index = ["ses_atool0000000000000000000000000001", "ses_atool0000000000000000000000000002", "ses_atool0000000000000000000000000003", "ses_atool0000000000000000000000000004"].indexOf(id);
-    return index >= 0 ? ["s1", "s2", "s3", "s4"][index] : null;
-  }
-  function keyForSession(id) {
-    const idx = F.sessions.findIndex((s) => s.id === id);
-    return idx >= 0 ? ["s1", "s2", "s3", "s4"][idx] : null;
+  function messagesFor(session) {
+    if (!session) return [];
+    if (!Array.isArray(session._messages)) session._messages = [];
+    return session._messages;
   }
 
   // -------- route handler --------
@@ -395,6 +338,9 @@ importScripts("./mock-fixtures.js");
     if (path === "api/info") return jsonResponse(F.info);
     if (path === "api/project" && method === "GET") return jsonResponse(F.projects);
     if (path === "api/session/active") return jsonResponse({ data: {} });
+    if (path === "api/shell" && method === "GET") return jsonResponse(locWrap(url, []));
+    if (path === "api/worktree/refresh" && method === "POST") return jsonResponse([{ directory: F.P1.canonical }]);
+    if (path === "api/vcs/diff" && method === "GET") return jsonResponse(locWrap(url, []));
     if (path === "api/experimental/job") return jsonResponse({ data: [] });
     if (path === "api/experimental/usage/limits") return jsonResponse(locWrap(url, null));
     if (path === "api/form") return jsonResponse(locWrap(url, []));
@@ -431,7 +377,7 @@ importScripts("./mock-fixtures.js");
       if (parent && parent !== "null") return jsonResponse({ data: [] });
       const dirFilter = queryDir(url);
       const list = state.sessions.filter((s) => !s.archived && (!dirFilter || s.location.directory === dirFilter));
-      const sorted = list.slice().sort((a, b) => b.time.updated - a.time.updated);
+      const sorted = list.slice().sort((a, b) => b.time.updated - a.time.updated).map(sessionInfo);
       return jsonResponse({ data: sorted });
     }
     if (path === "api/session" && method === "POST") {
@@ -445,7 +391,7 @@ importScripts("./mock-fixtures.js");
       const session = {
         id: requestedID || "ses_demo" + String(state.nextSeq++).padStart(4, "0"),
         projectID: p.id, agent: (body && body.agent) || "build",
-        model: (body && body.model) || { id: "deepseek-v4.1-flash-free", providerID: "opencode", variant: "high" },
+        model: (body && body.model) || { id: "demo-model", providerID: "opencode", variant: "high" },
         cost: 0, tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
         time: { created: now, updated: now, viewed: now }, title, location: { directory: p.canonical },
       };
@@ -493,23 +439,16 @@ importScripts("./mock-fixtures.js");
       }
       if (rest[0] === "message" && !rest[1] && method === "GET") {
         if (!session) return jsonResponse({ _tag: "NotFoundError", message: "Session not found" }, 404);
-        const key = keyForSession(sid);
-        let items = key ? F.messages[key].items.slice() : [];
-        if (session._messages) items = session._messages.slice();
-        return jsonResponse({ data: items });
+        return jsonResponse({ data: messagesFor(session).slice() });
       }
       if (rest[0] === "context" && method === "GET") {
         if (!session) return jsonResponse({ _tag: "NotFoundError", message: "Session not found" }, 404);
-        const key = keyForSession(sid);
-        const items = key ? F.messages[key].items : [];
-        return jsonResponse({ data: items });
+        return jsonResponse({ data: messagesFor(session).slice() });
       }
       if (rest[0] === "inbox" && method === "GET") return jsonResponse({ data: [] });
       if (rest[0] === "message" && rest[1] && method === "GET") {
         const mid = decodeURIComponent(rest[1]);
-        const key = keyForSession(sid);
-        const items = (session && session._messages) || (key ? F.messages[key].items : []);
-        const found = items.find((m) => m.id === mid);
+        const found = messagesFor(session).find((m) => m.id === mid);
         return found ? jsonResponse({ data: found }) : jsonResponse({ _tag: "NotFoundError", message: "Message not found" }, 404);
       }
       if (rest[0] === "permission" && method === "GET") return jsonResponse({ data: [] });
@@ -539,15 +478,12 @@ importScripts("./mock-fixtures.js");
     const requestedID = body && typeof body.id === "string" && /^msg_/.test(body.id) ? body.id : "";
     const inboxID = requestedID || "msg_in_" + now.toString(36);
     const delivery = body && (body.delivery === "queue" || body.delivery === "steer") ? body.delivery : "steer";
-    if (!session._messages) {
-      const key = keyForSession(session.id);
-      session._messages = key ? F.messages[key].items.slice() : [];
-    }
+    const existing = messagesFor(session);
     const payload = { text, files: Array.isArray(body && body.files) ? body.files : [], agents: Array.isArray(body && body.agents) ? body.agents : [] };
     const user = { ...F.userMsg(inboxID, text, now), files: payload.files, agents: payload.agents };
     const inbox = { id: inboxID, sessionID: session.id, time: { created: now }, type: "user", payload, delivery };
     // Replace a duplicate optimistic message with the same ID if the client retried.
-    session._messages = [user, ...session._messages.filter((m) => m.id !== inboxID)];
+    session._messages = [user, ...existing.filter((m) => m.id !== inboxID)];
     session.time.updated = now;
     session.time.busy = now;
     broadcast("session.inbox.enqueued", { sessionID: session.id, inboxID, item: { type: "user", payload, delivery } }, { location: { directory: session.location.directory } });
@@ -562,7 +498,7 @@ importScripts("./mock-fixtures.js");
     const assistantID = "msg_asst_" + (assistantSeq++).toString(16) + "_" + Date.now().toString(36);
     const reply = simulatedReply(prompt, session);
     const loc = { directory: session.location.directory };
-    const model = session.model || { id: "deepseek-v4.1-flash-free", providerID: "opencode", variant: "high" };
+    const model = session.model || { id: "demo-model", providerID: "opencode", variant: "high" };
     broadcast("session.execution.started", { sessionID: session.id }, { location: loc });
     broadcast("session.step.started", { sessionID: session.id, assistantMessageID: assistantID, agent: session.agent || "build", model, started: Date.now() }, { location: loc, durable: { aggregateID: session.id, seq: 1, version: 2 } });
     broadcast("session.text.started", { sessionID: session.id, assistantMessageID: assistantID, ordinal: 0 }, { location: loc });
@@ -581,12 +517,10 @@ importScripts("./mock-fixtures.js");
       // Update in-memory messages for reloads / re-opens.
       const assistant = F.assistantMsg(assistantID, reply, now, model, 0, F.tokens(820 + prompt.length * 2, reply.length, 0, 0), null);
       assistant.time.created = now;
-      const key = keyForSession(session.id);
-      const messages = session._messages || (key ? F.messages[key].items : []);
+      const messages = messagesFor(session);
       // newest-first list already has the user message at index 0
       messages.unshift(assistant);
       messages.unshift({ id: "msg_idle_" + now.toString(36), time: { created: now + 10 }, type: "idle", outcome: "succeeded" });
-      session._messages = messages;
       session.time.updated = now;
       session.time.idle = now;
       delete session.time.busy;
@@ -596,12 +530,20 @@ importScripts("./mock-fixtures.js");
   }
 
   function simulatedReply(prompt, session) {
-    const p = prompt.toLowerCase();
-    if (/quota|limit|usage/.test(p)) return "Quota check (simulated from the demo fixture): Gemini Weekly 71.2% left and resets in 4d 23h; Gemini 5-hour 60.3% left. The Claude/GPT weekly bucket is at 0%, and its 5-hour bucket is disabled on this plan.\n\nThis answer is generated locally by the ATool demo's mock backend — no model, network request, or Antigravity account was used.";
-    if (/acp|direct|tos|terms|transport|mode/.test(p)) return "Current transport: " + (state.mode === "acp" ? "ACP" : "Direct") + ".\n\nDirect keeps OpenCode's prompt, tools, MCP, compaction and cache affinity, but using Antigravity OAuth inside OpenCode's loop is not ToS-compliant. ACP runs agy acp's own harness and is the supported route. Use the titlebar pill, the composer control, or /agy-acp to switch.\n\nThis is a simulated reply from the browser demo's mock backend.";
-    if (/sync|import|mirror/.test(p)) return "Session sync is currently " + state.sync.scope + " (overwrite " + (state.sync.overwrite ? "on" : "off") + "). Antigravity stores are read-only; linked mirrors refresh when the watcher is enabled.\n\nSimulated reply — no Antigravity store was read or modified.";
-    if (/update|upgrade|version|rollback/.test(p)) return "ATool v" + state.updates.installed + " is installed in this demo. Check the ATool panel for the simulated update center, release notes, logs and rollback.\n\nSimulated reply — nothing was downloaded or installed.";
-    return "Simulation only — the real OpenCode UI is running against a mock backend inside your browser. No model was called for “" + prompt.slice(0, 80) + "”.\n\nIn a real OpenCode setup this is where DeepSeek V4.1 Flash Free (or your selected Antigravity model) would stream a response. Try asking about quota, ACP mode, sync, or updates for a state-aware simulated answer.";
+    const p = String(prompt || "").toLowerCase();
+    if (/quota|limit|usage/.test(p)) {
+      return "Quota data is intentionally not included in this public demo. No account, plan or usage information is simulated or displayed.\n\nThis answer is generated locally by the ATool demo's mock backend — no model, network request, or Antigravity account was used.";
+    }
+    if (/acp|direct|tos|terms|transport|mode/.test(p)) {
+      return "Current transport in this demo: " + (state.mode === "acp" ? "ACP" : "Direct") + ".\n\nDirect keeps OpenCode's prompt, tools, MCP, compaction and cache affinity, but using Antigravity OAuth inside OpenCode's loop is not ToS-compliant. ACP runs agy acp's own harness and is the supported route. This is a simulated reply from the browser demo's mock backend.";
+    }
+    if (/sync|import|mirror/.test(p)) {
+      return "Session sync is currently " + state.sync.scope + " (overwrite " + (state.sync.overwrite ? "on" : "off") + "). No imported conversations are included in this public demo.\n\nSimulated reply — no Antigravity store was read or modified.";
+    }
+    if (/update|upgrade|version|rollback/.test(p)) {
+      return "ATool v" + state.updates.installed + " is installed in this demo. Check the ATool panel for the simulated update center and release notes.\n\nSimulated reply — nothing was downloaded or installed.";
+    }
+    return "Simulation only — the OpenCode UI is running against a mock backend inside your browser. No model was called for “" + String(prompt || "").slice(0, 80) + "”.\n\nThis public demo starts with no chat history and no quota data. This answer is generated locally by the ATool demo's mock backend.";
   }
 
   async function handleRequest(event) {

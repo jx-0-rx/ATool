@@ -28,7 +28,6 @@ const required = [
   "demo/opencode/app.js",
   "demo/opencode/app_bg.wasm",
   "demo/opencode/sw.js",
-  "demo/opencode/bridge.html",
   "demo/opencode/mock-api.js",
   "demo/opencode/mock-fixtures.js",
   "demo/opencode/fixtures/plugin-gui.json",
@@ -73,19 +72,14 @@ const requiredIds = [
   "delegation-play-btn", "delegation-step-btn", "cmd-search", "cmd-list", "cmd-detail", "terminal-body",
   "tui-form", "tui-input", "install-code", "install-transport-note", "install-config-dir",
   "online-install-win", "online-install-unix", "verify-code",
-  "lab-client-app", "lab-client-cli", "lab-client-remote", "real-demo-stage", "lab-cli",
-  "cli-input", "cli-transcript", "lab-android-view", "android-app", "lab-start-menu",
+  "lab-client-app", "lab-client-remote", "real-demo-stage", "real-demo-window", "real-demo-reset-btn",
+  "real-demo-fullscreen-btn", "real-demo-frame", "lab-start-menu",
 ];
 for (const id of requiredIds) check(idSet.has(id), `missing required HTML id #${id}`);
 
 // JS lookups may point at dynamically rendered nodes; everything else must exist in index.html.
 const dynamicIds = new Set([
   "composer-control-btn", "palette-search", "palette-list",
-  "cli-home-snapshot",
-  "and-toast", "and-view-home", "and-view-session", "and-search-row", "and-sessions", "and-catchup-count",
-  "and-section-label", "and-session-title", "and-session-sub", "and-menu-btn", "android-search-input",
-  "android-send", "and-attachments", "and-transcript", "and-transcript-inner", "and-call-timer",
-  "and-sheet-host", "android-file-input", "android-atool-status", "android-input", "android-form",
 ]);
 const jsIds = [...new Set([...js.matchAll(/\$\("#([a-zA-Z0-9_-]+)"\)/g)].map((m) => m[1]))];
 for (const id of jsIds) {
@@ -161,11 +155,24 @@ check(Boolean(pluginGui && pluginGui.data && Array.isArray(pluginGui.data.files)
 check(Boolean(pluginGui && pluginGui.data.files.some((f) => f.path === "init.js" && f.content.length > 10000) && pluginGui.data.files.some((f) => f.path === "render.js" && f.content.length > 10000)), "plugin-gui.json contains the real init.js and render.js");
 check(fs.existsSync(path.join(docs, "demo/opencode/plugins", "btw.psbcpack")) && fs.existsSync(path.join(docs, "demo/opencode/fonts", "InterVariable.woff2")), "real UI static plugins and fonts are bundled");
 check(html.includes("demo/opencode/LICENSE-OpenCode.txt") && html.includes("demo/opencode/README.md"), "page discloses the OpenCode bundle license and notes");
-check(read("demo/opencode/bridge.html").includes(`"oc-bridge"`) && read("demo/opencode/bridge.html").includes(`"atool-shell"`) && js.includes("bridge.html?t="), "CLI/Android recreations use the same-scope mock backend bridge");
-check(js.includes("TUI_LOGO") && js.includes("renderTuiLogoHtml") && js.includes("█▀▀█ █▀▀█ █▀▀█ █▀▀▄"), "CLI view uses the official OpenCode TUI block logo");
-check(js.includes("ANDROID_ICONS") && js.includes("renderAndroidMarkdown") && js.includes("opencode-mobile"), "Android view recreates the official OpenCode Android UI");
-check(css.includes("AToolInter") && css.includes("OpenMono") && css.includes(".android-phone") && css.includes(".tui-home-logo"), "site.css loads the bundled official fonts and styles both recreations");
-check(html.includes("official-look recreations") && html.includes("Bun/OpenTUI") && html.includes("Kotlin/Compose") && /APK/.test(html), "page clearly labels CLI/Android as recreations and not native binaries");
+check(!fs.existsSync(path.join(docs, "demo/opencode/bridge.html")), "removed CLI/Android recreation bridge must not be published");
+check(!js.includes("TUI_LOGO") && !js.includes("ANDROID_ICONS") && !js.includes("renderAndroidMarkdown") && !js.includes("bridge.html?t="), "site.js must not contain CLI/Android recreations or bridge code");
+check(!html.includes("lab-client-cli") && !/id="lab-cli"/.test(html) && !html.includes("lab-android-view") && !html.includes("official-look recreations"), "index.html must not contain CLI/Android recreation markup or claims");
+check(!css.includes(".android-phone") && !css.includes(".tui-home-logo") && !css.includes(".lab-bridge") && !css.includes("@font-face"), "site.css must not style the removed recreations");
+check(css.includes('.lab-stage[data-client="remote"] .frame-viewport') && html.includes("OpenCode Web · Phone") && html.includes("not the native Android app"), "phone layout renders the official OpenCode UI at phone width and labels it clearly");
+check(html.includes("not embedded or recreated") && html.includes("Bun/OpenTUI") && html.includes("Kotlin/Jetpack Compose") && html.includes("OpenCode CLI") && html.includes("Android app"), "page explains that native CLI/Android clients cannot run in a static page and links them instead");
+
+// ---- Empty-by-default / privacy invariants ----
+check(/const sessions = \[\];/.test(mockFixtures) && /const M = \{\};/.test(mockFixtures), "mock fixtures must start with no sessions or messages");
+check(mockFixtures.includes("Demo Model") && mockFixtures.includes("Demo Antigravity Model") && mockFixtures.includes("/demo/workspace") && mockFixtures.includes('hostname: "demo"'), "mock fixtures must use generic demo models, projects and hostname");
+check(mockApi.includes("return { groups: [], sessions: [] };") && mockApi.includes("No Antigravity conversations are included in the public demo") && mockApi.includes('agyVersion: "demo"') && mockApi.includes('binary: "/demo/agy"'), "mock backend must return empty usage/conversations and generic runtime metadata");
+check(js.includes("const QUOTA_GROUPS = [];") && js.includes("const CONVERSATIONS = [];") && js.includes("const ORCHESTRATOR_MODELS = [\n    { id: \"demo-model-a\""), "lightweight simulation must start with no quota data or seeded conversations");
+check(js.includes("No chat history is preloaded in this public demo") && js.includes("Quota data is not included in this public demo"), "lightweight simulation empty states must explain the absence of chats and quota data");
+check(html.includes('<div class="chat" id="chat" aria-live="polite"></div>') && html.includes("Direct · public demo") && !html.includes("71.2%") && !html.includes(">Hola<"), "lightweight simulation HTML must render an empty chat and no quota values");
+const publicDemoSources = [html, js, mockApi, mockFixtures, read("demo/opencode/fixtures/plugin-gui.json")].join("\n");
+check(!/Lukem|naira|MacBook|Minecraft chain|VoxelCraft|DiscordX|Análisis De Proyecto|What Is Opencode|AToolDemo|Gemini Models|Claude and GPT|71\.2|60\.3|4d 23h|2h 53m|20h 2m|gemini-4-neon|claude-sonnet-5-5|C:\\Users|C:\/Users/.test(publicDemoSources), "public demo sources must stay free of real chats, quota values/plans, personal paths and account-specific model catalogs");
+check(js.includes("antigravity_delegate") && js.includes("opencode-delegate"), "lightweight simulation keeps the delegation explainer and chain");
+check(html.includes("demo/opencode/LICENSE-OpenCode.txt") && html.includes("demo/opencode/README.md"), "page links the OpenCode license and bundle notes");
 
 if (failures.length) {
   for (const failure of failures) console.error("FAIL:", failure);
