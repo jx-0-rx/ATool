@@ -1,409 +1,653 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>ATool — Google Antigravity inside OpenCode V2</title>
-  <meta name="description" content="ATool is a local provider and companion plugin that brings Google Antigravity models, quota and cost visibility into OpenCode V2.">
+  <title>ATool — Google Antigravity inside OpenCode V2 · Interactive site + Beta demo</title>
+  <meta name="description" content="ATool brings Google Antigravity models, quota and cost visibility into OpenCode V2. Explore the interactive Beta demo, guided ATool walkthroughs, TUI simulator, delegation chain and install configurator — all in your browser.">
+  <meta name="theme-color" content="#070d19">
   <meta property="og:title" content="ATool — Google Antigravity inside OpenCode V2">
-  <meta property="og:description" content="Local OpenCode V2 provider + companion plugin for Google Antigravity: Direct and ACP modes, dynamic model catalog, quota and equivalent API cost tracking.">
+  <meta property="og:description" content="Interactive website and Beta demo: try OpenCode with ATool simulated fully in your browser, follow the guided walkthroughs and build your install command.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://jx-0-rx.github.io/ATool/">
   <meta property="og:image" content="https://jx-0-rx.github.io/ATool/social-preview.png">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
-  <style>
-    :root {
-      --bg: #0b1220;
-      --bg-soft: #0f172a;
-      --card: #111c30;
-      --card-2: #0d1729;
-      --line: #1e293b;
-      --line-2: #334155;
-      --text: #f8fafc;
-      --muted: #94a3b8;
-      --muted-2: #cbd5e1;
-      --accent: #7dd3fc;
-      --accent-2: #93c5fd;
-      --green: #34d399;
-      --amber: #fbbf24;
-      --radius: 20px;
-      font-family: "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif;
-    }
-    * { box-sizing: border-box; }
-    html { scroll-behavior: smooth; }
-    body {
-      margin: 0;
-      background:
-        radial-gradient(900px 500px at 85% -5%, rgba(59, 130, 246, 0.18), transparent 70%),
-        var(--bg);
-      color: var(--text);
-      line-height: 1.6;
-    }
-    a { color: var(--accent); text-decoration: none; }
-    a:hover { text-decoration: underline; }
-    .wrap { max-width: 1120px; margin: 0 auto; padding: 0 22px; }
-    header.nav {
-      position: sticky; top: 0; z-index: 20;
-      background: rgba(11, 18, 32, 0.88);
-      backdrop-filter: blur(12px);
-      border-bottom: 1px solid var(--line);
-    }
-    .nav-inner { display: flex; align-items: center; gap: 18px; min-height: 62px; }
-    .brand { display: inline-flex; align-items: center; gap: 10px; font-weight: 700; font-size: 18px; color: var(--text); }
-    .brand:hover { text-decoration: none; }
-    .brand svg { width: 26px; height: 26px; color: var(--accent); }
-    nav.links { display: flex; gap: 18px; margin-left: auto; align-items: center; flex-wrap: wrap; }
-    nav.links a { color: var(--muted-2); font-size: 14px; font-weight: 500; }
-    nav.links a:hover { color: var(--text); text-decoration: none; }
-    .btn {
-      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-      padding: 10px 16px; border-radius: 11px; font-weight: 600; font-size: 14px;
-      border: 1px solid var(--line-2); color: var(--text); background: var(--card);
-      cursor: pointer; transition: 120ms ease;
-    }
-    .btn:hover { border-color: var(--accent-2); text-decoration: none; transform: translateY(-1px); }
-    .btn.primary { background: #2563eb; border-color: #3b82f6; color: #fff; }
-    .btn.primary:hover { background: #1d4ed8; }
-    .btn.small { padding: 7px 11px; font-size: 13px; border-radius: 9px; }
-    main { padding: 34px 0 64px; }
-    .hero-banner, .media { max-width: 100%; }
-    .hero-copy > *, .two-col > *, .grid-2 > *, .grid-3 > *, .card { min-width: 0; }
-    .hero { display: grid; gap: 22px; }
-    .hero-banner { width: 100%; height: auto; border-radius: 24px; display: block; border: 1px solid var(--line); }
-    .hero-copy { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 28px; align-items: center; }
-    h1 { margin: 0 0 10px; font-size: clamp(28px, 4.2vw, 46px); line-height: 1.12; letter-spacing: -0.02em; }
-    .lead { margin: 0; color: var(--muted-2); font-size: 17px; }
-    .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
-    .pills { display: flex; flex-wrap: wrap; gap: 8px; }
-    .pill {
-      display: inline-flex; align-items: center; gap: 6px;
-      padding: 6px 11px; border-radius: 999px; background: var(--card); border: 1px solid var(--line-2);
-      color: var(--muted-2); font-size: 12.5px; font-weight: 500;
-    }
-    .pill strong { color: var(--text); font-weight: 600; }
-    .section { margin-top: 58px; }
-    .section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; margin-bottom: 16px; flex-wrap: wrap; }
-    h2 { margin: 0; font-size: clamp(22px, 2.6vw, 30px); letter-spacing: -0.01em; }
-    .section-head p { margin: 0; color: var(--muted); font-size: 14px; }
-    .card {
-      background: linear-gradient(180deg, rgba(17, 28, 48, 0.92), rgba(13, 23, 41, 0.92));
-      border: 1px solid var(--line); border-radius: var(--radius); padding: 22px;
-    }
-    .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
-    .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
-    .feature h3 { margin: 0 0 6px; font-size: 16px; }
-    .feature p { margin: 0; color: var(--muted-2); font-size: 14px; }
-    .feature .ico {
-      width: 34px; height: 34px; border-radius: 10px; background: rgba(56, 189, 248, 0.12);
-      border: 1px solid rgba(56, 189, 248, 0.28); display: grid; place-items: center; margin-bottom: 12px; color: var(--accent);
-      font-size: 16px; font-weight: 700;
-    }
-    .media { width: 100%; height: auto; border-radius: 18px; border: 1px solid var(--line); display: block; background: var(--bg-soft); }
-    .two-col { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr); gap: 22px; align-items: start; }
-    pre {
-      margin: 12px 0 0; padding: 16px 18px; border-radius: 14px; background: #08101f; border: 1px solid var(--line);
-      overflow-x: auto; color: #dbeafe; font: 13px/1.65 "Cascadia Code", Consolas, SFMono-Regular, Menlo, monospace;
-    }
-    .code-wrap { position: relative; }
-    .copy-btn {
-      position: absolute; top: 20px; right: 10px; padding: 5px 9px; border-radius: 8px;
-      border: 1px solid var(--line-2); background: var(--card); color: var(--muted-2);
-      font: 11px/1.3 "Segoe UI", system-ui, sans-serif; cursor: pointer;
-    }
-    .copy-btn:hover { color: var(--text); border-color: var(--accent-2); }
-    ul.checks { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; }
-    ul.checks li { position: relative; padding-left: 24px; color: var(--muted-2); font-size: 14px; }
-    ul.checks li::before { content: "✓"; position: absolute; left: 0; top: 0; color: var(--green); font-weight: 700; }
-    ul.notes { margin: 12px 0 0; padding-left: 20px; color: var(--muted-2); font-size: 14px; display: grid; gap: 7px; }
-    .table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 14px; }
-    table { width: 100%; border-collapse: collapse; font-size: 14px; }
-    th, td { text-align: left; padding: 11px 14px; border-bottom: 1px solid var(--line); vertical-align: top; }
-    th { color: var(--muted); font-weight: 600; background: var(--card-2); font-size: 12.5px; text-transform: uppercase; letter-spacing: 0.04em; }
-    tr:last-child td { border-bottom: 0; }
-    td code, p code, li code { color: #bfdbfe; background: rgba(59, 130, 246, 0.12); padding: 1px 5px; border-radius: 5px; font-size: 0.92em; }
-    .callout {
-      border: 1px solid rgba(251, 191, 36, 0.35); background: rgba(251, 191, 36, 0.08);
-      border-radius: 14px; padding: 14px 16px; color: #fde68a; font-size: 13.5px;
-    }
-    footer {
-      margin-top: 64px; border-top: 1px solid var(--line); padding: 26px 0 42px; color: var(--muted); font-size: 13.5px;
-    }
-    footer .foot-row { display: flex; flex-wrap: wrap; gap: 14px; justify-content: space-between; align-items: center; }
-    footer a { color: var(--muted-2); }
-    @media (max-width: 860px) {
-      .hero-copy, .two-col, .grid-2, .grid-3 { grid-template-columns: 1fr; }
-      nav.links { gap: 12px; }
-      nav.links a.hide-mobile { display: none; }
-      .section { margin-top: 42px; }
-    }
-  </style>
+  <link rel="stylesheet" href="site.css">
+  <script src="site.js" defer></script>
 </head>
 <body>
-<header class="nav">
+<a class="skip-link" href="#demo">Skip to the interactive demo</a>
+<header class="site-header">
   <div class="wrap nav-inner">
     <a class="brand" href="#top" aria-label="ATool home">
-      <svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="brand-mark" x1="18" y1="10" x2="46" y2="56" gradientUnits="userSpaceOnUse"><stop stop-color="#BAE6FD"/><stop offset="1" stop-color="#38BDF8"/></linearGradient></defs><rect width="64" height="64" rx="15" fill="#0E1626"/><rect x="0.5" y="0.5" width="63" height="63" rx="14.5" stroke="#2B3B54"/><g transform="translate(0 2.5)" fill="none" stroke-linecap="round" stroke-width="5.5"><path d="M20.5 46.5L28.5 28.5M43.5 46.5L35.5 28.5M25 38.5H39" stroke="#F1F5F9"/><path d="M32 5.5L34.5 13.3L42 16L34.5 18.7L32 26.5L29.5 18.7L22 16L29.5 13.3L32 5.5Z" fill="url(#brand-mark)" stroke="none"/></g></svg>
+      <img src="atool.svg" width="28" height="28" alt="">
       ATool
+      <span class="brand-ver">v0.5.1</span>
     </a>
-    <nav class="links">
-      <a href="#commands" class="hide-mobile">Commands</a>
-      <a href="#install" class="hide-mobile">Install</a>
-      <a href="#agents" class="hide-mobile">Agents</a>
-      <a href="#architecture" class="hide-mobile">Architecture</a>
-      <a href="#icons" class="hide-mobile">Icons</a>
-      <a class="btn small" href="https://github.com/jx-0-rx/ATool" target="_blank" rel="noreferrer">GitHub</a>
+    <nav class="nav-links" aria-label="Main navigation">
+      <a href="#demo">Beta demo</a>
+      <a href="#delegation">Delegation</a>
+      <a href="#tui">TUI</a>
+      <a href="#install">Install</a>
+      <a href="#guide">Guide</a>
+      <a href="#tos">ToS</a>
     </nav>
+    <div class="nav-actions">
+      <button class="icon-btn" id="theme-toggle" type="button" data-action="toggle-theme" aria-label="Switch to light theme" title="Switch to light theme">☀</button>
+      <a class="btn small" href="https://github.com/jx-0-rx/ATool" target="_blank" rel="noreferrer">GitHub</a>
+    </div>
   </div>
 </header>
 
 <main class="wrap" id="top">
-  <section class="hero">
-    <img class="hero-banner" src="intro.svg" alt="Welcome to ATool — Google Antigravity inside OpenCode V2">
-    <div class="hero-copy">
-      <div>
-        <h1>Use your Antigravity models inside OpenCode V2.</h1>
-        <p class="lead">ATool is a local AI SDK provider runtime and companion plugin: Direct mode keeps OpenCode's harness with typed retries, compaction and media recovery, ACP mode falls back to <code>agy acp</code>, and the model catalog, quota and equivalent API cost stay visible in the TUI and in OpenCode Desktop.</p>
-        <div class="actions">
-          <a class="btn primary" href="#install">Install</a>
-          <a class="btn" href="https://github.com/jx-0-rx/ATool/releases/latest" target="_blank" rel="noreferrer">Download latest release</a>
-          <a class="btn" href="https://github.com/jx-0-rx/ATool" target="_blank" rel="noreferrer">Source on GitHub</a>
-        </div>
+  <noscript>
+    <div class="callout" style="margin-top:18px">The interactive Beta demo, guided tours and configurators need JavaScript. The install commands and documentation links below still work without it.</div>
+  </noscript>
+
+  <section class="hero" aria-label="Introduction">
+    <div>
+      <div class="eyebrow"><span class="dot"></span> v0.5.1 · interactive site + Beta demo</div>
+      <h1>Google Antigravity, <span class="grad">inside OpenCode.</span> Try it in your browser.</h1>
+      <p class="lead">ATool is a local provider runtime and companion plugin for <strong>OpenCode V2</strong>: Antigravity models, quota and equivalent API cost stay visible in the TUI and in OpenCode Desktop. This site is now interactive too — explore a full simulated OpenCode workspace, run guided ATool walkthroughs, try TUI commands, play through a real delegation chain and build your install command. No install, account or credentials are needed for the demo.</p>
+      <div class="actions">
+        <a class="btn primary" href="#demo">▶ Open the Beta demo</a>
+        <a class="btn" href="#install">Install locally</a>
+        <a class="btn ghost" href="https://github.com/jx-0-rx/ATool/releases/latest" target="_blank" rel="noreferrer">Download v0.5.1</a>
       </div>
       <div class="pills" aria-label="Project facts">
         <span class="pill"><strong>OpenCode</strong> V2 · 2.6.x</span>
-        <span class="pill"><strong>Platform</strong> <a href="https://www.microsoft.com/windows/" target="_blank" rel="noreferrer">Windows</a> · <a href="https://www.kernel.org/" target="_blank" rel="noreferrer">Linux</a> · <a href="https://www.apple.com/macos/" target="_blank" rel="noreferrer">macOS</a></span>
+        <span class="pill"><strong>Platform</strong> Windows · Linux · macOS</span>
         <span class="pill"><strong>Node.js</strong> &gt;= 18</span>
         <span class="pill"><strong>agy</strong> &gt;= 1.5</span>
         <span class="pill"><strong>License</strong> MIT</span>
         <span class="pill"><strong>Status</strong> experimental</span>
       </div>
     </div>
+    <aside class="card hero-side" aria-label="Execution paths">
+      <div class="card-kicker">Choose your path</div>
+      <div class="mode-tabs" id="hero-mode-tabs" role="tablist" aria-label="ATool execution paths">
+        <button type="button" role="tab" aria-selected="true" class="mode-tab active" data-action="hero-mode" data-mode="acp">ACP (agy acp)</button>
+        <button type="button" role="tab" aria-selected="false" class="mode-tab" data-action="hero-mode" data-mode="direct">Direct (Antigravity OAuth)</button>
+        <button type="button" role="tab" aria-selected="false" class="mode-tab" data-action="hero-mode" data-mode="delegation">Delegation without MCP</button>
+        <button type="button" role="tab" aria-selected="false" class="mode-tab" data-action="hero-mode" data-mode="official">Official Gemini API</button>
+      </div>
+      <div class="mode-detail" id="hero-mode-detail" role="tabpanel">
+        <div class="badge-row"><span class="badge success">ToS-compliant</span></div>
+        <h3>ACP (agy acp)</h3>
+        <p>ATool wraps the unmodified Antigravity harness through the Agent Client Protocol. Antigravity keeps its own agent loop, tools and session; OpenCode is the client UI. This is the supported route for using your Antigravity plan inside OpenCode.</p>
+        <a href="#tos">Read the details →</a>
+      </div>
+      <p class="small muted" style="margin:10px 0 0">Pick a path here, then switch between Direct and ACP inside the demo to see how the surfaces react.</p>
+    </aside>
   </section>
 
-  <section class="section" aria-label="Features">
-    <div class="grid-3">
-      <article class="card feature">
-        <div class="ico">↔</div>
-        <h3>Direct + ACP modes</h3>
-        <p>Direct keeps system prompt, tools/MCP, plans, compaction, retries and usage in OpenCode, with cache affinity shared across child/forked sessions. ACP is available as a fallback through <code>agy acp</code>.</p>
+  <section class="section" id="feature-map" aria-label="Interactive features on this site">
+    <div class="feature-grid">
+      <article class="card">
+        <div class="card-kicker">01 · Beta demo</div>
+        <h3>OpenCode Desktop playground</h3>
+        <p>Titlebar pill, inline composer control, popover, 8 panel cards, Home view, 14 live preferences, 10 palette commands, import and sync — all simulated and clickable.</p>
+        <div class="actions" style="margin-top:8px"><a class="btn small primary" href="#demo">Open playground</a></div>
       </article>
-      <article class="card feature">
-        <div class="ico">◎</div>
-        <h3>Dynamic catalog</h3>
-        <p>Models and reasoning variants come from <code>agy acp</code> and <code>fetchAvailableModels</code>, including limits, modalities and exact API IDs.</p>
+      <article class="card">
+        <div class="card-kicker">02 · TUI simulator</div>
+        <h3>Slash commands that respond</h3>
+        <p>Type or click commands in a working terminal simulator. It shares mode, task plan, sync, orchestrator and update state with the Desktop playground.</p>
+        <div class="actions" style="margin-top:8px"><a class="btn small" href="#tui">Try commands</a></div>
       </article>
-      <article class="card feature">
-        <div class="ico">$</div>
-        <h3>Quota &amp; equivalent cost</h3>
-        <p>See weekly quota, context/cache usage and an official-rate API cost estimate per turn, both in the TUI and through OpenCode’s <code>model.cost</code>.</p>
+      <article class="card">
+        <div class="card-kicker">03 · Delegation chain</div>
+        <h3>5 hops, artifacts and a game</h3>
+        <p>Step through the live-verified OpenCode ↔ Antigravity chain, unlock SPEC.md, HOP3_TASK.md and index.html, then play the generated offline block game.</p>
+        <div class="actions" style="margin-top:8px"><a class="btn small" href="#delegation">Run the chain</a></div>
       </article>
-      <article class="card feature">
-        <div class="ico">▣</div>
-        <h3>OpenCode Desktop app</h3>
-        <p>Titlebar pill and composer control (Above/Inside/Hidden) with live quota and Direct/ACP switching, a limits popover that opens right above the control with task plans, an ATool side panel, Home welcome card and Settings page - shipped as a native Rune GUI plugin in the same package.</p>
+      <article class="card">
+        <div class="card-kicker">04 · Install configurator</div>
+        <h3>Commands that fit your setup</h3>
+        <p>Choose OS, install method, transport and a custom config directory; copy the exact command, then follow the checklist and verification steps.</p>
+        <div class="actions" style="margin-top:8px"><a class="btn small" href="#install">Build install</a></div>
       </article>
     </div>
   </section>
 
-  <section class="section" id="commands">
+  <section class="section" id="demo" aria-label="Beta demo">
     <div class="section-head">
-      <h2>TUI integration</h2>
-      <p>Palette commands and slash commands ship together in the companion plugin, with default leader shortcuts.</p>
+      <div>
+        <div class="section-kicker">Beta • Demo</div>
+        <h2>Experience OpenCode with ATool in your browser</h2>
+        <p>A faithful, fully client-side simulation of OpenCode Desktop + ATool. Click anything: switch modes, edit task plans, import sessions, configure the orchestrator, update ATool and change every preference. <strong>Simulation only</strong> — there is no backend, no model request and no credential anywhere on this page.</p>
+      </div>
+      <div class="badge-row">
+        <span class="badge accent">Beta • Demo</span>
+        <span class="badge success">Simulation only</span>
+        <span class="badge">No credentials</span>
+      </div>
     </div>
-    <img class="media" src="tui.svg" alt="ATool command palette and slash commands preview">
-    <div class="table-wrap" style="margin-top:16px">
-      <table>
-        <thead><tr><th>Command</th><th>Shortcut</th><th>Palette entry</th><th>Purpose</th></tr></thead>
-        <tbody>
-          <tr><td><code>/agy-mode [direct|acp]</code></td><td><code>&lt;leader&gt;d</code></td><td>Antigravity: switch mode</td><td>Switch transports with a dialog or directly by argument.</td></tr>
-          <tr><td>Prompt footer <code>Direct</code> / <code>ACP</code> indicator (clickable) and prompt box model name</td><td><code>Tab</code></td><td>-</td><td>Shown only while an Antigravity model is selected; the mode indicator switches instantly without rewriting config or reloading models. Click the Antigravity model name inside the prompt text box (no extra footer badge) to open the <strong>Antigravity models</strong> panel above the composer. Use <code>&uarr;</code>/<code>&darr;</code> between models, <code>&larr;</code>/<code>&rarr;</code> between variants, <code>Enter</code> to apply and <code>Esc</code> to close; the panel only appears in the session where it was opened while an Antigravity model is active. <code>Antigravity: toggle mode</code> is hidden from the palette because it duplicates <code>Tab</code>/the badge.</td></tr>
-          <tr><td><code>/agy-task [next|session] [plan]</code></td><td><code>&lt;leader&gt;shift+t</code></td><td>Antigravity: task transport</td><td>Assigns <code>direct</code>, <code>acp</code>, a handoff plan (<code>direct-&gt;acp</code>, <code>acp-&gt;direct</code>) or alternating mode to the current session or the next new task (<code>next</code>); handoff advances after successful completion and <code>Tab</code> flips an active task plan.</td></tr>
-          <tr><td><code>/agy-import [search]</code></td><td><code>&lt;leader&gt;shift+i</code></td><td>Antigravity: import session</td><td>Browse and import complete Antigravity CLI and app/IDE conversations into new OpenCode sessions.</td></tr>
-          <tr><td><code>/agy-sync [off|cli|app|all|status|overwrite on|off]</code></td><td><code>&lt;leader&gt;shift+y</code></td><td>Antigravity: session sync</td><td>Choose which Antigravity stores to watch; auto-imports new conversations, refreshes idle linked mirrors and warns on concurrent use. <code>overwrite on</code> makes Antigravity changes replace linked OpenCode mirrors even when OpenCode edited them (paused links refresh once closed); <code>overwrite off</code> restores pause-on-conflict. Antigravity stores stay read-only.</td></tr>
-          <tr><td><code>/agy-usage</code></td><td><code>&lt;leader&gt;v</code></td><td>Antigravity: quota and usage</td><td>Structured QUOTA/SESSIONS report (bars, reset times, context, tokens, cost, cumulative, recent turns) in a centered Short/Normal/Long summary with a More info page.</td></tr>
-          <tr><td><code>/agy-stats</code></td><td><code>&lt;leader&gt;shift+v</code></td><td>Antigravity: session stats</td><td>Session-only structured report (context, tokens, cost, cumulative and recent turns), in a centered Short/Normal/Long summary with a More info page.</td></tr>
-          <tr><td><code>/agy-status</code></td><td><code>&lt;leader&gt;shift+s</code></td><td>Antigravity: provider status</td><td>Active transport, model count, <code>agy</code> path and last error.</td></tr>
-          <tr><td><code>/agy-reload</code></td><td><code>&lt;leader&gt;shift+r</code></td><td>Antigravity: reload models</td><td>Re-discover models and refresh limits, modalities and variant IDs.</td></tr>
-          <tr><td><code>/agy-update [check|install [tag]|download [tag]|notes|status|rollback|uninstall|log|openlog|help]</code></td><td><code>&lt;leader&gt;shift+u</code></td><td>Antigravity: update center</td><td>No arguments opens the centered update center; check GitHub, verify SHA-256 and install (latest or a specific tag, reusing an auto-downloaded update), download without installing, browse recent GitHub releases with full notes, view status/backups/downloaded update, roll back update (local backup or older GitHub release), uninstall ATool, and view or open the ATool log. Logs, release notes, help and usage first open a centered non-tab summary dialog with Short/Normal/Long levels and a More info button that opens the full scrollable Antigravity page.</td></tr>
-          <tr><td><code>/agy-ui</code> (aliases <code>/antigravity-ui</code>, <code>/agy-settings</code>)</td><td><code>&lt;leader&gt;shift+g</code></td><td>Antigravity: UI settings (group <strong>Antigravity</strong>)</td><td>UI-only configuration: Tab switches mode On/Off, footer badge, Model picker, Sidebar context info (visibility Always / Antigravity model only / Shortcut only, Text / Bars / Ring styles, Ring size presets Small 15&times;7 / Medium 19&times;9 / Large 23&times;11 / Extra large 29&times;15, custom Ring width 15&ndash;35 and Ring height 7&ndash;23, primary/secondary colors, Session quota %, Reset countdown, Percent format Normal/Rounded/Exact), update notifications, auto-download updates (default On), reset. <code>/agy-sidebar</code> (<code>&lt;leader&gt;shift+l</code>) toggles the sidebar block in Shortcut-only mode. Orchestrator models are variants in Switch Model instead (<code>balanced</code>, <code>quality</code>, <code>max</code>, <code>claude</code>).</td></tr>
-          <tr><td><code>/agy-direct</code>, <code>/agy-acp</code>, <code>/agy-toggle</code>, <code>/agy-task-plan [next|session] &lt;plan&gt;</code>, <code>/agy-quota</code></td><td>-</td><td>- (server commands)</td><td>Remote/mobile controls (also usable from the TUI slash menu): set global Direct/ACP, toggle, assign per-session/next-task handoff plans, or read remaining Antigravity limits. <code>/agy-quota</code> posts one compact notice per bucket (for example <code>Gemini Weekly: 71% left · 5d 1h</code>) sized for the mobile app's single-line notices. Valid commands post display-only session notices (<code>resume: false</code>) so Mobile/Web users see the change or quota without starting a model turn. Clients must use the V2 command API (<code>command.list</code> / <code>session.command</code>). ACP forwards configured MCP servers and exposes permission-gated client fs/terminal methods; Direct tool declarations are sorted for prompt-cache stability with normalized nullable/enum/allOf schemas, Gemini enum values coerced to proto strings, deterministic <code>propertyOrdering</code>, invalid boolean sub-schemas skipped, <code>functionCallingConfig.mode: "VALIDATED"</code> by default, tool-calling guidance appended to the system instruction, and structured <code>response.output</code>/<code>response.error</code> function responses. Gemini thinking levels use Google's native named levels (<code>MINIMAL</code>/<code>LOW</code>/<code>MEDIUM</code>/<code>HIGH</code>/<code>XHIGH</code>); catalog numeric metadata is normalized to those enums with no numeric 0–100 values sent.</td></tr>
-        </tbody>
-      </table>
+
+    <div class="card demo-banner">
+      <div>
+        <h3>Guided ATool walkthroughs <span class="badge accent" id="tour-count-badge">7 steps</span></h3>
+        <p id="tour-banner-text">Start the tour and press “Run this step” to see each ATool feature applied live in the simulated OpenCode window: titlebar pill, anchored popover, composer placement, task plan, session import, real-time sync and orchestrator/updates.</p>
+      </div>
+      <div class="demo-meta">
+        <div class="tour-progress">
+          <span id="tour-progress-label">Not started · 7 steps</span>
+          <div class="progress-bar" aria-hidden="true"><i id="tour-progress-bar"></i></div>
+        </div>
+        <div class="actions" style="margin-top:0">
+          <button class="btn primary small" type="button" data-action="start-tour">▶ Start guided tour</button>
+          <button class="btn small" type="button" data-action="reset-demo" title="Reset all simulated state and preferences">↺ Reset demo</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="demo-window" id="demo-window" tabindex="0" aria-label="OpenCode Desktop with ATool — Beta simulation">
+      <div class="demo-titlebar">
+        <div class="win-dots" aria-hidden="true"><i></i><i></i><i></i></div>
+        <div class="win-tabs" role="tablist" aria-label="Demo views">
+          <button type="button" class="win-tab active" role="tab" aria-selected="true" data-tab="session" data-action="demo-tab">Session</button>
+          <button type="button" class="win-tab" role="tab" aria-selected="false" data-tab="home" data-action="demo-tab">Home</button>
+        </div>
+        <span class="badge warning" title="This window is a browser simulation">Simulation</span>
+        <div class="win-title-spacer"></div>
+        <button type="button" class="titlebar-pill" id="titlebar-pill" data-action="titlebar-pill" title="ATool titlebar pill — click to switch Direct/ACP or flip the active task plan">
+          <span class="pill-mark">A</span><span>Direct · 71%</span>
+        </button>
+        <div class="demo-tools">
+          <button type="button" class="win-btn" data-action="open-palette" title="Open the ATool command palette (Ctrl+K while the demo is focused or hovered)">⌘K <span class="tool-label">Palette</span></button>
+          <button type="button" class="win-btn" id="open-settings-btn" data-action="open-settings" title="Open Settings → ATool">⚙ <span class="tool-label">Settings</span></button>
+        </div>
+      </div>
+      <div class="demo-body">
+        <div class="demo-main" id="demo-main">
+          <div class="session-view" id="session-view">
+            <div class="session-top">
+              <div class="row wrap-row">
+                <span class="session-title" id="session-title">Hola</span>
+                <span class="badge accent">Antigravity</span>
+                <span class="badge">gemini-4-neon · medium</span>
+                <span class="badge">Build</span>
+              </div>
+              <div class="row wrap-row">
+                <span id="session-meta">ATool demo · Direct · 71.2% weekly left</span>
+                <button type="button" class="win-btn" data-action="new-task" title="Start a new simulated task; applies any pending 'Next task' plan">＋ New task</button>
+              </div>
+            </div>
+            <div class="chat" id="chat" aria-live="polite">
+              <div class="msg user">Hola</div>
+              <div class="msg assistant">¡Hola! ¿En qué te puedo ayudar hoy?</div>
+            </div>
+            <div class="prompt-row" aria-label="Example simulated prompts">
+              <span class="prompt-label">Try:</span>
+              <button type="button" class="prompt-chip" data-action="demo-prompt" data-prompt="Check quota">Check quota</button>
+              <button type="button" class="prompt-chip" data-action="demo-prompt" data-prompt="Explain ACP mode">Explain ACP mode</button>
+              <button type="button" class="prompt-chip" data-action="demo-prompt" data-prompt="Show task plan">Show task plan</button>
+              <button type="button" class="prompt-chip" data-action="demo-prompt" data-prompt="What is syncing?">What is syncing?</button>
+            </div>
+            <div class="composer-zone" id="composer-zone">
+              <div class="composer-above" id="composer-above"></div>
+              <div class="composer-box">
+                <textarea id="composer-input" rows="2" placeholder="Ask OpenCode anything… (simulated — try “Explain ACP mode” or “Check quota”)" aria-label="Message OpenCode (simulation)"></textarea>
+                <div class="composer-toolbar">
+                  <span class="tool-pill model">◇ Build · Gemini 4 Neon (Antigravity)</span>
+                  <span class="composer-slot" id="composer-slot"></span>
+                  <span class="spacer"></span>
+                  <span class="tool-pill" id="context-pill" title="Simulated context usage">Context 6.3k</span>
+                  <button type="button" class="send-btn" data-action="demo-send" aria-label="Send message (simulation)">↑</button>
+                </div>
+              </div>
+              <p class="panel-hint" style="margin:7px 2px 0">Simulation only — pressing send never contacts a model. The guided tour and every panel control are fully interactive.</p>
+            </div>
+          </div>
+          <div class="home-view hidden" id="home-view"></div>
+          <div class="popover" id="quota-popover" role="dialog" aria-label="ATool limits and mode" hidden></div>
+          <div class="tour-bubble hidden" id="tour-bubble" role="status"></div>
+        </div>
+        <aside class="panel" id="demo-panel" aria-label="ATool side panel">
+          <div class="panel-inner" id="panel-mount">
+            <p class="empty-note">Loading the ATool panel simulation…</p>
+          </div>
+        </aside>
+      </div>
+      <div class="toast-stack" id="toast-stack" aria-live="polite"></div>
+      <div class="modal-backdrop hidden" id="settings-modal"></div>
+      <div class="modal-backdrop hidden" id="palette-modal"></div>
+    </div>
+
+    <div class="callout small" style="margin-top:14px">
+      <strong>About this Beta • Demo:</strong> every control in the window above is a browser simulation designed to teach ATool's real workflows. It does not run OpenCode, execute shell commands, download updates, contact GitHub or call any model. Preferences, checklist items and tour progress are stored only in your browser's <code>localStorage</code>; use <strong>Reset demo</strong> to clear them.
     </div>
   </section>
 
-  <section class="section" id="desktop">
+  <section class="section" id="delegation" aria-label="Delegation without MCP">
     <div class="section-head">
-      <h2>OpenCode Desktop app</h2>
-      <p>The same package ships a native Rune GUI plugin (<code>./gui-experimental</code>, contract 1.22, capability <code>server-rpc</code> only). Approve <strong>ATool</strong> once on first launch.</p>
+      <div>
+        <div class="section-kicker">Delegation without MCP</div>
+        <h2>Run the 5-hop OpenCode ↔ Antigravity chain</h2>
+        <p>This is the chain that was live-verified for v0.5.1: OpenCode → Antigravity → OpenCode → Antigravity → OpenCode. Step through it to unlock the real workspace artifacts and play the generated game.</p>
+      </div>
+      <div class="badge-row">
+        <span class="badge success">ToS-compliant</span>
+        <span class="badge">Live-verified in 119 s</span>
+        <span class="badge accent">Simulated here</span>
+      </div>
     </div>
-    <div class="grid-3">
-      <article class="card feature">
-        <div class="ico">↕</div>
-        <h3>Titlebar + inline composer control</h3>
-        <p><code>Direct · 71%</code> in the titlebar toggles Direct/ACP, or flips the active task plan; choose <code>Both</code>, <code>Mode</code> or <code>Quota</code>. <strong>Composer control</strong> can place ATool <code>Above</code> the text box, <code>Inside</code> the composer toolbar next to the model picker (default) or <code>Hidden</code>; its content can be <code>Full</code>, <code>Compact</code>, <code>Quota</code> or <code>Icon</code>, and the popover opens right above the control.</p>
-      </article>
-      <article class="card feature">
-        <div class="ico">▤</div>
-        <h3>ATool panel + Home card</h3>
-        <p>The side panel shows mode, a <strong>Task plan</strong> editor (session or next task; Off/Direct/ACP and handoff plans), an <strong>Antigravity sessions</strong> card (session import browser plus real-time sync with stores and overwrite mirror toggle), available/consumed limits, session context/tokens/cache/API cost, provider status, an <strong>Orchestrator</strong> card (planner/executor model and effort selects written to Antigravity CLI settings) and a full <strong>Update center</strong> (download, install, rollback, release-notes browser, log viewer, uninstall with confirmation). Home adds a welcome card with quota mini-cards, Direct/ACP, reload, settings and docs, plus an automatic one-time Welcome to ATool dialog after install/update (no manual command) and a Post quota summary to chat command.</p>
-      </article>
-      <article class="card feature">
-        <div class="ico">⚙</div>
-        <h3>14 preferences + palette</h3>
-        <p>Settings &rarr; ATool customizes Titlebar status/content, composer control (<code>Above</code>/<code>Inside</code>/<code>Hidden</code>) and content, Home card, layout density (Comfortable/Compact), primary quota metric (Weekly/5-hour/Lowest), precision, disabled buckets, auto-refresh interval (15s-5m) and panel sections. <code>Ctrl+K</code> lists ten ATool commands (mode, refresh, panel, reload models, settings, check/download/install/rollback update, Post quota summary) and every preference. On Remote/Mobile, <code>/agy-quota</code> posts the limits into chat; <code>/agy-sync overwrite on</code> lets Antigravity replace linked OpenCode mirrors.</p>
-      </article>
-      <article class="card feature">
-        <div class="ico">&#8644;</div>
-        <h3>Delegation without MCP</h3>
-        <p><code>antigravity_delegate</code> lets OpenCode hand a task to Antigravity (<code>agy --print</code>, e.g. <code>gemini-helium-low</code>), and the bundled <code>opencode-delegate</code> Antigravity skill runs a fresh <code>opencode run</code> in its terminal for the way back. The full chain <code>OpenCode &rarr; Antigravity &rarr; OpenCode &rarr; Antigravity &rarr; OpenCode</code> was verified live building a playable offline Minecraft-like 2D block game. ACP (<code>agy acp</code>), headless delegation and skills are permitted by Antigravity's terms; <strong>Direct mode</strong> (Antigravity OAuth inside OpenCode's loop) is not ToS-compliant, so use ACP or an official Google AI Studio/Vertex API key for compliant direct-style access.</p>
-      </article>
-    </div>
-  </section>
-
-  <section class="section" id="install">
-    <div class="section-head">
-      <h2>Install</h2>
-      <p>Windows, Linux and macOS. Node.js 18+ required. No administrator rights required.</p>
-    </div>
-    <div class="two-col">
+    <div class="delegation-grid">
       <div class="card">
-        <h3 style="margin:0 0 4px">Quick start</h3>
-        <p style="margin:0;color:var(--muted-2);font-size:14px">Prerequisites: Node.js 18+, OpenCode V2 (tested 2.6.5), Antigravity CLI <code>agy &gt;= 1.5</code> on PATH, signed in with <code>agy login</code>. On Linux, install <code>secret-tool</code> (<code>libsecret-tools</code>) or set <code>ANTIGRAVITY_CREDENTIAL_JSON</code>.</p>
-        <div class="code-wrap">
+        <div class="row between wrap-row" style="margin-bottom:10px">
+          <div>
+            <div class="card-kicker" style="margin-bottom:2px">Interactive chain</div>
+            <h3 style="margin:0;font-size:16px">Five hops, three artifacts, one playable result</h3>
+          </div>
+          <span class="badge accent" id="delegation-counter">0 / 5 hops</span>
+        </div>
+        <div class="chain" id="delegation-chain" aria-label="Delegation hops"></div>
+        <div class="delegation-controls">
+          <label class="small muted" for="delegation-model">Model shown for hops 2 &amp; 4</label>
+          <select id="delegation-model" aria-label="Antigravity model shown for hops 2 and 4">
+            <option value="gemini-helium-low" selected>Gemini Helium · Low</option>
+            <option value="gemini-helium-medium">Gemini Helium · Medium</option>
+            <option value="gemini-4-neon-medium">Gemini 4 Neon · Medium</option>
+            <option value="claude-sonnet-5-5-low">Claude Sonnet 5.5 · Low</option>
+          </select>
+          <button class="btn small primary" type="button" data-action="delegation-play" id="delegation-play-btn">Run chain</button>
+          <button class="btn small" type="button" data-action="delegation-step" id="delegation-step-btn">Step</button>
+          <button class="btn small ghost" type="button" data-action="delegation-reset">Reset</button>
+        </div>
+        <div class="delegation-log" id="delegation-log" aria-live="polite"></div>
+        <div class="panel-hint" style="margin-top:10px;color:var(--muted-2)">Real artifacts from the live test workspace (unlock as simulated hops finish):</div>
+        <div class="artifact-grid" id="delegation-artifacts"></div>
+        <div class="artifact-preview" id="artifact-preview"></div>
+        <div id="delegation-game"></div>
+      </div>
+      <div class="stack">
+        <article class="card">
+          <div class="card-kicker">How the chain fits together</div>
+          <h3 style="margin:0 0 8px;font-size:16px">No MCP server, no proxy — just two tools</h3>
+          <ol class="notes" style="margin-top:0;padding-left:20px;color:var(--muted-2);font-size:13px;display:grid;gap:7px">
+            <li><strong>OpenCode → Antigravity:</strong> the server plugin registers <code>antigravity_delegate</code>, which runs <code>agy --print --output-format json</code> in a workspace and returns the final text with usage, conversation id and status. <code>allowCommands</code> defaults to <code>false</code>; <code>depth</code> is capped at 4.</li>
+            <li><strong>Antigravity → OpenCode:</strong> the installer adds the <code>atool-opencode-bridge</code> Antigravity plugin with the <code>opencode-delegate</code> skill. It runs <code>scripts/opencode-delegate.mjs</code>, which starts a fresh <code>opencode run --format json --auto</code> and prints only the final answer.</li>
+            <li><strong>Result:</strong> in the live test, hop 4 wrote a playable offline 2D block-sandbox game (<code>index.html</code>, 32,689 bytes) in 119.4 s. ACP, headless delegation and skills are permitted by Antigravity's terms.</li>
+          </ol>
+        </article>
+        <article class="card">
+          <div class="card-kicker">Try the real thing locally</div>
+          <p class="small muted" style="margin:0 0 8px">The installer sets up the <code>antigravity_delegate</code> tool and the reverse bridge. Inspect <code>agy plugin list</code>, then ask OpenCode to delegate a task to Antigravity — or follow the guide.</p>
+          <div class="actions" style="margin-top:0">
+            <a class="btn small" href="#install">Install ATool</a>
+            <a class="btn small ghost" href="https://github.com/jx-0-rx/ATool/tree/main/app/antigravity-plugin" target="_blank" rel="noreferrer">Bridge plugin source</a>
+          </div>
+        </article>
+        <div class="callout small">
+          <strong>Permissions stay explicit.</strong> Headless Antigravity can edit files in the chosen workspace with <code>allowCommands: false</code>, but terminal commands are denied. Set <code>allowCommands: true</code> only when you explicitly authorize terminal use (for example so Antigravity can call OpenCode back).
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="tui" aria-label="TUI command simulator">
+    <div class="section-head">
+      <div>
+        <div class="section-kicker">TUI simulator</div>
+        <h2>Drive ATool from the keyboard</h2>
+        <p>A simulated ATool TUI terminal. Pick a command from the browser or type it yourself. State is shared with the Desktop Beta demo above: change the mode here and the titlebar pill, popover and panel update too. <strong>Simulation only.</strong></p>
+      </div>
+      <div class="badge-row">
+        <span class="badge accent">Shared state with Desktop demo</span>
+        <span class="badge warning">Simulation</span>
+      </div>
+    </div>
+    <div class="tui-grid">
+      <div class="card">
+        <div class="card-kicker">Slash command browser</div>
+        <h3 style="margin:0 0 8px;font-size:16px">Search and run ATool commands</h3>
+        <input class="cmd-search" id="cmd-search" type="search" placeholder="Filter commands — try “sync”, “quota”, “task”, “update”…" aria-label="Filter TUI commands" autocomplete="off">
+        <div class="cmd-list" id="cmd-list" role="list"></div>
+        <div class="cmd-detail" id="cmd-detail" aria-live="polite"></div>
+        <p class="small muted" style="margin:10px 0 0">Click any chip to run it in the terminal. Use <code>help</code> for the full list. Try <code>/agy-intro</code> to see how v0.5.1 handles the removed manual command.</p>
+      </div>
+      <div class="terminal" aria-label="Simulated ATool TUI terminal">
+        <div class="terminal-head">
+          <span class="term-tag">atool-tui</span>
+          <span>~/project</span>
+          <span class="spacer"></span>
+          <span>local · simulated</span>
+        </div>
+        <div class="terminal-body" id="terminal-body" aria-live="polite"></div>
+        <form class="terminal-input-row" id="tui-form" autocomplete="off">
+          <span aria-hidden="true">›</span>
+          <input class="terminal-input" id="tui-input" type="text" placeholder="Type /agy-status, /agy-usage, /agy-sync status, help…" aria-label="TUI command input">
+          <button class="btn small" type="submit">Run</button>
+          <button class="btn small ghost" type="button" data-action="tui-clear">Clear</button>
+        </form>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="install" aria-label="Install configurator">
+    <div class="section-head">
+      <div>
+        <div class="section-kicker">Install</div>
+        <h2>Build your install command</h2>
+        <p>Windows, Linux and macOS. Node.js 18+ required, no administrator rights. Choose your options and copy a ready-to-run command. The configurator generates the exact command for your selection; nothing is executed on this page.</p>
+      </div>
+      <div class="badge-row">
+        <span class="badge accent">v0.5.1</span>
+        <span class="badge">No admin required</span>
+      </div>
+    </div>
+    <div class="install-grid">
+      <div class="card install-controls">
+        <div class="control-block">
+          <span class="label" id="os-label">1 · Operating system</span>
+          <div class="tab-row" role="group" aria-labelledby="os-label">
+            <button type="button" class="tab-btn active" data-action="install-os" data-os="windows">Windows</button>
+            <button type="button" class="tab-btn" data-action="install-os" data-os="linux">Linux</button>
+            <button type="button" class="tab-btn" data-action="install-os" data-os="macos">macOS</button>
+          </div>
+        </div>
+        <div class="control-block">
+          <span class="label" id="method-label">2 · Install method</span>
+          <div class="tab-row" role="group" aria-labelledby="method-label">
+            <button type="button" class="tab-btn active" data-action="install-method" data-method="online">One-line online</button>
+            <button type="button" class="tab-btn" data-action="install-method" data-method="git">Git clone</button>
+            <button type="button" class="tab-btn" data-action="install-method" data-method="archive">Release archive</button>
+          </div>
+        </div>
+        <div class="control-block">
+          <span class="label" id="transport-label">3 · Initial transport</span>
+          <div class="tab-row" role="group" aria-labelledby="transport-label">
+            <button type="button" class="tab-btn active" data-action="install-transport" data-transport="current">Keep current</button>
+            <button type="button" class="tab-btn" data-action="install-transport" data-transport="acp">ACP · ToS-compliant</button>
+            <button type="button" class="tab-btn" data-action="install-transport" data-transport="direct">Direct · not ToS-compliant</button>
+          </div>
+        </div>
+        <div class="control-block">
+          <label class="label" for="install-config-dir">4 · Custom config directory (optional)</label>
+          <input class="text-input" id="install-config-dir" type="text" placeholder="e.g. /home/me/.config/opencode (default: OpenCode config dir)" autocomplete="off" spellcheck="false">
+        </div>
+        <p class="small muted" id="install-transport-note" style="margin:0">The one-line installer needs no flags. Pick a transport or custom config directory to pass them as environment variables, or change the mode later with /agy-mode or the Desktop pill.</p>
+        <div class="callout small" style="margin-top:0">Direct is the default on a fresh install, but it is <strong>not ToS-compliant</strong> with Antigravity OAuth. Choose <strong>ACP</strong> to stay within Antigravity's terms, or use an official Gemini API key for a direct-style loop.</div>
+      </div>
+      <div class="stack">
+        <div class="card code-card">
+          <div class="card-kicker">Your command</div>
           <button class="copy-btn" type="button" data-copy="install-code">Copy</button>
-          <pre id="install-code">git clone https://github.com/jx-0-rx/ATool.git
-cd ATool
-node install.mjs install</pre>
+          <pre id="install-code">powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://jx-0-rx.github.io/ATool/install-online.ps1 | iex"</pre>
         </div>
-        <p style="margin:12px 0 0;color:var(--muted);font-size:13px">The cross-platform installer backs up <code>opencode.json</code>/<code>opencode.jsonc</code>, copies the app (including the Desktop <code>gui/</code> part) to <code>~/.config/opencode/antigravity-local</code>, links it at <code>~/.config/opencode/node_modules/opencode-antigravity-local</code> for OpenCode Desktop, configures the <code>aisdk:antigravity-local</code> provider/plugin (migrating older <code>file://</code> provider entries) and reloads OpenCode. Wrappers: <code>install.ps1</code> (Windows), <code>install.sh</code> (Linux/macOS). On the first Desktop launch, approve <strong>ATool</strong> (it requests only <code>server-rpc</code>).</p>
-      </div>
-      <div class="card">
-        <h3 style="margin:0 0 4px">Verify</h3>
-        <div class="code-wrap">
-          <button class="copy-btn" type="button" data-copy="verify-code">Copy</button>
-          <pre id="verify-code">opencode models
-opencode run -m antigravity/gemini-helium "hi"
-node install.mjs check</pre>
+        <div class="card">
+          <div class="card-kicker">Setup checklist</div>
+          <div class="checklist">
+            <label class="check-item"><input type="checkbox" data-check="install"><span><strong>Install ATool.</strong> Run the command above and let the installer back up <code>opencode.json</code>, link the package and reload OpenCode.</span></label>
+            <label class="check-item"><input type="checkbox" data-check="models"><span><strong>Verify models.</strong> Run <code>opencode models</code> and confirm <code>antigravity/*</code> models appear (availability depends on your plan).</span></label>
+            <label class="check-item"><input type="checkbox" data-check="desktop"><span><strong>Approve Desktop.</strong> Open OpenCode Desktop and approve <strong>ATool</strong> once (it requests only <code>server-rpc</code>).</span></label>
+            <label class="check-item"><input type="checkbox" data-check="settings"><span><strong>Try the surfaces.</strong> Use the titlebar pill, composer control, ATool side panel, Home card and Settings → ATool; run <code>/agy-status</code> in the TUI.</span></label>
+            <label class="check-item"><input type="checkbox" data-check="tos"><span><strong>Pick a compliant path.</strong> Use ACP (<code>/agy-mode acp</code>), delegation or an official Gemini API key. Avoid Direct mode with Antigravity OAuth.</span></label>
+          </div>
+          <p class="small muted" style="margin:10px 0 0">Checklist progress is saved only in this browser's <code>localStorage</code>.</p>
         </div>
-        <ul class="checks">
-          <li>Models appear under <code>antigravity/*</code></li>
-          <li>Switch transports with <code>/agy-mode</code>, <code>Tab</code> or the prompt footer <code>Direct</code>/<code>ACP</code> indicator</li>
-          <li>Inspect quota/cost with <code>/agy-usage</code></li>
-          <li>OpenCode Desktop: approve <strong>ATool</strong> once, then use the titlebar pill, the composer control (<code>Above</code>/<code>Inside</code>/<code>Hidden</code>), ATool panel, Home card and Settings &rarr; ATool</li>
-          <li>Diagnostics with <code>check.ps1</code>/<code>check.sh</code> and <code>/agy-status</code> (including the Desktop GUI package link)</li>
-        </ul>
       </div>
     </div>
-  </section>
 
-  <section class="section" id="agents">
-    <div class="section-head">
-      <h2>Install with an AI agent</h2>
-      <p>One-line installers; no manual config editing.</p>
-    </div>
-    <div class="card">
-      <p style="margin:0;color:var(--muted-2);font-size:14px">The online installer downloads the latest release archive (<code>ATool.zip</code> on Windows, <code>ATool.tar.gz</code> on Linux/macOS), extracts it, runs <code>install.mjs</code> and cleans up. Give this command to an AI coding agent, or run it yourself:</p>
-      <p style="margin:14px 0 4px;color:var(--muted);font-size:12px;font-weight:600;letter-spacing:.04em">WINDOWS POWERSHELL</p>
-      <div class="code-wrap">
+    <div class="install-online-grid">
+      <div class="card code-card">
+        <div class="card-kicker">One-line installer · Windows PowerShell</div>
         <button class="copy-btn" type="button" data-copy="online-install-win">Copy</button>
         <pre id="online-install-win">powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://jx-0-rx.github.io/ATool/install-online.ps1 | iex"</pre>
+        <p class="small muted" style="margin:9px 0 0">Downloads <code>ATool.zip</code> from the latest release, extracts it, runs <code>install.mjs install</code> and cleans up.</p>
       </div>
-      <p style="margin:14px 0 4px;color:var(--muted);font-size:12px;font-weight:600;letter-spacing:.04em">LINUX / MACOS</p>
-      <div class="code-wrap">
+      <div class="card code-card">
+        <div class="card-kicker">One-line installer · Linux / macOS</div>
         <button class="copy-btn" type="button" data-copy="online-install-unix">Copy</button>
         <pre id="online-install-unix">curl -fsSL https://jx-0-rx.github.io/ATool/install-online.sh | bash</pre>
+        <p class="small muted" style="margin:9px 0 0">Downloads <code>ATool.tar.gz</code>, extracts it, runs <code>install.mjs install</code> and cleans up. On Linux, install <code>secret-tool</code> (<code>libsecret-tools</code>) or set <code>ANTIGRAVITY_CREDENTIAL_JSON</code>.</p>
       </div>
-      <div class="actions">
-        <a class="btn" href="llms.txt">llms.txt</a>
-        <a class="btn" href="agent-install.md">Agent install guide</a>
-        <a class="btn" href="https://github.com/jx-0-rx/ATool/blob/main/AGENTS.md" target="_blank" rel="noreferrer">AGENTS.md</a>
-      </div>
-    </div>
-  </section>
-
-  <section class="section" id="architecture">
-    <div class="section-head">
-      <h2>How it works</h2>
-      <p>One local package, two execution paths.</p>
-    </div>
-    <img class="media" src="architecture.svg" alt="ATool architecture diagram">
-    <div class="grid-2" style="margin-top:16px">
-      <div class="card">
-        <h3 style="margin:0 0 8px">Direct (default)</h3>
-        <p style="margin:0;color:var(--muted-2);font-size:14px">OpenCode owns the harness: system prompt, tools/MCP, plans, compaction, context and usage. The provider translates requests and SSE events through the Cloud Code endpoints used by <code>agy</code>.</p>
+      <div class="card code-card">
+        <div class="card-kicker">Verify after install</div>
+        <button class="copy-btn" type="button" data-copy="verify-code">Copy</button>
+        <pre id="verify-code">opencode models
+opencode run -m antigravity/gemini-helium "hi"
+node install.mjs check</pre>
+        <p class="small muted" style="margin:9px 0 0"><code>node install.mjs check</code> is available from a repository clone or extracted archive.</p>
       </div>
       <div class="card">
-        <h3 style="margin:0 0 8px">ACP (fallback)</h3>
-        <p style="margin:0;color:var(--muted-2);font-size:14px"><code>agy acp</code> runs its own agent loop, tools and session. ATool bridges permissions, forwards configured MCP servers, exposes permission-gated client filesystem/terminal methods, keeps the model catalog in sync and records usage statistics.</p>
-      </div>
-    </div>
-  </section>
-
-  <section class="section" id="icons">
-    <div class="section-head">
-      <h2>Icons</h2>
-      <p>Monochrome 24×24 SVG shapes derived from the original provider logos. Model entries also expose OpenCode's <code>canonical</code> provider ID (<code>google</code>, <code>anthropic</code>, <code>openai</code>) so Remote/mobile clients draw the maker logo for custom providers.</p>
-    </div>
-    <img class="media" src="icons.svg" alt="Antigravity, Gemini, Claude and OpenAI icon shapes">
-    <div class="actions">
-      <a class="btn" href="icons-preview.html">Open interactive icon preview</a>
-      <a class="btn" href="https://github.com/jx-0-rx/ATool/tree/main/app/assets/icons" target="_blank" rel="noreferrer">Browse SVG files</a>
-    </div>
-  </section>
-
-  <section class="section" id="notes">
-    <div class="section-head">
-      <h2>Honest notes</h2>
-      <p>What works today and what to expect.</p>
-    </div>
-    <div class="two-col">
-      <div class="card">
-        <h3 style="margin:0 0 8px">Current scope</h3>
-        <ul class="notes">
-          <li>Cross-platform installer for Windows, Linux and macOS (Node.js 18+). Linux credential access uses <code>secret-tool</code>/<code>libsecret-tools</code>; macOS uses Keychain; <code>ANTIGRAVITY_CREDENTIAL_JSON</code> works everywhere as an override.</li>
-          <li>Model access depends on your Antigravity plan. Claude/GPT codecs are implemented and tested against a fake Cloud Code server, but were not live-validated on a paid plan here.</li>
-          <li>Reuses the existing <code>agy</code> OAuth credential from the OS keychain; no tokens are written to project files.</li>
-          <li>Cost is an official-rate API equivalent, not Antigravity subscription billing.</li>
+        <div class="card-kicker">Prerequisites</div>
+        <ul class="notes" style="margin-top:4px">
+          <li>Node.js 18 or newer on <code>PATH</code>.</li>
+          <li>OpenCode V2 (tested with 2.6.5; Desktop GUI validated with OpenCode 2.6.6 and Desktop 1.1.1).</li>
+          <li>Antigravity CLI <code>agy</code> &gt;= 1.5 on <code>PATH</code>, signed in with <code>agy login</code>.</li>
+          <li>Linux: <code>secret-tool</code> from <code>libsecret-tools</code>, or <code>ANTIGRAVITY_CREDENTIAL_JSON</code>.</li>
+          <li>No administrator rights required.</li>
         </ul>
       </div>
-      <div class="callout">
-        <strong>Unofficial project.</strong> ATool is not affiliated with Google or OpenCode. Direct mode uses internal Cloud Code endpoints that can change without notice; Antigravity ToS compliance has not been audited. Use at your own discretion.
+    </div>
+  </section>
+
+  <section class="section" id="guide" aria-label="ATool guide and onboarding">
+    <div class="section-head">
+      <div>
+        <div class="section-kicker">ATool guide</div>
+        <h2>Onboarding, step by step</h2>
+        <p>New to ATool? Follow this path. Each step links to the interactive surface or document that explains it, and the Beta demo mirrors the real Desktop and TUI behavior.</p>
       </div>
+      <div class="badge-row">
+        <span class="badge accent">Start here</span>
+      </div>
+    </div>
+    <div class="guide-grid">
+      <a class="card doc-card" href="#tos">
+        <span class="doc-tag">STEP 01</span>
+        <h3>Choose a compliant path</h3>
+        <p>ACP via <code>agy acp</code>, headless delegation and official Gemini API keys are allowed. Direct mode with Antigravity OAuth is not ToS-compliant.</p>
+      </a>
+      <a class="card doc-card" href="#install">
+        <span class="doc-tag">STEP 02</span>
+        <h3>Install and verify</h3>
+        <p>Run the one-line installer or build a custom command, then confirm models with <code>opencode models</code> and <code>/agy-status</code>.</p>
+      </a>
+      <a class="card doc-card" href="#demo">
+        <span class="doc-tag">STEP 03</span>
+        <h3>Practice in the Beta demo</h3>
+        <p>Take the guided tour through the Desktop surfaces: pill, popover, placement, task plans, import, sync, orchestrator and updates.</p>
+      </a>
+      <a class="card doc-card" href="#tui">
+        <span class="doc-tag">STEP 04</span>
+        <h3>Learn the commands</h3>
+        <p>Filter the slash commands and run them in the simulator. The Desktop demo and the TUI share the same simulated state.</p>
+      </a>
+      <a class="card doc-card" href="#delegation">
+        <span class="doc-tag">STEP 05</span>
+        <h3>Delegate between agents</h3>
+        <p>Step through the 5-hop chain to see <code>antigravity_delegate</code> and <code>opencode-delegate</code> cooperating, then read the real artifacts.</p>
+      </a>
+      <a class="card doc-card" href="#architecture">
+        <span class="doc-tag">STEP 06</span>
+        <h3>Understand the architecture</h3>
+        <p>One local package, two execution paths: OpenCode owns the loop in Direct, while ACP runs the Antigravity harness and bridges permissions, MCP and files.</p>
+      </a>
+    </div>
+
+    <div class="stack" style="margin-top:14px">
+      <article class="card">
+        <div class="card-kicker">Documentation</div>
+        <div class="guide-grid" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr))">
+          <a class="doc-card" href="llms.txt"><span class="doc-tag">TXT</span><h3>llms.txt</h3><p>Machine-readable install and feature guide for AI agents.</p></a>
+          <a class="doc-card" href="agent-install.md"><span class="doc-tag">MD</span><h3>Agent install guide</h3><p>Step-by-step install and verification instructions for coding agents.</p></a>
+          <a class="doc-card" href="https://github.com/jx-0-rx/ATool/blob/main/README.md" target="_blank" rel="noreferrer"><span class="doc-tag">README</span><h3>Full reference</h3><p>Every command, RPC, feature and compatibility note.</p></a>
+          <a class="doc-card" href="https://github.com/jx-0-rx/ATool/blob/main/CHANGELOG.md" target="_blank" rel="noreferrer"><span class="doc-tag">CHANGELOG</span><h3>Release history</h3><p>What changed in v0.5.1 and earlier releases.</p></a>
+          <a class="doc-card" href="icons-preview.html"><span class="doc-tag">ICONS</span><h3>Icon preview</h3><p>Monochrome 24×24 provider marks (Antigravity, Gemini, Claude, OpenAI) with copyable SVG.</p></a>
+          <a class="doc-card" href="https://github.com/jx-0-rx/ATool/blob/main/AGENTS.md" target="_blank" rel="noreferrer"><span class="doc-tag">AGENTS</span><h3>Agent guide</h3><p>Repository rules and install notes for AI coding agents.</p></a>
+        </div>
+      </article>
+      <article class="card">
+        <div class="card-kicker">Desktop vs TUI parity</div>
+        <h3 style="margin:0 0 8px;font-size:16px">Almost everything works in both places</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Area</th><th>Desktop GUI</th><th>TUI</th></tr></thead>
+            <tbody>
+              <tr><td>Mode, task plans, quota, orchestrator, updates</td><td>Titlebar pill, composer control, side panel, palette</td><td>Slash commands, palette, prompt indicator</td></tr>
+              <tr><td>Session import and real-time sync</td><td>ATool panel → Antigravity sessions</td><td><code>/agy-import</code>, <code>/agy-sync</code></td></tr>
+              <tr><td>Remote/mobile commands</td><td>Equivalent palette actions</td><td><code>/agy-quota</code> and server commands</td></tr>
+              <tr><td>Welcome intro</td><td>Automatic once per version</td><td>Automatic once per version (no command)</td></tr>
+              <tr><td>TUI appearance, sidebar, footer badge, model picker</td><td>—</td><td><code>/agy-ui</code>, <code>/agy-sidebar</code></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </article>
+    </div>
+  </section>
+
+  <section class="section" id="tos" aria-label="Terms of Service boundary">
+    <div class="section-head">
+      <div>
+        <div class="section-kicker">Honest notes</div>
+        <h2>What is ToS-compliant — and what is not</h2>
+        <p>ATool is an unofficial community project, not affiliated with Google or OpenCode. Google's Antigravity Additional Terms draw a clear line; this site and the demo never present Direct mode as compliant.</p>
+      </div>
+      <div class="badge-row">
+        <span class="badge danger">Direct OAuth is not ToS-compliant</span>
+        <span class="badge success">ACP · Delegation · Official API</span>
+      </div>
+    </div>
+    <div class="mode-grid">
+      <article class="card mode-card">
+        <div class="badge-row"><span class="badge success">ToS-compliant</span></div>
+        <h3>ACP · <code>agy acp</code></h3>
+        <p>The unmodified Antigravity harness runs its own loop, tools and session; OpenCode is the client UI. ATool bridges permissions, MCP servers, client filesystem/terminal requests and usage stats.</p>
+        <ul>
+          <li>Uses your Antigravity plan through the official runtime</li>
+          <li>Works today with <code>/agy-mode acp</code> or the Desktop pill</li>
+          <li>This is the supported route for Antigravity models inside OpenCode</li>
+        </ul>
+      </article>
+      <article class="card mode-card">
+        <div class="badge-row"><span class="badge success">ToS-compliant</span></div>
+        <h3>Delegation without MCP</h3>
+        <p>OpenCode stays the main agent and calls <code>antigravity_delegate</code> (<code>agy --print</code>) for Antigravity tasks; the <code>opencode-delegate</code> bridge lets Antigravity call OpenCode back.</p>
+        <ul>
+          <li>No proxy, no model-picker integration, no MCP server required</li>
+          <li>Permissions are explicit; <code>depth</code> is capped at 4</li>
+          <li>Live-verified 5-hop chain producing a playable game</li>
+        </ul>
+      </article>
+      <article class="card mode-card">
+        <div class="badge-row"><span class="badge success">ToS-compliant · API billing</span></div>
+        <h3>Official Gemini API</h3>
+        <p>For a fully direct-style loop where OpenCode owns the system prompt, tools, streaming and compaction, use a Google AI Studio Gemini API key or Vertex AI.</p>
+        <ul>
+          <li>Billed at API rates, not against Antigravity quota</li>
+          <li>Gemini models only</li>
+          <li>No Antigravity OAuth token is sent from OpenCode's loop</li>
+        </ul>
+      </article>
+      <article class="card mode-card" style="border-color:rgba(248,113,113,.42)">
+        <div class="badge-row"><span class="badge danger">Not ToS-compliant</span></div>
+        <h3>Direct mode (Antigravity OAuth)</h3>
+        <p>Direct keeps OpenCode's harness, tools, MCP, plans, compaction and cache affinity, then calls Antigravity Cloud Code endpoints with the local Antigravity OAuth credential. It still exists in ATool as the technical default, but it is your choice and your risk.</p>
+        <ul>
+          <li>Antigravity Additional Terms §6 prohibit using those credentials in third-party software outside the official runtime</li>
+          <li>Header changes or client spoofing do not fix this; ATool does not claim otherwise</li>
+          <li>It uses the same Antigravity quota and does not bypass plan limits</li>
+          <li>Internal endpoints can change without notice</li>
+        </ul>
+      </article>
+    </div>
+    <div class="callout danger" style="margin-top:14px">
+      <strong>Use at your own discretion.</strong> If compliance matters to you, select <strong>ACP</strong> in the installer or with <code>/agy-mode acp</code> / the Desktop pill, use delegation, or configure an official Google AI Studio or Vertex AI key. ATool does not spoof clients, bypass quotas or hide from provider detection.
+    </div>
+  </section>
+
+  <section class="section" id="architecture" aria-label="Architecture">
+    <div class="section-head">
+      <div>
+        <div class="section-kicker">How it works</div>
+        <h2>One local package, two execution paths</h2>
+        <p>OpenCode loads ATool as an AI SDK provider and a companion plugin. The same package also ships the Desktop GUI plugin (<code>./gui-experimental</code>, Rune contract 1.22, <code>server-rpc</code> only) and the Antigravity delegation bridge.</p>
+      </div>
+      <div class="badge-row"><span class="badge accent">Local-first</span><span class="badge">No dependencies added to your project</span></div>
+    </div>
+    <img class="media" src="architecture.svg" alt="ATool architecture: OpenCode, provider, companion plugin, agy CLI and Cloud Code">
+    <div class="grid-2" style="margin-top:16px">
+      <article class="card">
+        <div class="card-kicker">Direct path</div>
+        <h3 style="margin:0 0 8px;font-size:16px">OpenCode owns the harness</h3>
+        <p class="small muted" style="margin:0 0 8px">The provider translates requests, tools and SSE events through the Cloud Code endpoints used by <code>agy</code>. System prompt, tools/MCP, plans, compaction, retries and usage stay in OpenCode; typed failures let OpenCode retry, compact and trim media. <strong>Not ToS-compliant with Antigravity OAuth</strong> — use an official Gemini API key if you want this style of loop compliantly.</p>
+        <a class="btn small" href="#tos">Read the ToS boundary</a>
+      </article>
+      <article class="card">
+        <div class="card-kicker">ACP path</div>
+        <h3 style="margin:0 0 8px;font-size:16px">Antigravity keeps its harness</h3>
+        <p class="small muted" style="margin:0 0 8px"><code>agy acp</code> runs its own agent loop, tools and session. ATool bridges permissions, forwards configured MCP servers, exposes permission-gated client filesystem and terminal methods, keeps the model catalog in sync and records usage statistics.</p>
+        <a class="btn small primary" href="#demo">See ACP in the demo</a>
+      </article>
+    </div>
+    <div class="art-strip" style="margin-top:16px">
+      <figure>
+        <img src="intro.svg" alt="Welcome to ATool — automatic intro shown once after install or update">
+        <figcaption>The automatic Welcome to ATool intro opens once per installed version in the TUI and Desktop. There is no manual <code>/agy-intro</code> command.</figcaption>
+      </figure>
+      <figure>
+        <img src="tui.svg" alt="ATool command palette and TUI surfaces">
+        <figcaption>Ten palette entries, matching slash commands and an optional sidebar limits block. Try them in the <a href="#tui">TUI simulator</a>.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="section" id="faq" aria-label="Frequently asked questions">
+    <div class="section-head">
+      <div>
+        <div class="section-kicker">FAQ</div>
+        <h2>Common questions</h2>
+      </div>
+    </div>
+    <div class="stack">
+      <details class="faq" open>
+        <summary>Is the Beta • Demo running real OpenCode or real models?</summary>
+        <p>No. The demo is a browser simulation of OpenCode Desktop with ATool: it runs entirely in your browser, makes no network requests and has no backend, API keys or model access. It is designed to teach every ATool workflow before you install. To use real OpenCode and Antigravity models, <a href="#install">install ATool locally</a>.</p>
+      </details>
+      <details class="faq">
+        <summary>Does the demo store or send anything?</summary>
+        <p>Only your theme, ATool preferences, install-checklist ticks and tour completion are stored in <code>localStorage</code> in your own browser. No credentials are requested, no analytics run and nothing is sent anywhere. “Reset demo” clears all of it.</p>
+      </details>
+      <details class="faq">
+        <summary>Why is Direct mode shown as “not ToS-compliant”?</summary>
+        <p>Google's Antigravity Additional Terms (§6) do not allow using Antigravity OAuth credentials directly in third-party software outside the official runtime or using the harness as a raw model proxy. Direct mode does exactly that inside OpenCode's loop, and header tricks cannot make it compliant. ACP (<code>agy acp</code>), headless delegation and skills/plugins are permitted. For a compliant direct-style loop, use an official Gemini API key or Vertex AI.</p>
+      </details>
+      <details class="faq">
+        <summary>Where are my Antigravity credentials stored?</summary>
+        <p>ATool reuses the existing <code>agy</code> credential from the OS keychain (Windows Credential Manager, macOS Keychain, or <code>secret-tool</code> on Linux, with <code>ANTIGRAVITY_CREDENTIAL_JSON</code> as an override). Tokens are never written into project files and never requested by this website.</p>
+      </details>
+      <details class="faq">
+        <summary>What happened to <code>/agy-intro</code>?</summary>
+        <p>It was removed in v0.5.1 along with its aliases, palette entry and shortcut. The rich Welcome to ATool dialog now opens automatically once after each install or update in the TUI, and once per installed version in Desktop.</p>
+      </details>
+      <details class="faq">
+        <summary>Does the Desktop GUI replace OpenCode's native update card or touch <code>/agy-update</code>?</summary>
+        <p>No. ATool's GUI plugin adds its own titlebar pill, composer control, side panel, Home card, Settings page and palette commands through <code>server-rpc</code>. OpenCode's native update/highlights card is untouched, and the TUI/Desktop ATool update center remains ATool's own updater.</p>
+      </details>
+      <details class="faq">
+        <summary>Is an MCP server required for OpenCode ↔ Antigravity delegation?</summary>
+        <p>No. OpenCode calls Antigravity through the <code>antigravity_delegate</code> server tool (<code>agy --print --output-format json</code>), and Antigravity calls OpenCode back through the installed <code>opencode-delegate</code> skill wrapping <code>opencode run</code>. Try the <a href="#delegation">5-hop chain</a> above.</p>
+      </details>
     </div>
   </section>
 </main>
 
-<footer>
+<footer class="site-footer">
   <div class="wrap foot-row">
-    <span>ATool · MIT License · unofficial community project</span>
-    <span>
-      <a href="https://github.com/jx-0-rx/ATool" target="_blank" rel="noreferrer">GitHub</a> ·
-      <a href="https://github.com/jx-0-rx/ATool/releases/latest" target="_blank" rel="noreferrer">Releases</a> ·
-      <a href="https://github.com/jx-0-rx/ATool/blob/main/CHANGELOG.md" target="_blank" rel="noreferrer">Changelog</a> ·
-      <a href="https://github.com/jx-0-rx/ATool/blob/main/CONTRIBUTING.md" target="_blank" rel="noreferrer">Contributing</a> ·
-      <a href="https://github.com/jx-0-rx/ATool/blob/main/SECURITY.md" target="_blank" rel="noreferrer">Security</a> ·
+    <span>ATool v0.5.1 · MIT License · unofficial community project · not affiliated with Google or OpenCode</span>
+    <span class="foot-links">
+      <a href="https://github.com/jx-0-rx/ATool" target="_blank" rel="noreferrer">GitHub</a>
+      <a href="https://github.com/jx-0-rx/ATool/releases" target="_blank" rel="noreferrer">Releases</a>
+      <a href="https://github.com/jx-0-rx/ATool/blob/main/CHANGELOG.md" target="_blank" rel="noreferrer">Changelog</a>
+      <a href="https://github.com/jx-0-rx/ATool/blob/main/CONTRIBUTING.md" target="_blank" rel="noreferrer">Contributing</a>
+      <a href="https://github.com/jx-0-rx/ATool/blob/main/SECURITY.md" target="_blank" rel="noreferrer">Security</a>
       <a href="https://github.com/jx-0-rx/ATool/blob/main/LICENSE" target="_blank" rel="noreferrer">License</a>
+      <a href="icons-preview.html">Icon preview</a>
     </span>
   </div>
 </footer>
-
-<script>
-  document.querySelectorAll(".copy-btn").forEach((btn) => {
-    btn.addEventListener("click", async () => {
-      const target = document.getElementById(btn.dataset.copy);
-      if (!target) return;
-      try {
-        await navigator.clipboard.writeText(target.textContent.trim());
-        const previous = btn.textContent;
-        btn.textContent = "Copied";
-        setTimeout(() => (btn.textContent = previous), 1400);
-      } catch {
-        btn.textContent = "Select & copy";
-      }
-    });
-  });
-</script>
 </body>
 </html>

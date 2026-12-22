@@ -33,6 +33,7 @@ try {
 
   $nodeArgs = @($installer, "install")
   if ($env:ATOOL_CONFIG_DIR) { $nodeArgs += @("--config-dir", $env:ATOOL_CONFIG_DIR) }
+  if ($env:ATOOL_TRANSPORT) { $nodeArgs += @("--transport", $env:ATOOL_TRANSPORT) }
   if ($NoReload) { $nodeArgs += "--no-reload" }
   & $nodeCmd.Source @nodeArgs
   if ($LASTEXITCODE -ne 0) {

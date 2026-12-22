@@ -2,6 +2,15 @@
 
 All notable changes to ATool are documented in this file.
 
+## [Unreleased]
+
+### Added
+
+- **Interactive website and Beta • Demo (`docs/index.html`, `docs/site.css`, `docs/site.js`)**: the GitHub Pages site is now a working, entirely client-side simulation instead of a static showcase. The new **Beta • Demo** window simulates OpenCode Desktop with ATool: titlebar pill, composer control and anchored popover, Home view, 8 side-panel cards (execution mode, task plans, Antigravity sessions + import + sync/overwrite simulation, limits, session stats, provider status, orchestrator, full update center), 14 live preferences, 10 `Ctrl+K` palette commands, a state-aware simulated chat with prompt examples, dynamic token/cache/cost stats, handoff/alternating task-plan advancement and a **+ New task** action for pending "Next task" plans. A 7-step guided walkthrough (Run this step → inspect → Next) covers the main surfaces; the shared-state TUI simulator responds to 16 slash commands; the 5-hop delegation chain unlocks the real live-test artifacts (`SPEC.md`, `HOP3_TASK.md`, `index.html`) and the playable offline game (`docs/demo/minecraft.html`); and the install configurator builds OS/method/transport-specific commands with a persisted checklist. The page also includes an onboarding guide, parity table, ToS boundary cards, FAQ, dark/light themes and responsive layouts. Everything is labeled **Simulation only**: no backend, no model requests, no credentials, no network calls from `site.js`; only preferences/checklist/tour progress use `localStorage`.
+- **One-line installer transport override**: `docs/install-online.ps1` and `docs/install-online.sh` now forward `ATOOL_TRANSPORT` (`acp` or `direct`) to `install.mjs install --transport`. The website configurator generates env-prefixed online commands (`$env:ATOOL_TRANSPORT='acp'; irm … | iex` on PowerShell, `curl … | ATOOL_TRANSPORT=acp ATOOL_CONFIG_DIR='…' bash` on Unix) so online installs honor the chosen transport and config directory without flags.
+- **Site validation**: added `.github/scripts/smoke-site.mjs` (168 static checks: required assets, unique IDs, anchors, local references, action-handler wiring, simulation-only network guard, ToS/Beta labeling, CSS hooks, offline game artifact and online-installer env forwarding) and wired `node --check docs/site.js` plus the smoke test into `.github/workflows/validate.yml`.
+- Browser-verified the site in headless Chrome at 1440, 1280, 1024, 768 and 390 px widths: 295 interaction assertions across the demo, preferences, palette, sync/orchestrator/updates, chat/new-task/handoff, guided tour, TUI commands, delegation chain and install configurator, plus light/dark theme and overflow checks (no console errors, no horizontal overflow).
+
 ## [0.5.1] - 2026-12-21
 
 ### Added

@@ -1,0 +1,128 @@
+// Static integrity checks for the interactive ATool website (docs/).
+// The browser-driven behaviors are exercised separately; this script keeps the
+// page self-contained and catches broken IDs, actions, anchors and local files.
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+const docs = path.join(root, "docs");
+let passed = 0;
+const failures = [];
+
+function check(condition, message) {
+  if (condition) passed++;
+  else failures.push(message);
+}
+function read(rel) {
+  return fs.readFileSync(path.join(docs, rel), "utf8");
+}
+
+const required = [
+  "index.html",
+  "site.css",
+  "site.js",
+  "demo/minecraft.html",
+  "install-online.ps1",
+  "install-online.sh",
+  "llms.txt",
+  "agent-install.md",
+  "intro.svg",
+  "atool.svg",
+  "favicon.svg",
+  "architecture.svg",
+  "tui.svg",
+  "icons.svg",
+  "icons-preview.html",
+  "social-preview.png",
+];
+for (const rel of required) check(fs.existsSync(path.join(docs, rel)), `missing required site file docs/${rel}`);
+
+const html = read("index.html");
+const js = read("site.js");
+const css = read("site.css");
+const sh = read("install-online.sh");
+const ps1 = read("install-online.ps1");
+const game = read("demo/minecraft.html");
+
+// ---- HTML structure ----
+const ids = [...html.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]);
+const duplicateIds = [...new Set(ids.filter((id, index) => ids.indexOf(id) !== index))];
+check(duplicateIds.length === 0, `duplicate HTML ids: ${duplicateIds.join(", ")}`);
+const idSet = new Set(ids);
+
+const requiredIds = [
+  "demo-window", "demo-main", "session-view", "home-view", "session-title", "session-meta",
+  "chat", "composer-zone", "composer-above", "composer-slot", "quota-popover", "composer-input",
+  "context-pill", "panel-mount", "demo-panel", "titlebar-pill", "open-settings-btn", "toast-stack",
+  "tour-bubble", "settings-modal", "palette-modal", "theme-toggle", "hero-mode-tabs", "hero-mode-detail",
+  "tour-progress-label", "tour-progress-bar", "tour-banner-text", "delegation-chain", "delegation-model",
+  "delegation-log", "delegation-artifacts", "artifact-preview", "delegation-game", "delegation-counter",
+  "delegation-play-btn", "delegation-step-btn", "cmd-search", "cmd-list", "cmd-detail", "terminal-body",
+  "tui-form", "tui-input", "install-code", "install-transport-note", "install-config-dir",
+  "online-install-win", "online-install-unix", "verify-code",
+];
+for (const id of requiredIds) check(idSet.has(id), `missing required HTML id #${id}`);
+
+// JS lookups may point at dynamically rendered nodes; everything else must exist in index.html.
+const dynamicIds = new Set(["composer-control-btn", "palette-search", "palette-list"]);
+const jsIds = [...new Set([...js.matchAll(/\$\("#([a-zA-Z0-9_-]+)"\)/g)].map((m) => m[1]))];
+for (const id of jsIds) {
+  if (!dynamicIds.has(id)) check(idSet.has(id), `site.js queries #${id} which is not in index.html`);
+}
+
+// ---- Anchors and local files ----
+const hashLinks = [...new Set([...html.matchAll(/href="#([^"]+)"/g)].map((m) => m[1]))];
+for (const id of hashLinks) check(idSet.has(id), `anchor href="#${id}" has no matching element`);
+const localRefs = [...new Set(
+  [...html.matchAll(/(?:href|src)="([^"]+)"/g)]
+    .map((m) => m[1])
+    .filter((ref) => !/^(?:https?:|mailto:|data:|javascript:|#)/.test(ref))
+    .map((ref) => ref.split("#")[0].split("?")[0])
+    .filter(Boolean)
+)];
+for (const ref of localRefs) check(fs.existsSync(path.join(docs, ref)), `local reference docs/${ref} does not exist`);
+check(html.includes('<link rel="stylesheet" href="site.css">'), "index.html must load site.css");
+check(html.includes('<script src="site.js" defer></script>'), "index.html must load site.js with defer");
+check(!/<script(?![^>]*\bsrc=)[^>]*>/i.test(html), "index.html must not contain inline scripts");
+
+// ---- Action wiring ----
+const actionsBlock = js.slice(js.indexOf("const ACTIONS = {"), js.indexOf("// ---------- Event wiring ----------"));
+const definedActions = new Set([...actionsBlock.matchAll(/^\s{4}"([a-z0-9-]+)":\s*\(/gm)].map((m) => m[1]));
+const emittedActions = new Set([
+  ...[...html.matchAll(/data-action="([a-zA-Z0-9_-]+)"/g)].map((m) => m[1]),
+  ...[...js.matchAll(/data-action="([a-zA-Z0-9_-]+)"/g)].map((m) => m[1]),
+]);
+const unhandled = [...emittedActions].filter((action) => !definedActions.has(action));
+check(unhandled.length === 0, `data-action values without an ACTIONS handler: ${unhandled.join(", ")}`);
+const expectedCommands = [
+  "toggle-theme", "hero-mode", "start-tour", "tour-run", "tour-next", "tour-skip", "reset-demo",
+  "demo-tab", "titlebar-pill", "toggle-popover", "mode-set", "new-task", "demo-prompt", "demo-send",
+  "delegation-step", "delegation-play", "delegation-reset", "simulate-sync-edit", "install-os",
+  "install-method", "install-transport",
+];
+for (const action of expectedCommands) check(definedActions.has(action), `missing ACTIONS handler for ${action}`);
+
+// ---- Simulation-only guarantees ----
+check(!/\bfetch\s*\(|XMLHttpRequest|WebSocket|EventSource|sendBeacon|\bimport\s*\(/.test(js), "site.js must not perform network requests");
+check(html.includes("Beta • Demo"), "page must label the demo as Beta • Demo");
+check(html.includes("Simulation only"), "page must state that the demo is simulation only");
+check(/not ToS-compliant/i.test(html), "page must disclose that Direct mode is not ToS-compliant");
+check(!/sk-[A-Za-z0-9]{16,}|AIza[0-9A-Za-z_-]{20,}/.test(html + js), "site files must not contain API-key-shaped strings");
+
+// ---- CSS and supporting assets ----
+for (const selector of [".demo-window", ".popover", ".tour-bubble", ".modal-backdrop", ".delegation-grid", ".tui-grid", ".install-grid", ".media"]) {
+  check(css.includes(selector), `site.css is missing selector ${selector}`);
+}
+check(!/https?:\/\//i.test(game), "docs/demo/minecraft.html must stay fully offline (no URLs)");
+check(game.includes("<canvas") && game.includes("requestAnimationFrame") && game.includes("hotbar"), "generated game demo looks incomplete");
+check(sh.includes("ATOOL_TRANSPORT") && sh.includes('--transport "$ATOOL_TRANSPORT"'), "docs/install-online.sh must forward ATOOL_TRANSPORT");
+check(ps1.includes("$env:ATOOL_TRANSPORT") && ps1.includes('"--transport", $env:ATOOL_TRANSPORT'), "docs/install-online.ps1 must forward ATOOL_TRANSPORT");
+check(js.includes("ATOOL_TRANSPORT") && js.includes("ATOOL_CONFIG_DIR"), "install configurator must generate env-based online commands");
+
+if (failures.length) {
+  for (const failure of failures) console.error("FAIL:", failure);
+  console.error(`smoke-site: ${passed} passed, ${failures.length} failed`);
+  process.exit(1);
+}
+console.log(`smoke-site: ${passed} checks passed`);
