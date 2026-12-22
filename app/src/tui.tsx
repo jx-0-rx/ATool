@@ -2036,7 +2036,12 @@ export default Plugin.define({
       const autoDownload = uiSettings.autoDownloadUpdates
       if (!notify && !autoDownload) return
       try {
-        const result = await checkForUpdateCached()
+        // Always refresh the release info at startup. A cached "up to date"
+        // result from earlier in the day used to hide releases published since
+        // then for up to 24 hours, so no toast or background download appeared
+        // even with auto-download enabled. The cache is still kept for
+        // notification deduplication (wasUpdateNotified/markUpdateNotified).
+        const result = await checkForUpdateCached({ force: true })
         if (!result.updateAvailable) return
         const version = result.latestVersion
         if (!autoDownload) {
@@ -2053,7 +2058,22 @@ export default Plugin.define({
         const client = context.client as any
         let downloaded: any
         try {
-          downloaded = await client.rpc(AntigravityRpc).downloadUpdate({})
+          // The TUI plugin can start before the background server plugin has
+          // finished loading its RPC namespace. Retry briefly instead of
+          // silently losing the automatic download on a cold start.
+          let lastError: unknown
+          for (let attempt = 1; attempt <= 5; attempt += 1) {
+            try {
+              downloaded = await client.rpc(AntigravityRpc).downloadUpdate({})
+              lastError = undefined
+              break
+            } catch (error) {
+              lastError = error
+              if (attempt >= 5) break
+              await new Promise((resolve) => setTimeout(resolve, 1500 * attempt))
+            }
+          }
+          if (lastError !== undefined) throw lastError
         } catch (error) {
           if (!notify || wasUpdateNotified(version)) return
           markUpdateNotified(version)
