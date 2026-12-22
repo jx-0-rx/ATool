@@ -28,6 +28,7 @@ const required = [
   "demo/opencode/app.js",
   "demo/opencode/app_bg.wasm",
   "demo/opencode/sw.js",
+  "demo/opencode/bridge.html",
   "demo/opencode/mock-api.js",
   "demo/opencode/mock-fixtures.js",
   "demo/opencode/fixtures/plugin-gui.json",
@@ -72,11 +73,20 @@ const requiredIds = [
   "delegation-play-btn", "delegation-step-btn", "cmd-search", "cmd-list", "cmd-detail", "terminal-body",
   "tui-form", "tui-input", "install-code", "install-transport-note", "install-config-dir",
   "online-install-win", "online-install-unix", "verify-code",
+  "lab-client-app", "lab-client-cli", "lab-client-remote", "real-demo-stage", "lab-cli",
+  "cli-input", "cli-transcript", "lab-android-view", "android-app", "lab-start-menu",
 ];
 for (const id of requiredIds) check(idSet.has(id), `missing required HTML id #${id}`);
 
 // JS lookups may point at dynamically rendered nodes; everything else must exist in index.html.
-const dynamicIds = new Set(["composer-control-btn", "palette-search", "palette-list"]);
+const dynamicIds = new Set([
+  "composer-control-btn", "palette-search", "palette-list",
+  "cli-home-snapshot",
+  "and-toast", "and-view-home", "and-view-session", "and-search-row", "and-sessions", "and-catchup-count",
+  "and-section-label", "and-session-title", "and-session-sub", "and-menu-btn", "android-search-input",
+  "android-send", "and-attachments", "and-transcript", "and-transcript-inner", "and-call-timer",
+  "and-sheet-host", "android-file-input", "android-atool-status", "android-input", "android-form",
+]);
 const jsIds = [...new Set([...js.matchAll(/\$\("#([a-zA-Z0-9_-]+)"\)/g)].map((m) => m[1]))];
 for (const id of jsIds) {
   if (!dynamicIds.has(id)) check(idSet.has(id), `site.js queries #${id} which is not in index.html`);
@@ -146,11 +156,16 @@ check(css.includes(".demo-mode-bar") && (css.includes(".lab-window") || css.incl
 check(mockApi.includes("antigravity-local") && mockApi.includes("mock-fixtures.js") && mockApi.includes('"api/plugin/gui"') && mockApi.includes('"api/event"'), "mock backend must implement plugin GUI, RPCs and SSE events");
 check(mockApi.includes("MOCK_RESET") && js.includes("MOCK_RESET"), "real UI demo supports a mock-backend reset");
 check(!/fetch\(\s*["'`]https?:/i.test(mockApi), "mock backend must not fetch external URLs");
-check(!/naira|M8xToq|wrk_01/i.test(mockApi + mockFixtures + read("demo/opencode/fixtures/plugin-gui.json")), "real UI fixtures must stay free of real user data");
+check(!/C:\\Users\\|C:\/Users\/|\/Users\/[A-Za-z0-9._-]+\/|\b(?:ghp_|github_pat_|sk-)[A-Za-z0-9_-]{8,}/i.test(mockApi + mockFixtures + read("demo/opencode/fixtures/plugin-gui.json")), "real UI fixtures must stay free of real user paths, credentials or tokens");
 check(Boolean(pluginGui && pluginGui.data && Array.isArray(pluginGui.data.files) && pluginGui.data.files.length >= 5), "real ATool GUI plugin files are bundled in plugin-gui.json");
 check(Boolean(pluginGui && pluginGui.data.files.some((f) => f.path === "init.js" && f.content.length > 10000) && pluginGui.data.files.some((f) => f.path === "render.js" && f.content.length > 10000)), "plugin-gui.json contains the real init.js and render.js");
 check(fs.existsSync(path.join(docs, "demo/opencode/plugins", "btw.psbcpack")) && fs.existsSync(path.join(docs, "demo/opencode/fonts", "InterVariable.woff2")), "real UI static plugins and fonts are bundled");
 check(html.includes("demo/opencode/LICENSE-OpenCode.txt") && html.includes("demo/opencode/README.md"), "page discloses the OpenCode bundle license and notes");
+check(read("demo/opencode/bridge.html").includes(`"oc-bridge"`) && read("demo/opencode/bridge.html").includes(`"atool-shell"`) && js.includes("bridge.html?t="), "CLI/Android recreations use the same-scope mock backend bridge");
+check(js.includes("TUI_LOGO") && js.includes("renderTuiLogoHtml") && js.includes("█▀▀█ █▀▀█ █▀▀█ █▀▀▄"), "CLI view uses the official OpenCode TUI block logo");
+check(js.includes("ANDROID_ICONS") && js.includes("renderAndroidMarkdown") && js.includes("opencode-mobile"), "Android view recreates the official OpenCode Android UI");
+check(css.includes("AToolInter") && css.includes("OpenMono") && css.includes(".android-phone") && css.includes(".tui-home-logo"), "site.css loads the bundled official fonts and styles both recreations");
+check(html.includes("official-look recreations") && html.includes("Bun/OpenTUI") && html.includes("Kotlin/Compose") && /APK/.test(html), "page clearly labels CLI/Android as recreations and not native binaries");
 
 if (failures.length) {
   for (const failure of failures) console.error("FAIL:", failure);

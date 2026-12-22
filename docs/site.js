@@ -428,8 +428,8 @@ After the tool returns, verify the game files exist and reply with the tool's an
   // backend through bridge.html. No real backend, credentials or model exist.
   const LAB_CLIENTS = {
     app: { label: "OpenCode App", task: "OpenCode App · ATool plugin", note: "Real UI · synthetic data" },
-    cli: { label: "OpenCode CLI", task: "OpenCode CLI · interactive terminal", note: "Terminal view · shared mock state" },
-    remote: { label: "OpenCode Remote", task: "OpenCode Remote · Android view", note: "Real mobile UI · phone viewport" },
+    cli: { label: "OpenCode CLI", task: "OpenCode CLI · official TUI look", note: "Browser recreation · shared mock state" },
+    remote: { label: "OpenCode Remote", task: "OpenCode Remote · Android UI", note: "Browser recreation · shared mock state" },
   };
   const LAB_MODEL_NAMES = {
     "gemini-4-neon": "Gemini 4 Neon",
@@ -496,6 +496,63 @@ After the tool returns, verify the game files exist and reply with the tool's an
     variant: "medium",
   };
 
+  const labAndroid = {
+    booted: false,
+    ready: false,
+    view: "home",
+    sessions: [],
+    allSessions: [],
+    unread: new Set(),
+    unreadInitialized: false,
+    currentSession: null,
+    currentTitle: "",
+    currentSubtitle: "atool-workspace",
+    messages: [],
+    busy: false,
+    draftPrompt: "",
+    theme: "dark",
+    query: "",
+    searchOpen: false,
+    sheet: null,
+    mode: "direct",
+    effective: "direct",
+    plan: "",
+    weeklyRemaining: 0.712,
+    callTitle: "",
+    sheetTimer: null,
+    callSeconds: 0,
+    callSession: null,
+    callActive: true,
+    projectFilter: "all",
+    attachment: null,
+    toastTimer: null,
+    pollToken: 0,
+  };
+
+  const TUI_LOGO = {
+    left: ["                   ", "█▀▀█ █▀▀█ █▀▀█ █▀▀▄", "█__█ █__█ █^^^ █__█", "▀▀▀▀ █▀▀▀ ▀▀▀▀ ▀~~▀"],
+    right: ["             ▄     ", "█▀▀▀ █▀▀█ █▀▀█ █▀▀█", "█___ █__█ █__█ █^^^", "▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀"],
+  };
+
+  function renderTuiLogoLine(line, tone) {
+    return Array.from(line)
+      .map((ch) => {
+        if (ch === "_") return `<span class="tui-logo-cell shadow-bg ${tone}-bg"> </span>`;
+        if (ch === "^") return `<span class="tui-logo-cell ${tone}-fg shadow-bg ${tone}-bg">▀</span>`;
+        if (ch === "~") return `<span class="tui-logo-cell ${tone}-fg shadow-fg">▀</span>`;
+        if (ch === ",") return `<span class="tui-logo-cell ${tone}-fg shadow-fg">▄</span>`;
+        return `<span class="tui-logo-cell ${tone}-fg">${ch === " " ? "&nbsp;" : ch}</span>`;
+      })
+      .join("");
+  }
+
+  function renderTuiLogoHtml() {
+    const rows = TUI_LOGO.left
+      .map((left, index) => `<div class="tui-logo-row">${renderTuiLogoLine(left, "muted")}<span class="tui-logo-gap">&nbsp;</span>${renderTuiLogoLine(TUI_LOGO.right[index], "bright")}</div>`)
+      .join("");
+    return `<div class="tui-home-logo" role="img" aria-label="OpenCode">${rows}</div>`;
+  }
+
   function normalizeLabClient(client) {
     return LAB_CLIENTS[client] ? client : "app";
   }
@@ -512,10 +569,11 @@ After the tool returns, verify the game files exist and reply with the tool's an
     const el = $("#real-demo-clock");
     if (!el) return;
     try {
-      el.textContent = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      el.textContent = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
     } catch {
       el.textContent = "--:--";
     }
+    updateAndroidClock();
   }
 
   function realToast(message) {
@@ -539,10 +597,17 @@ After the tool returns, verify the game files exist and reply with the tool's an
   }
 
   function refreshLabStatus() {
-    if (normalizeLabClient(state.labClient) === "cli") {
-      if (labBridge.ready) applyRealStatus("ready", "CLI ready · local mock");
+    const client = normalizeLabClient(state.labClient);
+    if (client === "cli") {
+      if (labBridge.ready) applyRealStatus("ready", "CLI recreation ready · local mock");
       else if (labBridge.failed) applyRealStatus("error", "CLI backend unavailable");
       else applyRealStatus("loading", "Connecting CLI…");
+      return;
+    }
+    if (client === "remote") {
+      if (labBridge.ready) applyRealStatus("ready", "Android recreation ready · local mock");
+      else if (labBridge.failed) applyRealStatus("error", "Remote backend unavailable");
+      else applyRealStatus("loading", "Connecting Remote…");
       return;
     }
     if (!realDemo.supported || realDemo.state === "blocked") applyRealStatus("error", "Not supported");
@@ -587,10 +652,10 @@ After the tool returns, verify the game files exist and reply with the tool's an
     const startBtn = $("#lab-start-btn");
     if (startBtn) startBtn.setAttribute("aria-expanded", state.startMenuOpen ? "true" : "false");
 
-    const showLoading = client !== "cli" && realDemo.supported && realDemo.state !== "ready" && realDemo.state !== "error" && realDemo.state !== "blocked";
+    const showLoading = client === "app" && realDemo.supported && realDemo.state !== "ready" && realDemo.state !== "error" && realDemo.state !== "blocked";
     const loading = $("#real-demo-loading");
     if (loading) loading.classList.toggle("hidden", !showLoading);
-    const showBlocked = client !== "cli" && (!realDemo.supported || realDemo.state === "error" || realDemo.state === "blocked");
+    const showBlocked = client === "app" && (!realDemo.supported || realDemo.state === "error" || realDemo.state === "blocked");
     const blocked = $("#real-demo-blocked");
     if (blocked) blocked.classList.toggle("hidden", !showBlocked);
     const showFrame = realDemo.state === "ready";
@@ -678,6 +743,7 @@ After the tool returns, verify the game files exist and reply with the tool's an
     realDemo.state = "ready";
     realDemo.loadingStatus = "";
     setRealProgress(100);
+    setRealStep("real-step-ui", "done");
     setRealStep("real-step-ready", "done");
     syncLabVisibility();
     ensureBridge();
@@ -699,7 +765,7 @@ After the tool returns, verify the game files exist and reply with the tool's an
 
   async function ensureRealDemo() {
     if (realDemo.started || state.demoMode !== "real") return;
-    if (normalizeLabClient(state.labClient) === "cli") return;
+    if (normalizeLabClient(state.labClient) !== "app") return;
     const reason = realDemoSupportReason();
     if (reason) {
       realDemo.supported = false;
@@ -729,11 +795,7 @@ After the tool returns, verify the game files exist and reply with the tool's an
         realDemo.frameBound = true;
         frame.addEventListener("load", () => {
           realDemo.frameLoaded = true;
-          if (realDemo.state === "loading") {
-            setRealProgress(78);
-            setRealStep("real-step-ui", "done");
-            setRealStep("real-step-ready", "active");
-          }
+          if (realDemo.state === "loading") setRealProgress(78);
         });
         frame.addEventListener("error", () => {
           realDemo.state = "error";
@@ -772,6 +834,7 @@ After the tool returns, verify the game files exist and reply with the tool's an
         if (reg.active) reg.active.postMessage({ type: "MOCK_RESET" });
       } catch {}
       resetCliAfterMockReset();
+      resetAndroidAfterReset();
       if (realDemo.started) {
         const frame = $("#real-demo-frame");
         realDemo.state = "loading";
@@ -802,7 +865,7 @@ After the tool returns, verify the game files exist and reply with the tool's an
         }
         syncLabVisibility();
         startRealLoadPolling();
-        realToast("Demo reset: mock backend, CLI scrollback and UI tabs restored. ATool stays enabled.");
+        realToast("Demo reset: mock backend, CLI, Android view and App tabs restored. ATool stays enabled.");
       } else {
         realToast("Demo reset: mock backend and CLI state restored.");
         syncLabVisibility();
@@ -842,7 +905,7 @@ After the tool returns, verify the game files exist and reply with the tool's an
 
   function maybeStartRealUi() {
     if (state.demoMode !== "real" || !realDemo.supported) return;
-    if (normalizeLabClient(state.labClient) === "cli") return;
+    if (normalizeLabClient(state.labClient) !== "app") return;
     if (!realDemo.inView) return;
     ensureRealDemo();
   }
@@ -1081,6 +1144,10 @@ After the tool returns, verify the game files exist and reply with the tool's an
   }
 
   function onBridgeReady() {
+    if (labAndroid.booted) {
+      refreshAndroidSessions();
+      refreshAndroidStatus();
+    }
     if (!labCli.booted) return;
     // Refresh everything that comes from the mock backend once it is reachable.
     if (!labCli.busy) {
@@ -1132,7 +1199,7 @@ After the tool returns, verify the game files exist and reply with the tool's an
     if (!root) return null;
     if (root.dataset.view === "home") {
       root.replaceChildren();
-      delete root.dataset.view;
+      setCliView("session");
     }
     const row = document.createElement("div");
     row.className = "cli-echo";
@@ -1146,20 +1213,31 @@ After the tool returns, verify the game files exist and reply with the tool's an
     return row;
   }
 
+  function setCliView(view) {
+    const tui = $("#lab-cli");
+    if (tui) tui.dataset.view = view;
+    const root = cliTranscript();
+    if (root) root.dataset.view = view;
+  }
+
+  function updateCliHomeSnapshot() {
+    const el = $("#cli-home-snapshot");
+    if (!el) return;
+    const mode = labCli.effective === "acp" ? "ACP" : "Direct";
+    const pct = Math.round(labCli.weeklyRemaining * 100);
+    el.innerHTML = `<b>ATool ${mode}</b> · ${pct}% weekly · ${labCli.sessions.length} session${labCli.sessions.length === 1 ? "" : "s"} · mock backend`;
+  }
+
   function renderCliWelcome() {
     const root = cliTranscript();
     if (!root) return;
-    root.dataset.view = "home";
+    setCliView("home");
     root.innerHTML =
-      `<div class="cli-home">` +
-      `<div class="cli-wordmark"><span>open</span>code <small>v2.6.6</small></div>` +
-      `<div class="cli-home-sub">OpenCode CLI · interactive terminal view on the shared in-browser mock backend</div>` +
-      `<div class="cli-home-grid">` +
-      `<div class="cli-home-card"><div class="cli-home-title">Start a session</div><p>Type a prompt and press <b>Enter</b>. Try <code>Check the Antigravity quota</code> or <code>Explain ACP vs Direct</code>. Replies are simulated locally.</p></div>` +
-      `<div class="cli-home-card"><div class="cli-home-title">ATool commands</div><p>Type <code>/help</code> for the full list, or click a chip below the prompt. Mode, quota, tasks and updates are shared with the App and Remote views.</p></div>` +
-      `</div>` +
-      `<div class="cli-home-tip">Tip: click a session in the sidebar to reopen it, or run <code>/agy-status</code> to read the live mock state. ↑/↓ recalls history · Tab completes commands.</div>` +
+      `<div class="tui-home">` +
+      renderTuiLogoHtml() +
+      `<div class="tui-home-snapshot" id="cli-home-snapshot"></div>` +
       `</div>`;
+    updateCliHomeSnapshot();
     cliScrollBottom();
   }
 
@@ -1222,7 +1300,7 @@ After the tool returns, verify the game files exist and reply with the tool's an
     const root = cliTranscript();
     if (!root) return;
     root.replaceChildren();
-    root.dataset.view = "session";
+    setCliView("session");
     // The API returns messages newest-first; the terminal reads chronologically.
     const chronological = (Array.isArray(items) ? items.slice() : []).reverse();
     let shown = 0;
@@ -1243,33 +1321,7 @@ After the tool returns, verify the game files exist and reply with the tool's an
   }
 
   function renderCliSessions() {
-    const root = $("#cli-sessions");
-    if (!root) return;
-    root.replaceChildren();
-    const sessions = labCli.sessions.slice(0, 30);
-    if (!sessions.length) {
-      const empty = document.createElement("div");
-      empty.className = "cli-line dim";
-      empty.style.padding = "2px 6px";
-      empty.textContent = labBridge.ready ? "No sessions yet" : "Connecting…";
-      root.appendChild(empty);
-      return;
-    }
-    for (const session of sessions) {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = `cli-session${session.id === labCli.currentSession ? " active" : ""}`;
-      btn.dataset.action = "lab-cli-session";
-      btn.dataset.session = session.id;
-      btn.title = `${session.title || session.id}\n${session.id}`;
-      const dot = document.createElement("span");
-      dot.className = "s-dot";
-      const title = document.createElement("span");
-      title.className = "s-title";
-      title.textContent = session.title || session.id;
-      btn.append(dot, title);
-      root.appendChild(btn);
-    }
+    // The TUI recreation has no sidebar; sessions are listed by /sessions and opened with /open.
   }
 
   async function refreshCliSessions() {
@@ -1282,6 +1334,7 @@ After the tool returns, verify the game files exist and reply with the tool's an
       const list = payload && Array.isArray(payload.data) ? payload.data : [];
       labCli.sessions = list;
       renderCliSessions();
+      updateCliHomeSnapshot();
     } catch {
       renderCliSessions();
     }
@@ -1334,6 +1387,7 @@ After the tool returns, verify the game files exist and reply with the tool's an
         if (first && typeof first.remaining === "number") labCli.weeklyRemaining = first.remaining;
       }
       updateCliFooter();
+      updateCliHomeSnapshot();
     } catch (error) {
       if (showError) cliOut([{ text: `ATool status unavailable: ${error.message || error}`, cls: "warn" }]);
     }
@@ -1347,10 +1401,11 @@ After the tool returns, verify the game files exist and reply with the tool's an
       pill.textContent = `ATool ${modeLabel} · ${Math.round(labCli.weeklyRemaining * 100)}% left${planNote}`;
       pill.classList.toggle("acp", labCli.effective === "acp");
     }
-    const sideMode = $("#cli-side-mode");
-    if (sideMode) sideMode.textContent = labCli.mode === "acp" ? "ACP" : "Direct";
+    const tui = $("#lab-cli");
+    if (tui) tui.dataset.mode = labCli.effective === "acp" ? "acp" : "direct";
     const agent = $("#cli-agent");
     if (agent) agent.textContent = labCli.agent;
+    updateAndroidAtoolHint();
   }
 
   function initCliUi() {
@@ -1449,14 +1504,14 @@ After the tool returns, verify the game files exist and reply with the tool's an
         const session = await createCliSession(title);
         sessionId = session.id;
         labCli.currentSession = sessionId;
-        const root = cliResetTranscript();
-        if (root) root.dataset.view = "session";
+        cliResetTranscript();
+        setCliView("session");
         refreshCliSessions();
       } else {
         const root = cliTranscript();
         if (root && root.dataset.view === "home") {
           root.replaceChildren();
-          root.dataset.view = "session";
+          setCliView("session");
         }
       }
       const root = cliTranscript();
@@ -1572,6 +1627,7 @@ After the tool returns, verify the game files exist and reply with the tool's an
             { text: "  /help                     Show this help" },
             { text: "  /new [title]              Start a new session" },
             { text: "  /sessions                 List sessions from the mock backend" },
+            { text: "  /open <number|id>         Open a session by list number or id" },
             { text: "  /models                   Show the available models and variants" },
             { text: "  /agents                   Show the primary agents" },
             { text: "  /clear                    Clear the terminal scrollback" },
@@ -1592,18 +1648,19 @@ After the tool returns, verify the game files exist and reply with the tool's an
         }
         case "/clear": {
           cliResetTranscript();
+          setCliView("session");
           break;
         }
         case "/new": {
           const title = args.length ? args.join(" ") : "New CLI session";
           const session = await createCliSession(title);
           labCli.currentSession = session.id;
-          const root = cliResetTranscript();
-          if (root) root.dataset.view = "session";
+          cliResetTranscript();
+          setCliView("session");
           cliOut([
             { text: `Started new session: ${session.title || title}`, cls: "ok" },
             { text: `  id ${session.id}` },
-            { text: "Type a prompt below, or click a session in the sidebar to switch.", cls: "dim" },
+            { text: "Type a prompt below, or run /sessions to list and open sessions.", cls: "dim" },
           ]);
           await refreshCliSessions();
           await refreshCliStatus(false);
@@ -1613,13 +1670,30 @@ After the tool returns, verify the game files exist and reply with the tool's an
           const payload = await bridgeJson("api/session");
           const list = payload && Array.isArray(payload.data) ? payload.data : [];
           const lines = [{ text: `${list.length} session${list.length === 1 ? "" : "s"} in the mock backend`, cls: "accent" }];
-          for (const session of list.slice(0, 10)) {
+          for (let i = 0; i < Math.min(list.length, 12); i++) {
+            const session = list[i];
             const active = session.id === labCli.currentSession ? "●" : "○";
-            lines.push({ text: `${active} ${(session.title || "(untitled)").slice(0, 46)}  ${session.id.slice(0, 16)}…`, cls: session.id === labCli.currentSession ? "ok" : "" });
+            lines.push({ text: `${active} ${String(i + 1).padStart(2)}  ${(session.title || "(untitled)").slice(0, 46)}`, cls: session.id === labCli.currentSession ? "ok" : "" });
           }
           if (!list.length) lines.push({ text: "No sessions yet. Type a prompt to create one.", cls: "dim" });
-          else lines.push({ text: "Click a session in the sidebar to open it in this terminal.", cls: "dim" });
+          else lines.push({ text: "Run /open <number> to open a session, or /new [title] to start one.", cls: "dim" });
           cliOut(lines);
+          break;
+        }
+        case "/open": {
+          const key = args[0] || "";
+          if (!key) {
+            cliOut([{ text: "Usage: /open <number|session-id>", cls: "warn" }]);
+            break;
+          }
+          const payload = await bridgeJson("api/session");
+          const list = payload && Array.isArray(payload.data) ? payload.data : [];
+          let session = /^\d+$/.test(key) ? list[Number(key) - 1] : list.find((item) => item.id === key || item.id.startsWith(key));
+          if (!session) {
+            cliOut([{ text: `No session matches "${key}". Run /sessions to see the numbered list.`, cls: "warn" }]);
+            break;
+          }
+          await selectCliSession(session.id);
           break;
         }
         case "/models": {
@@ -1930,7 +2004,7 @@ After the tool returns, verify the game files exist and reply with the tool's an
       const root = cliTranscript();
       if (root && root.dataset.view === "home") {
         root.replaceChildren();
-        delete root.dataset.view;
+        setCliView("session");
       }
       cliEcho(text);
       cliShellSim(text.slice(1));
@@ -1940,20 +2014,880 @@ After the tool returns, verify the game files exist and reply with the tool's an
     await sendCliPrompt(text);
   }
 
+  // ---------- Android Remote view: recreation of the official OpenCode Android app UI ----------
+  // The official Android client is native Kotlin + Jetpack Compose. This view recreates its
+  // Material 3 layout, palette and copy from anomalyco/opencode-mobile and talks to the same
+  // in-browser mock backend through bridge.html (no APK, server, tunnel or account involved).
+  const ANDROID_ICONS = {
+    search: '<circle cx="11" cy="11" r="7"/><path d="M16.5 16.5L21 21"/>',
+    dots: '<circle cx="5" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.3" fill="currentColor" stroke="none"/>',
+    "dots-v": '<circle cx="12" cy="5" r="1.3" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="12" cy="19" r="1.3" fill="currentColor" stroke="none"/>',
+    layers: '<path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 12l9 5 9-5"/><path d="M3 16l9 5 9-5"/>',
+    "chevron-down": '<path d="M6 9l6 6 6-6"/>',
+    pencil: '<path d="M12 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6"/><path d="M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>',
+    phone: '<path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.4 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/>',
+    gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+    menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    mic: '<path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v3M8 22h8"/>',
+    "arrow-up": '<path d="M12 19V5M5 12l7-7 7 7"/>',
+    copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>',
+    check: '<path d="M20 6L9 17l-5-5"/>',
+    refresh: '<path d="M21 12a9 9 0 1 1-2.6-6.4M21 3v6h-6"/>',
+    phoneend: '<path d="M3.5 8.5c5-3.5 12-3.5 17 0l-2.2 2.7-3.4-1.2-.7 2.1a12.7 12.7 0 0 0-4.4 0l-.7-2.1-3.4 1.2L3.5 8.5z" transform="rotate(135 12 12)"/>',
+    pause: '<path d="M9 5v14M15 5v14"/>',
+    play: '<path d="M8 5l11 7-11 7V5z"/>',
+    file: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/>',
+    x: '<path d="M6 6l12 12M18 6L6 18"/>',
+    server: '<rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/>',
+  };
+
+  function andIcon(name, cls = "") {
+    const body = ANDROID_ICONS[name] || "";
+    return `<svg${cls ? ` class="${cls}"` : ""} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+  }
+
+  function updateAndroidClock() {
+    const el = $("#android-clock");
+    if (!el) return;
+    try {
+      el.textContent = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    } catch {
+      el.textContent = "10:50";
+    }
+  }
+
+  function showAndroidToast(message) {
+    const el = $("#and-toast");
+    if (!el) return;
+    el.textContent = message;
+    el.hidden = false;
+    if (labAndroid.toastTimer) clearTimeout(labAndroid.toastTimer);
+    labAndroid.toastTimer = setTimeout(() => {
+      el.hidden = true;
+      labAndroid.toastTimer = null;
+    }, 2800);
+  }
+
+  async function copyPlainText(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      try {
+        const area = document.createElement("textarea");
+        area.value = text;
+        area.style.position = "fixed";
+        area.style.opacity = "0";
+        document.body.appendChild(area);
+        area.select();
+        const ok = document.execCommand("copy");
+        document.body.removeChild(area);
+        return ok;
+      } catch {
+        return false;
+      }
+    }
+  }
+
+  function androidProjectName(session) {
+    const dir = (session && session.location && session.location.directory) || "";
+    if (/voxel/i.test(dir)) return "voxel-sandbox";
+    return "atool-workspace";
+  }
+
+  function androidDictate() {
+    const input = $("#android-input");
+    if (!input) return;
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) {
+      showAndroidToast("Voice dictation isn't available in this browser. Type your message instead.");
+      return;
+    }
+    try {
+      const rec = new SR();
+      rec.lang = "en-US";
+      rec.interimResults = false;
+      rec.maxAlternatives = 1;
+      rec.onresult = (event) => {
+        let text = "";
+        for (let i = 0; i < event.results.length; i++) text += event.results[i][0].transcript;
+        text = text.trim();
+        if (!text) return;
+        input.value = `${input.value}${input.value && !/\s$/.test(input.value) ? " " : ""}${text}`;
+        labAndroid.draftPrompt = input.value;
+        updateAndroidComposer();
+      };
+      rec.onerror = () => showAndroidToast("Voice dictation failed or was denied.");
+      rec.start();
+      showAndroidToast("Listening…");
+    } catch {
+      showAndroidToast("Voice dictation is unavailable.");
+    }
+  }
+
+  function initAndroidUi() {
+    if (labAndroid.booted) return;
+    labAndroid.booted = true;
+    const app = $("#android-app");
+    if (!app) return;
+    app.dataset.theme = labAndroid.theme;
+    app.innerHTML =
+      `<div class="and-view" id="and-view-home">` +
+      `<div class="and-home">` +
+      `<header class="and-home-head">` +
+      `<button type="button" class="and-title-btn" data-action="android-server-picker" aria-label="Paired server and projects"><span id="and-server-title">Demo Server</span>${andIcon("chevron-down")}</button>` +
+      `<div class="and-head-actions">` +
+      `<button type="button" class="and-search-btn" data-action="android-toggle-search" aria-label="Search sessions" title="Search sessions">${andIcon("search")}</button>` +
+      `<button type="button" class="and-dots-btn" data-action="android-toggle-menu" aria-label="More options" title="More options">${andIcon("dots")}</button>` +
+      `</div></header>` +
+      `<div class="and-search-row" id="and-search-row" hidden>` +
+      `<input class="and-search-input" id="android-search-input" type="search" placeholder="Search sessions" aria-label="Search sessions" autocomplete="off">` +
+      `<button type="button" class="and-search-cancel" data-action="android-toggle-search">Cancel</button>` +
+      `</div>` +
+      `<div class="and-scroll" id="and-scroll">` +
+      `<button type="button" class="and-catchup" data-action="android-catchup">${andIcon("layers")}<span>Catch Up</span><span class="and-catchup-count" id="and-catchup-count"></span></button>` +
+      `<div class="and-section-label" id="and-section-label">Recents</div>` +
+      `<div class="and-sessions" id="and-sessions"></div>` +
+      `</div>` +
+      `<footer class="and-home-foot">` +
+      `<button type="button" class="and-new-btn" data-action="android-new-session">${andIcon("pencil")}<span>New Session</span></button>` +
+      `<div class="and-foot-group">` +
+      `<button type="button" class="and-foot-btn" data-action="android-call" aria-label="Call a session" title="Call a session">${andIcon("phone")}</button>` +
+      `<button type="button" class="and-foot-btn" data-action="android-settings" aria-label="Settings" title="Settings">${andIcon("gear")}</button>` +
+      `</div></footer>` +
+      `</div></div>` +
+      `<div class="and-view" id="and-view-session" hidden>` +
+      `<div class="and-session">` +
+      `<header class="and-session-head">` +
+      `<button type="button" class="and-head-icon" id="and-menu-btn" data-action="android-back-home" aria-label="Back to sessions">${andIcon("menu")}<i class="and-menu-dot"></i></button>` +
+      `<div class="and-session-heading"><b id="and-session-title">Session</b><span id="and-session-sub">atool-workspace</span></div>` +
+      `<button type="button" class="and-head-icon" id="and-session-more" data-action="android-session-menu" aria-label="Session options" title="Session options">${andIcon("dots-v")}</button>` +
+      `</header>` +
+      `<div class="and-transcript" id="and-transcript"><div class="and-transcript-inner" id="and-transcript-inner"></div></div>` +
+      `<footer class="and-composer-dock">` +
+      `<div class="and-attachments" id="and-attachments" hidden></div>` +
+      `<form class="and-composer" id="android-form" autocomplete="off">` +
+      `<button type="button" class="and-composer-icon" data-action="android-attach" aria-label="Attach a file" title="Attach a file">${andIcon("plus")}</button>` +
+      `<textarea class="and-composer-input" id="android-input" rows="1" placeholder="Message" aria-label="Message"></textarea>` +
+      `<button type="button" class="and-composer-icon" data-action="android-mic" aria-label="Dictate" title="Dictate">${andIcon("mic")}</button>` +
+      `<button type="submit" class="and-send-btn" id="android-send" aria-label="Send message" title="Send message">${andIcon("phone", "icon-call")}${andIcon("arrow-up", "icon-send")}</button>` +
+      `</form>` +
+      `<input type="file" id="android-file-input" hidden>` +
+      `</footer>` +
+      `</div></div>` +
+      `<div class="and-sheet-host" id="and-sheet-host"></div>` +
+      `<div class="and-toast" id="and-toast" hidden></div>`;
+    updateAndroidClock();
+    setAndroidView("home");
+    renderAndroidHome();
+  }
+
+  function setAndroidView(view) {
+    labAndroid.view = view === "session" ? "session" : "home";
+    const home = $("#and-view-home");
+    const session = $("#and-view-session");
+    if (home) home.hidden = labAndroid.view !== "home";
+    if (session) session.hidden = labAndroid.view !== "session";
+  }
+
+  function androidSessionItems() {
+    let list = labAndroid.allSessions.slice();
+    if (labAndroid.projectFilter !== "all") {
+      list = list.filter((session) => androidProjectName(session) === labAndroid.projectFilter);
+    }
+    const query = labAndroid.query.trim().toLowerCase();
+    if (query) {
+      list = list.filter((session) => String(session.title || "").toLowerCase().includes(query) || String(session.id || "").toLowerCase().includes(query));
+    }
+    return list;
+  }
+
+  function renderAndroidHome() {
+    if (!labAndroid.booted) return;
+    const app = $("#android-app");
+    if (app) app.dataset.theme = labAndroid.theme;
+    const searchRow = $("#and-search-row");
+    if (searchRow) searchRow.hidden = !labAndroid.searchOpen;
+    const searchInput = $("#android-search-input");
+    if (searchInput && document.activeElement !== searchInput) searchInput.value = labAndroid.query;
+    const listRoot = $("#and-sessions");
+    if (!listRoot) return;
+    listRoot.replaceChildren();
+    const visible = androidSessionItems();
+    const count = labAndroid.unread.size;
+    const countEl = $("#and-catchup-count");
+    if (countEl) countEl.textContent = count > 0 ? String(count) : "";
+    const label = $("#and-section-label");
+    if (label) label.textContent = labAndroid.query.trim() ? "Results" : labAndroid.projectFilter !== "all" ? `Recents · ${labAndroid.projectFilter}` : "Recents";
+    if (!labAndroid.allSessions.length) {
+      const empty = document.createElement("div");
+      empty.className = "and-empty";
+      empty.textContent = labBridge.ready ? "No sessions yet. Tap New Session to start one on the mock backend." : "Connecting to the mock backend…";
+      listRoot.appendChild(empty);
+      return;
+    }
+    if (!visible.length) {
+      const empty = document.createElement("div");
+      empty.className = "and-empty";
+      empty.textContent = "No sessions match this view. Clear the search or pick All projects.";
+      listRoot.appendChild(empty);
+      return;
+    }
+    for (const session of visible) {
+      const row = document.createElement("button");
+      row.type = "button";
+      row.className = "and-session-row";
+      row.dataset.action = "android-open-session";
+      row.dataset.id = session.id;
+      const tile = document.createElement("span");
+      tile.className = "and-tile";
+      tile.textContent = androidProjectName(session).charAt(0).toUpperCase();
+      const title = document.createElement("span");
+      title.className = "and-session-title";
+      title.textContent = session.title || "Untitled session";
+      row.append(tile, title);
+      if (labAndroid.unread.has(session.id)) {
+        const dot = document.createElement("span");
+        dot.className = "and-unread-dot";
+        row.appendChild(dot);
+      }
+      listRoot.appendChild(row);
+    }
+  }
+
+  async function refreshAndroidSessions() {
+    if (!labAndroid.booted) return;
+    if (!labBridge.ready) {
+      renderAndroidHome();
+      return;
+    }
+    try {
+      const payload = await bridgeJson("api/session");
+      const list = payload && Array.isArray(payload.data) ? payload.data : [];
+      labAndroid.allSessions = list;
+      labAndroid.sessions = list;
+      if (!labAndroid.unreadInitialized && list.length) {
+        labAndroid.unreadInitialized = true;
+        labAndroid.unread = new Set(list.slice(0, 2).map((session) => session.id));
+      }
+      renderAndroidHome();
+    } catch (error) {
+      renderAndroidHome();
+    }
+  }
+
+  function updateAndroidAtoolHint() {
+    const el = $("#android-atool-status");
+    if (!el) return;
+    const mode = labAndroid.effective === "acp" ? "ACP" : "Direct";
+    const pct = Math.round((labAndroid.weeklyRemaining == null ? 0.712 : labAndroid.weeklyRemaining) * 100);
+    el.textContent = `${mode} · weekly ${pct}% left${labAndroid.plan ? ` · task ${labAndroid.plan}` : ""}`;
+  }
+
+  async function refreshAndroidStatus() {
+    if (!labBridge.ready) {
+      updateAndroidAtoolHint();
+      return;
+    }
+    try {
+      const [mode, usage, task] = await Promise.all([
+        bridgeRpc("mode").catch(() => null),
+        bridgeRpc("usage").catch(() => null),
+        bridgeRpc("taskMode", labAndroid.currentSession ? { sessionID: labAndroid.currentSession } : {}).catch(() => null),
+      ]);
+      if (mode && mode.transport) labAndroid.mode = mode.transport === "acp" ? "acp" : "direct";
+      if (task) {
+        labAndroid.effective = task.effective === "acp" ? "acp" : "direct";
+        labAndroid.plan = task.plan || "";
+      }
+      if (usage && Array.isArray(usage.groups)) {
+        const first = usage.groups[0] && Array.isArray(usage.groups[0].buckets) ? usage.groups[0].buckets.find((bucket) => !bucket.disabled) : null;
+        if (first && typeof first.remaining === "number") labAndroid.weeklyRemaining = first.remaining;
+      }
+      updateAndroidAtoolHint();
+      if (labAndroid.sheet === "settings") renderAndroidSheet();
+    } catch {}
+  }
+
+  function resetAndroidAfterReset() {
+    labAndroid.pollToken += 1;
+    stopAndroidCallTimer();
+    labAndroid.sessions = [];
+    labAndroid.allSessions = [];
+    labAndroid.unread = new Set();
+    labAndroid.unreadInitialized = false;
+    labAndroid.currentSession = null;
+    labAndroid.currentTitle = "";
+    labAndroid.currentSubtitle = "atool-workspace";
+    labAndroid.messages = [];
+    labAndroid.busy = false;
+    labAndroid.draftPrompt = "";
+    labAndroid.query = "";
+    labAndroid.searchOpen = false;
+    labAndroid.sheet = null;
+    labAndroid.projectFilter = "all";
+    labAndroid.attachment = null;
+    labAndroid.mode = "direct";
+    labAndroid.effective = "direct";
+    labAndroid.plan = "";
+    labAndroid.weeklyRemaining = 0.712;
+    if (labAndroid.booted) {
+      const input = $("#android-input");
+      if (input) {
+        input.value = "";
+        input.style.height = "auto";
+      }
+      setAndroidView("home");
+      renderAndroidHome();
+      renderAndroidSheet();
+      updateAndroidComposer();
+    }
+    setTimeout(() => {
+      if (!labBridge.ready) return;
+      refreshAndroidSessions();
+      refreshAndroidStatus();
+    }, 160);
+  }
+
+  function updateAndroidSessionHeader() {
+    const title = $("#and-session-title");
+    if (title) title.textContent = labAndroid.currentTitle || (labAndroid.currentSession ? "Session" : "New session");
+    const sub = $("#and-session-sub");
+    if (sub) sub.textContent = labAndroid.currentSubtitle || "atool-workspace";
+    const menuBtn = $("#and-menu-btn");
+    if (menuBtn) menuBtn.classList.toggle("has-unread", Boolean(labAndroid.busy));
+  }
+
+  function updateAndroidComposer() {
+    const input = $("#android-input");
+    const send = $("#android-send");
+    const attachments = $("#and-attachments");
+    if (input) {
+      input.style.height = "auto";
+      const h = Math.min(92, Math.max(22, input.scrollHeight || 22));
+      input.style.height = `${h}px`;
+    }
+    const hasText = Boolean(input && input.value.trim());
+    if (send) {
+      send.classList.toggle("has-text", hasText);
+      send.setAttribute("aria-label", hasText ? "Send message" : "Call this session");
+      send.title = hasText ? "Send message" : "Call this session (visual mock)";
+    }
+    if (attachments) {
+      attachments.replaceChildren();
+      if (labAndroid.attachment) {
+        attachments.hidden = false;
+        const chip = document.createElement("span");
+        chip.className = "and-attachment-chip";
+        const name = document.createElement("span");
+        name.textContent = labAndroid.attachment.name;
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.dataset.action = "android-attach-clear";
+        remove.setAttribute("aria-label", "Remove attachment");
+        remove.textContent = "×";
+        chip.append(name, remove);
+        attachments.appendChild(chip);
+      } else {
+        attachments.hidden = true;
+      }
+    }
+  }
+
+  function androidInlineMarkdown(text) {
+    let html = esc(String(text || ""));
+    html = html.replace(/`([^`\n]+)`/g, '<code class="and-inline-code">$1</code>');
+    html = html.replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>");
+    return html;
+  }
+
+  function renderAndroidMarkdown(container, text) {
+    const source = String(text || "").replace(/\r\n/g, "\n");
+    const lines = source.split("\n");
+    let para = [];
+    let code = null;
+    const flushPara = () => {
+      if (!para.length) return;
+      const p = document.createElement("p");
+      p.innerHTML = para.map((line) => androidInlineMarkdown(line)).join("<br>");
+      container.appendChild(p);
+      para = [];
+    };
+    const flushCode = () => {
+      if (code === null) return;
+      const wrap = document.createElement("div");
+      wrap.className = "and-code";
+      const pre = document.createElement("code");
+      pre.textContent = code.join("\n");
+      const copy = document.createElement("button");
+      copy.type = "button";
+      copy.className = "and-code-copy";
+      copy.dataset.action = "android-copy-code";
+      copy.setAttribute("aria-label", "Copy code");
+      copy.title = "Copy code";
+      copy.innerHTML = andIcon("copy");
+      wrap.append(pre, copy);
+      container.appendChild(wrap);
+      code = null;
+    };
+    for (const line of lines) {
+      if (/^```/.test(line.trim())) {
+        if (code === null) {
+          flushPara();
+          code = [];
+        } else {
+          flushCode();
+        }
+        continue;
+      }
+      if (code !== null) {
+        code.push(line);
+      } else if (!line.trim()) {
+        flushPara();
+      } else {
+        para.push(line);
+      }
+    }
+    flushPara();
+    flushCode();
+  }
+
+  function androidMessageNode(item) {
+    if (!item) return null;
+    if (item.type === "user") {
+      const bubble = document.createElement("div");
+      bubble.className = "and-bubble";
+      bubble.textContent = item.text || "";
+      return bubble;
+    }
+    if (item.type === "assistant") {
+      const wrap = document.createElement("div");
+      wrap.className = "and-assistant";
+      const content = Array.isArray(item.content) ? item.content : [];
+      const reasoning = content.filter((part) => part && part.type === "reasoning").map((part) => part.text || "").filter(Boolean).join("\n\n");
+      const text = content.filter((part) => part && part.type === "text").map((part) => part.text || "").join("\n\n");
+      if (reasoning) {
+        const details = document.createElement("details");
+        details.className = "and-reason";
+        const summary = document.createElement("summary");
+        summary.textContent = "Reasoning";
+        const body = document.createElement("p");
+        body.textContent = reasoning;
+        details.append(summary, body);
+        wrap.appendChild(details);
+      }
+      renderAndroidMarkdown(wrap, text || "(no text)");
+      const actions = document.createElement("div");
+      actions.className = "and-msg-actions";
+      const copy = document.createElement("button");
+      copy.type = "button";
+      copy.dataset.action = "android-copy-message";
+      copy.dataset.copy = text || "";
+      copy.setAttribute("aria-label", "Copy response");
+      copy.title = "Copy response";
+      copy.innerHTML = andIcon("copy");
+      actions.appendChild(copy);
+      wrap.appendChild(actions);
+      return wrap;
+    }
+    return null;
+  }
+
+  function androidPendingNode() {
+    const wrap = document.createElement("div");
+    wrap.className = "and-assistant";
+    const thinking = document.createElement("div");
+    thinking.className = "and-thinking";
+    thinking.innerHTML = "<i></i><i></i><i></i><span>Thinking</span>";
+    wrap.appendChild(thinking);
+    return wrap;
+  }
+
+  function scrollAndroidTranscript() {
+    const el = $("#and-transcript");
+    if (el) el.scrollTop = el.scrollHeight;
+  }
+
+  function renderAndroidTranscript(items, pending = false) {
+    const root = $("#and-transcript-inner");
+    if (!root) return;
+    root.replaceChildren();
+    const chronological = (Array.isArray(items) ? items.slice() : []).reverse();
+    const visible = chronological.filter((item) => item && (item.type === "user" || item.type === "assistant"));
+    if (visible.length) {
+      const day = document.createElement("div");
+      day.className = "and-day";
+      const stamp = visible[visible.length - 1] && visible[visible.length - 1].time && visible[visible.length - 1].time.created ? new Date(visible[visible.length - 1].time.created) : new Date();
+      let timeText = "";
+      try {
+        timeText = stamp.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+      } catch {}
+      day.textContent = `Today${timeText ? ` ${timeText}` : ""}`;
+      root.appendChild(day);
+      for (const item of visible) {
+        const node = androidMessageNode(item);
+        if (node) root.appendChild(node);
+      }
+    }
+    if (pending) root.appendChild(androidPendingNode());
+    scrollAndroidTranscript();
+  }
+
+  async function loadAndroidSessionMessages(id) {
+    const payload = await bridgeJson(`api/session/${encodeURIComponent(id)}/message`);
+    return payload && Array.isArray(payload.data) ? payload.data : [];
+  }
+
+  async function openAndroidSession(id) {
+    const session = labAndroid.allSessions.find((item) => item.id === id);
+    if (!session) return;
+    labAndroid.pollToken += 1;
+    labAndroid.sheet = null;
+    labAndroid.busy = false;
+    labAndroid.currentSession = id;
+    labAndroid.currentTitle = session.title || "Session";
+    labAndroid.currentSubtitle = androidProjectName(session);
+    labAndroid.attachment = null;
+    labAndroid.unread.delete(id);
+    setAndroidView("session");
+    updateAndroidSessionHeader();
+    updateAndroidComposer();
+    renderAndroidHome();
+    renderAndroidSheet();
+    const root = $("#and-transcript-inner");
+    if (root) root.replaceChildren();
+    try {
+      const items = await loadAndroidSessionMessages(id);
+      if (labAndroid.currentSession === id) renderAndroidTranscript(items);
+    } catch (error) {
+      showAndroidToast(`Couldn't load the session: ${error.message || error}`);
+    }
+    refreshAndroidStatus();
+  }
+
+  function newAndroidSession() {
+    labAndroid.pollToken += 1;
+    labAndroid.sheet = null;
+    labAndroid.busy = false;
+    labAndroid.currentSession = null;
+    labAndroid.currentTitle = "New session";
+    labAndroid.currentSubtitle = "atool-workspace";
+    labAndroid.attachment = null;
+    const input = $("#android-input");
+    if (input) input.value = "";
+    setAndroidView("session");
+    updateAndroidSessionHeader();
+    updateAndroidComposer();
+    const root = $("#and-transcript-inner");
+    if (root) root.replaceChildren();
+    renderAndroidSheet();
+    if (input) {
+      try {
+        input.focus({ preventScroll: true });
+      } catch {}
+    }
+  }
+
+  async function refreshAndroidCurrentSession() {
+    if (!labAndroid.currentSession) {
+      renderAndroidTranscript([]);
+      return;
+    }
+    const id = labAndroid.currentSession;
+    try {
+      const items = await loadAndroidSessionMessages(id);
+      if (labAndroid.currentSession === id) renderAndroidTranscript(items, labAndroid.busy);
+    } catch (error) {
+      showAndroidToast("Couldn't refresh the session.");
+    }
+  }
+
+  async function sendAndroidPrompt(text) {
+    const prompt = text.trim();
+    if (!prompt) return;
+    if (labAndroid.busy) {
+      showAndroidToast("Wait for the current reply to finish, or start a new session.");
+      return;
+    }
+    if (labAndroid.view !== "session") setAndroidView("session");
+    labAndroid.busy = true;
+    labAndroid.pollToken += 1;
+    const token = labAndroid.pollToken;
+    const root = $("#and-transcript-inner");
+    let pendingNode = null;
+    try {
+      let sessionId = labAndroid.currentSession;
+      if (!sessionId) {
+        const session = await createCliSession(prompt.replace(/\s+/g, " ").slice(0, 58));
+        sessionId = session.id;
+        labAndroid.currentSession = sessionId;
+        labAndroid.currentTitle = session.title || prompt.slice(0, 58);
+        labAndroid.currentSubtitle = androidProjectName(session);
+        updateAndroidSessionHeader();
+        refreshAndroidSessions();
+      }
+      if (token !== labAndroid.pollToken) return;
+      const bubble = document.createElement("div");
+      bubble.className = "and-bubble";
+      bubble.textContent = prompt;
+      let day = root.querySelector(".and-day");
+      if (!day) {
+        day = document.createElement("div");
+        day.className = "and-day";
+        let timeText = "";
+        try {
+          timeText = new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+        } catch {}
+        day.textContent = `Today${timeText ? ` ${timeText}` : ""}`;
+        root.appendChild(day);
+      }
+      root.appendChild(bubble);
+      pendingNode = androidPendingNode();
+      root.appendChild(pendingNode);
+      scrollAndroidTranscript();
+      updateAndroidSessionHeader();
+      const files = labAndroid.attachment ? [{ name: labAndroid.attachment.name, type: labAndroid.attachment.type }] : [];
+      labAndroid.attachment = null;
+      updateAndroidComposer();
+      const before = await bridgeJson(`api/session/${encodeURIComponent(sessionId)}/message`)
+        .then((payload) => new Set((payload && payload.data ? payload.data : []).map((item) => item.id)))
+        .catch(() => new Set());
+      await bridgeJson(`api/session/${encodeURIComponent(sessionId)}/prompt`, {
+        method: "POST",
+        body: { text: prompt, delivery: "steer", files },
+      });
+      let reply = null;
+      const started = Date.now();
+      while (Date.now() - started < 15000) {
+        await new Promise((resolve) => setTimeout(resolve, 220));
+        if (token !== labAndroid.pollToken) return;
+        const payload = await bridgeJson(`api/session/${encodeURIComponent(sessionId)}/message`).catch(() => null);
+        const items = payload && Array.isArray(payload.data) ? payload.data : [];
+        const found = items.find((item) => item.type === "assistant" && !before.has(item.id));
+        if (found) {
+          reply = found;
+          break;
+        }
+      }
+      if (token !== labAndroid.pollToken) return;
+      if (pendingNode && pendingNode.isConnected) pendingNode.remove();
+      pendingNode = null;
+      if (!reply) {
+        showAndroidToast("The mock backend didn't reply in time. Try Reset demo.");
+      } else {
+        const node = androidMessageNode(reply);
+        if (node) root.appendChild(node);
+        scrollAndroidTranscript();
+      }
+      await refreshAndroidSessions();
+      await refreshAndroidStatus();
+    } catch (error) {
+      if (token === labAndroid.pollToken) {
+        if (pendingNode && pendingNode.isConnected) pendingNode.remove();
+        showAndroidToast(`Prompt failed: ${error && error.message ? error.message : String(error)}`);
+      }
+    } finally {
+      if (token === labAndroid.pollToken) {
+        labAndroid.busy = false;
+        updateAndroidSessionHeader();
+      }
+    }
+  }
+
+  function submitAndroidComposer() {
+    const input = $("#android-input");
+    if (!input) return;
+    const value = input.value;
+    if (!value.trim()) {
+      if (labAndroid.currentSession) androidStartCall(labAndroid.currentSession);
+      else showAndroidToast("Type a message first — then you can call the session.");
+      return;
+    }
+    input.value = "";
+    updateAndroidComposer();
+    sendAndroidPrompt(value);
+  }
+
+  function stopAndroidCallTimer() {
+    if (labAndroid.sheetTimer) {
+      clearInterval(labAndroid.sheetTimer);
+      labAndroid.sheetTimer = null;
+    }
+  }
+
+  function updateAndroidCallTimer() {
+    const el = $("#and-call-timer");
+    if (!el) return;
+    const secs = labAndroid.callSeconds;
+    const m = Math.floor(secs / 60);
+    const s = String(secs % 60).padStart(2, "0");
+    el.textContent = `${m}:${s}`;
+  }
+
+  function androidStartCall(sessionId) {
+    const session = labAndroid.allSessions.find((item) => item.id === sessionId);
+    const title = session ? session.title : labAndroid.currentTitle || "Session";
+    stopAndroidCallTimer();
+    labAndroid.callSession = sessionId || null;
+    labAndroid.callTitle = title;
+    labAndroid.callSeconds = 0;
+    labAndroid.callActive = true;
+    labAndroid.sheet = "call";
+    labAndroid.sheetTimer = setInterval(() => {
+      labAndroid.callSeconds += 1;
+      updateAndroidCallTimer();
+    }, 1000);
+    renderAndroidSheet();
+  }
+
+  function closeAndroidSheet() {
+    if (labAndroid.sheet === "call") stopAndroidCallTimer();
+    labAndroid.sheet = null;
+    renderAndroidSheet();
+  }
+
+  function androidSheetList(rows) {
+    return `<div class="and-sheet-list">${rows.join("")}</div>`;
+  }
+
+  function renderAndroidSheet() {
+    const host = $("#and-sheet-host");
+    if (!host) return;
+    host.replaceChildren();
+    const sheet = labAndroid.sheet;
+    if (!sheet) return;
+    const backdrop = document.createElement("div");
+    backdrop.className = "and-sheet-backdrop";
+    backdrop.dataset.action = "android-close-sheet";
+    const panel = document.createElement("div");
+    panel.dataset.action = "preserve";
+    panel.className = "and-sheet";
+    let html = "";
+    if (sheet === "menu") {
+      html =
+        `<div class="and-grabber"></div><h3>Options</h3>` +
+        androidSheetList([
+          `<button type="button" class="and-sheet-row" data-action="android-new-session">${andIcon("pencil")}<span class="and-row-title">New Session</span></button>`,
+          `<button type="button" class="and-sheet-row" data-action="android-refresh-sessions">${andIcon("refresh")}<span class="and-row-title">Refresh sessions</span></button>`,
+          `<button type="button" class="and-sheet-row" data-action="android-settings">${andIcon("gear")}<span class="and-row-title">Settings</span></button>`,
+        ]);
+    } else if (sheet === "settings") {
+      html =
+        `<div class="and-grabber"></div><h3>Settings</h3>` +
+        `<div class="and-settings-row"><span>Appearance</span><div class="and-seg">` +
+        `<button type="button" class="${labAndroid.theme === "dark" ? "active" : ""}" data-action="android-theme" data-theme="dark">Dark</button>` +
+        `<button type="button" class="${labAndroid.theme === "light" ? "active" : ""}" data-action="android-theme" data-theme="light">Light</button>` +
+        `</div></div>` +
+        `<div class="and-settings-row"><span>Paired server</span><b>Demo Server · demo tunnel</b></div>` +
+        `<div class="and-settings-row"><span>ATool on mock backend</span><b id="android-atool-status"></b></div>` +
+        `<div class="and-sheet-note">Recreation of the official OpenCode Android app UI (Kotlin + Jetpack Compose, Material 3) from anomalyco/opencode-mobile. The native APK is not bundled; all data comes from the in-browser mock backend.</div>` +
+        `<div class="and-sheet-actions"><button type="button" class="and-btn primary" data-action="android-close-sheet">Done</button></div>`;
+    } else if (sheet === "server") {
+      const projects = [
+        ["all", "All projects"],
+        ["atool-workspace", "atool-workspace"],
+        ["voxel-sandbox", "voxel-sandbox"],
+      ];
+      html =
+        `<div class="and-grabber"></div><h3>Paired server</h3>` +
+        `<p>Demo Server · <code class="and-inline-code">opencode pair --remote</code> · demo tunnel (simulated)</p>` +
+        `<div class="and-sheet-list">` +
+        projects
+          .map(
+            ([id, label]) =>
+              `<button type="button" class="and-sheet-row" data-action="android-filter-project" data-project="${id}">${andIcon("layers")}<span class="and-row-title">${label}</span>${labAndroid.projectFilter === id ? `<span class="and-check">${andIcon("check")}</span>` : ""}</button>`
+          )
+          .join("") +
+        `</div>` +
+        `<div class="and-sheet-actions"><button type="button" class="and-btn primary" data-action="android-close-sheet">Done</button></div>`;
+    } else if (sheet === "catchup") {
+      const unreadSessions = labAndroid.allSessions.filter((session) => labAndroid.unread.has(session.id));
+      html =
+        `<div class="and-grabber"></div><h3>Catch Up</h3>` +
+        (unreadSessions.length
+          ? `<p>${unreadSessions.length} session${unreadSessions.length === 1 ? "" : "s"} with new activity since you last looked.</p>` +
+            androidSheetList(
+              unreadSessions.map(
+                (session) =>
+                  `<button type="button" class="and-sheet-row" data-action="android-catchup-open" data-id="${esc(session.id)}"><span class="and-tile">${esc(androidProjectName(session).charAt(0).toUpperCase())}</span><span class="and-row-title">${esc(session.title || "Untitled session")}</span><span class="and-unread-dot"></span></button>`
+              )
+            )
+          : `<p>You're all caught up. No unread sessions on this mock server.</p>`) +
+        `<div class="and-sheet-actions">` +
+        (unreadSessions.length ? `<button type="button" class="and-btn" data-action="android-catchup-clear">Mark all caught up</button>` : "") +
+        `<button type="button" class="and-btn primary" data-action="android-close-sheet">Close</button></div>`;
+    } else if (sheet === "session-menu") {
+      html =
+        `<div class="and-grabber"></div><h3>${esc(labAndroid.currentTitle || "Session")}</h3>` +
+        androidSheetList([
+          `<button type="button" class="and-sheet-row" data-action="android-refresh-session">${andIcon("refresh")}<span class="and-row-title">Refresh session</span></button>`,
+          `<button type="button" class="and-sheet-row" data-action="android-new-session">${andIcon("pencil")}<span class="and-row-title">New Session</span></button>`,
+          `<button type="button" class="and-sheet-row" data-action="android-back-home">${andIcon("menu")}<span class="and-row-title">Back to sessions</span></button>`,
+        ]);
+    } else if (sheet === "call-picker") {
+      const recent = labAndroid.allSessions.slice(0, 6);
+      html =
+        `<div class="and-grabber"></div><h3>Call a session</h3>` +
+        `<p>Pick a session to open the voice-call screen (visual recreation; no audio is captured or sent).</p>` +
+        (recent.length
+          ? androidSheetList(
+              recent.map(
+                (session) =>
+                  `<button type="button" class="and-sheet-row" data-action="android-call-start" data-id="${esc(session.id)}">${andIcon("phone")}<span class="and-row-title">${esc(session.title || "Untitled session")}</span></button>`
+              )
+            )
+          : `<p>No sessions to call yet. Start one from the App, CLI or New Session.</p>`) +
+        `<div class="and-sheet-actions"><button type="button" class="and-btn primary" data-action="android-close-sheet">Close</button></div>`;
+    } else if (sheet === "call") {
+      panel.classList.add("and-call-sheet");
+      panel.dataset.active = labAndroid.callActive ? "true" : "false";
+      const seconds = labAndroid.callSeconds;
+      const timer = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+      html =
+        `<div class="and-grabber"></div>` +
+        `<div class="and-call-head"><div><div class="and-call-kicker">Talking in</div><div class="and-call-title">${esc(labAndroid.callTitle || "Session")}</div></div><div class="and-call-timer" id="and-call-timer">${timer}</div></div>` +
+        `<div class="and-orb" aria-hidden="true"></div>` +
+        `<div class="and-call-status">${labAndroid.callActive ? "Simulated call · no audio is captured" : "Call paused"}</div>` +
+        `<div class="and-call-lines"><span>You</span><p>Can you check the Antigravity quota and summarize what changed in this session?</p><span>OpenCode</span><p>This is a visual recreation of the Android call screen. Voice audio and the native call engine are not available in the browser demo — use the text composer for a simulated reply.</p></div>` +
+        `<div class="and-sheet-actions">` +
+        `<button type="button" class="and-btn subtle" data-action="android-call-toggle">${labAndroid.callActive ? `${andIcon("pause")} Pause` : `${andIcon("play")} Resume`}</button>` +
+        `</div>` +
+        `<button type="button" class="and-call-end" data-action="android-call-end" aria-label="End call" title="End call">${andIcon("phone")}</button>`;
+    }
+    panel.innerHTML = html;
+    backdrop.appendChild(panel);
+    host.appendChild(backdrop);
+    if (sheet === "settings") updateAndroidAtoolHint();
+  }
+
   function setLabClient(client) {
     const next = normalizeLabClient(client);
+    if (next !== "remote" && labAndroid.sheet) {
+      if (labAndroid.sheet === "call") stopAndroidCallTimer();
+      labAndroid.sheet = null;
+      if (labAndroid.booted) renderAndroidSheet();
+    }
     state.labClient = next;
     state.startMenuOpen = false;
-    if (next === "cli") ensureBridge();
-    initCliUi();
-    syncLabVisibility();
-    updateFullscreenUi();
     if (next === "cli") {
-      refreshCliBackendUiOnly();
+      ensureBridge();
+      initCliUi();
+      syncLabVisibility();
+      updateFullscreenUi();
       refreshCliStatus(false);
       refreshCliSessions();
       focusCliInput();
+    } else if (next === "remote") {
+      ensureBridge();
+      initAndroidUi();
+      syncLabVisibility();
+      updateFullscreenUi();
+      refreshAndroidSessions();
+      refreshAndroidStatus();
     } else {
+      syncLabVisibility();
+      updateFullscreenUi();
       maybeStartRealUi();
     }
   }
@@ -2478,7 +3412,7 @@ After the tool returns, verify the game files exist and reply with the tool's an
       let providerBody =
         `<div class="quota-row"><span class="left">Models</span><span class="right muted">8 available</span></div>` +
         `<p class="panel-hint">Gemini Neon · Gemini Carbon · Gemini Helium · Gemini Hydrogen · Orchestrator (Neon) · Orchestrator (Carbon) · Claude Opus 5.5 · Claude Sonnet 5.5</p>` +
-        `<div class="quota-row"><span class="left">agy binary</span><span class="right muted" style="font-family:var(--mono);font-size:10.5px">C:/Users/&lt;you&gt;/AppData/Local/agy/bin/agy.exe</span></div>` +
+        `<div class="quota-row"><span class="left">agy binary</span><span class="right muted" style="font-family:var(--mono);font-size:10.5px">%LOCALAPPDATA%\\agy\\bin\\agy.exe</span></div>` +
         `<div class="panel-actions"><button type="button" class="p-btn" data-action="reload-models" ${state.modelsReloaded ? 'disabled' : ''}>${state.modelsReloaded ? "Reloaded" : "Reload models"}</button><button type="button" class="p-btn" data-action="refresh-demo">Refresh</button></div>`;
       html += panelCardHtml("panel-provider", "Provider status", "Model catalog and agy runtime used by ATool.", "", providerBody);
     }
@@ -3213,7 +4147,7 @@ After the tool returns, verify the game files exist and reply with the tool's an
       }
       case "/agy-status":
         pushTerm(`Transport: ${MODE_LABELS[state.mode]} (${state.mode === "direct" ? "OpenCode harness" : "agy acp fallback"})${activePlan() ? ` · effective ${MODE_LABELS[effectiveMode()]} (task plan ${PLAN_LABELS[activePlan()]})` : ""}`, "ok");
-        pushTerm("Connected: yes · 8 models · agy: C:/Users/<you>/AppData/Local/agy/bin/agy.exe");
+        pushTerm("Connected: yes · 8 models · agy: %LOCALAPPDATA%\\agy\\bin\\agy.exe");
         pushTerm(`Overrides: ${taskStatusLine()}`);
         pushTerm(`Sync: ${state.sync.scope} · overwrite ${state.sync.overwrite ? "on" : "off"} · linked ${state.sync.links} · watcher ${state.sync.scope === "off" ? "stopped" : "running"}`);
         pushTerm(`Orchestrator: ${state.orch.saved ? `${orchLabel(state.orch.saved.plannerModel, state.orch.saved.plannerEffort)} / ${orchLabel(state.orch.saved.executorModel, state.orch.saved.executorEffort)}` : "not set"}`);
@@ -3681,8 +4615,122 @@ After the tool returns, verify the game files exist and reply with the tool's an
       syncLabVisibility();
     },
     "lab-cli-new": () => submitCliInput("/new"),
+    "lab-cli-prompt": (d) => submitCliInput(d.prompt || ""),
     "lab-cli-chip": (d) => submitCliInput(d.cmd || ""),
     "lab-cli-session": (d) => selectCliSession(d.session || ""),
+    "android-open-session": (d) => openAndroidSession(d.id || ""),
+    "android-back-home": () => {
+      labAndroid.pollToken += 1;
+      labAndroid.busy = false;
+      closeAndroidSheet();
+      setAndroidView("home");
+      updateAndroidSessionHeader();
+      refreshAndroidSessions();
+    },
+    "android-new-session": () => newAndroidSession(),
+    "android-toggle-search": () => {
+      labAndroid.searchOpen = !labAndroid.searchOpen;
+      if (!labAndroid.searchOpen) labAndroid.query = "";
+      renderAndroidHome();
+      if (labAndroid.searchOpen) {
+        const input = $("#android-search-input");
+        if (input) {
+          try { input.focus(); } catch {}
+        }
+      }
+    },
+    "android-toggle-menu": () => {
+      labAndroid.sheet = labAndroid.sheet === "menu" ? null : "menu";
+      renderAndroidSheet();
+    },
+    "android-refresh-sessions": () => {
+      labAndroid.sheet = null;
+      renderAndroidSheet();
+      refreshAndroidSessions().then(() => showAndroidToast("Sessions refreshed"));
+    },
+    "android-settings": () => {
+      labAndroid.sheet = "settings";
+      renderAndroidSheet();
+    },
+    "android-server-picker": () => {
+      labAndroid.sheet = "server";
+      renderAndroidSheet();
+    },
+    "android-filter-project": (d) => {
+      labAndroid.projectFilter = ["all", "atool-workspace", "voxel-sandbox"].includes(d.project) ? d.project : "all";
+      labAndroid.sheet = null;
+      renderAndroidHome();
+      renderAndroidSheet();
+    },
+    "android-catchup": () => {
+      labAndroid.sheet = "catchup";
+      renderAndroidSheet();
+    },
+    "android-catchup-open": (d) => {
+      labAndroid.sheet = null;
+      openAndroidSession(d.id || "");
+    },
+    "android-catchup-clear": () => {
+      labAndroid.unread = new Set();
+      labAndroid.sheet = null;
+      renderAndroidHome();
+      renderAndroidSheet();
+      showAndroidToast("All caught up.");
+    },
+    "android-theme": (d) => {
+      labAndroid.theme = d.theme === "light" ? "light" : "dark";
+      const app = $("#android-app");
+      if (app) app.dataset.theme = labAndroid.theme;
+      renderAndroidSheet();
+    },
+    "android-session-menu": () => {
+      labAndroid.sheet = "session-menu";
+      renderAndroidSheet();
+    },
+    "android-refresh-session": () => {
+      labAndroid.sheet = null;
+      renderAndroidSheet();
+      refreshAndroidCurrentSession().then(() => showAndroidToast("Session refreshed"));
+    },
+    "android-close-sheet": () => closeAndroidSheet(),
+    "android-call": () => {
+      if (!labAndroid.allSessions.length) {
+        showAndroidToast("No sessions to call yet.");
+        return;
+      }
+      labAndroid.sheet = "call-picker";
+      renderAndroidSheet();
+    },
+    "android-call-start": (d) => {
+      const id = d.id || labAndroid.currentSession;
+      if (id) androidStartCall(id);
+    },
+    "android-call-toggle": () => {
+      labAndroid.callActive = !labAndroid.callActive;
+      renderAndroidSheet();
+    },
+    "android-call-end": () => {
+      stopAndroidCallTimer();
+      labAndroid.sheet = null;
+      renderAndroidSheet();
+      showAndroidToast("Call ended (visual mock only).");
+    },
+    "android-attach": () => {
+      const input = $("#android-file-input");
+      if (input) input.click();
+    },
+    "android-attach-clear": () => {
+      labAndroid.attachment = null;
+      updateAndroidComposer();
+    },
+    "android-mic": () => androidDictate(),
+    "android-copy-code": (d, el) => {
+      const code = el.closest(".and-code")?.querySelector("code")?.textContent || "";
+      copyPlainText(code).then((ok) => showAndroidToast(ok ? "Copied code." : "Couldn't copy code."));
+    },
+    "android-copy-message": (d, el) => {
+      copyPlainText(el.dataset.copy || "").then((ok) => showAndroidToast(ok ? "Copied response." : "Couldn't copy response."));
+    },
     "hero-mode": (d) => {
       state.heroMode = d.mode;
       renderHero();
@@ -3886,6 +4934,16 @@ After the tool returns, verify the game files exist and reply with the tool's an
 
   function handleChange(event) {
     const el = event.target;
+    if (el.id === "android-file-input") {
+      const file = el.files && el.files[0];
+      if (file) {
+        labAndroid.attachment = { name: file.name, type: file.type || "" };
+        updateAndroidComposer();
+        showAndroidToast(`Attached ${file.name} (mock prompt only).`);
+      }
+      el.value = "";
+      return;
+    }
     if (el.matches("[data-orch-field]")) {
       const field = el.dataset.orchField;
       const value = el.value;
@@ -3924,6 +4982,16 @@ After the tool returns, verify the game files exist and reply with the tool's an
       labCli.historyIndex = labCli.history.length;
       return;
     }
+    if (el.id === "android-search-input") {
+      labAndroid.query = el.value.slice(0, 80);
+      renderAndroidHome();
+      return;
+    }
+    if (el.id === "android-input") {
+      labAndroid.draftPrompt = el.value;
+      updateAndroidComposer();
+      return;
+    }
     if (el.id === "palette-search") {
       state.paletteQuery = el.value;
       renderPaletteList();
@@ -3943,6 +5011,11 @@ After the tool returns, verify the game files exist and reply with the tool's an
   }
 
   function handleSubmit(event) {
+    if (event.target.id === "android-form") {
+      event.preventDefault();
+      submitAndroidComposer();
+      return;
+    }
     if (event.target.id === "cli-form") {
       event.preventDefault();
       const input = $("#cli-input");
@@ -3965,6 +5038,11 @@ After the tool returns, verify the game files exist and reply with the tool's an
 
   function handleKeydown(event) {
     const key = event.key;
+    if (event.target && event.target.id === "android-input" && key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+      submitAndroidComposer();
+      return;
+    }
     if (event.target && event.target.id === "cli-input") {
       if (key === "ArrowUp" || key === "ArrowDown") {
         if (!labCli.history.length) return;
@@ -4014,6 +5092,10 @@ After the tool returns, verify the game files exist and reply with the tool's an
       }
     }
     if (key === "Escape") {
+      if (labAndroid.sheet) {
+        closeAndroidSheet();
+        return;
+      }
       if (state.startMenuOpen) {
         state.startMenuOpen = false;
         syncLabVisibility();
@@ -4104,7 +5186,7 @@ After the tool returns, verify the game files exist and reply with the tool's an
           realDemo.inView = entries.some((entry) => entry.isIntersecting);
           maybeStartRealUi();
         },
-        { rootMargin: "600px 0px 600px 0px", threshold: 0.01 }
+        { rootMargin: "350px 0px 350px 0px", threshold: 0.01 }
       );
       realDemo.observer.observe(demoPanel);
     } else {
@@ -4112,6 +5194,7 @@ After the tool returns, verify the game files exist and reply with the tool's an
     }
     renderAll();
     updateFullscreenUi();
+    if (state.demoMode === "real" && state.labClient === "remote") setLabClient("remote");
     if (realDemo.supported) {
       const warm = () => ensureBridge();
       if ("requestIdleCallback" in window) window.requestIdleCallback(warm, { timeout: 2500 });

@@ -177,7 +177,7 @@
   ```
 - **Also confirmed:** `npx tsc --noEmit` passed; full test suite **154 tests / 141 passed / 13 skipped / 0 failed**; `test/ui-settings.test.ts` adds `formatUsageView`, quota-baseline and preset-label assertions; `test/tui-options.test.ts` asserts the palette default (`ui` only) and per-command `palette: true` override.
 - **Harness note:** in the standalone `testRender` root, reactive store updates did not flush into `captureCharFrame()` on the same mounted root (verified with a minimal `createStore` probe), so each updated-state assertion re-mounted the slot/dialog component; the store values themselves were verified updated (`sidebarState.data` contained `remaining: 0.74`, `sessionUsed: 0.06`). In the real OpenCode TUI the same Solid store pattern drives live updates (as in the footer badge tests of earlier harnesses).
-- **Live check:** after sync, OpenCode reloaded the plugin at `00:14:18`–`00:14:19` UTC on 2026-12-21 (`plugins=15`, no error entries); all nine plugin source files are SHA-256-identical across dev, `ATool/app/src` and `~/.config/opencode/antigravity-local/src`; the background service (PID 23360) was not restarted and real user `antigravity-ui.json`/`agy` settings were not modified by tests.
+- **Live check:** after sync, OpenCode reloaded the plugin at `00:14:18`–`00:14:19` UTC on 2026-12-21 (`plugins=15`, no error entries); all nine plugin source files are SHA-256-identical across dev, `ATool/app/src` and `~/.config/opencode/antigravity-local/src`; the background service (PID <redacted>) was not restarted and real user `antigravity-ui.json`/`agy` settings were not modified by tests.
 
 ---
 

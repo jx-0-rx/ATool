@@ -49,7 +49,7 @@
     <div>
       <div class="eyebrow"><span class="dot"></span> v0.5.2 · dynamic agy version + interactive site + Visual Lab Beta</div>
       <h1>Google Antigravity, <span class="grad">inside OpenCode.</span> Try it in your browser.</h1>
-      <p class="lead">ATool is a local provider runtime and companion plugin for <strong>OpenCode V2</strong>: Antigravity models, quota and equivalent API cost stay visible in the TUI and in OpenCode Desktop. This site is your playground — the <strong>Visual Lab Beta</strong> lets you use the <strong>real OpenCode App UI</strong> with the <strong>real ATool plugin</strong>, an interactive <strong>OpenCode CLI</strong> terminal and the <strong>OpenCode Remote</strong> Android view, all on one in-browser mock backend: no install, no server, no credentials. Explore sessions, the ATool panel, guided walkthroughs, the 5-hop delegation chain and an install configurator.</p>
+      <p class="lead">ATool is a local provider runtime and companion plugin for <strong>OpenCode V2</strong>: Antigravity models, quota and equivalent API cost stay visible in the TUI and in OpenCode Desktop. This site is your playground — the <strong>Visual Lab Beta</strong> lets you use the <strong>real OpenCode App UI</strong> with the <strong>real ATool plugin</strong>, plus official-look recreations of the <strong>OpenCode CLI TUI</strong> and the <strong>OpenCode Remote Android app</strong>, all on one in-browser mock backend: no install, no server, no credentials. Explore sessions, the ATool panel, guided walkthroughs, the 5-hop delegation chain and an install configurator.</p>
       <div class="actions">
         <a class="btn primary" href="#demo">▶ Open the Visual Lab Beta</a>
         <a class="btn" href="#install">Install locally</a>
@@ -87,7 +87,7 @@
       <article class="card">
         <div class="card-kicker">01 · Visual Lab · Beta</div>
         <h3>OpenCode App, CLI &amp; Remote Android</h3>
-        <p>Real OpenCode V2 App UI and real ATool Rune plugin, plus an interactive CLI terminal and a phone view of OpenCode Remote — one shared in-browser mock backend. Real interface, synthetic data — no install, server or model calls.</p>
+        <p>Real OpenCode V2 App UI + real ATool plugin, an official-look CLI TUI recreation and an official-look Android app recreation — one shared in-browser mock backend. Real App interface, faithful recreations, synthetic data — no install, server or model calls.</p>
         <div class="actions" style="margin-top:8px"><a class="btn small primary" href="#demo">Open Visual Lab</a></div>
       </article>
       <article class="card">
@@ -122,12 +122,12 @@
       <div>
         <div class="section-kicker">Beta • Demo</div>
         <h2>One Visual Lab: OpenCode App, CLI and Remote Android</h2>
-        <p>Switch between three OpenCode surfaces in your browser: the <strong>real OpenCode V2 App UI</strong> with the <strong>real ATool desktop plugin</strong>, an interactive <strong>OpenCode CLI</strong> terminal, and the real responsive <strong>OpenCode Remote</strong> UI framed as an Android phone. All three share one in-browser mock backend — no install, no server, no credentials, no model calls. The UI bundle (~45 MB unpacked, ~15 MB compressed) is cached after the first load; the CLI view is instant.</p>
+        <p>Switch between three OpenCode surfaces in one lab. <strong>OpenCode App</strong> runs the real OpenCode V2 web UI with the real ATool desktop plugin. <strong>OpenCode CLI</strong> recreates the official terminal TUI (official block logo, theme, prompt and footer), and <strong>OpenCode Remote</strong> recreates the official Android app UI (Material 3 layout and palette from <code>anomalyco/opencode-mobile</code>). All three drive one in-browser mock backend — no install, no server, no credentials, no model calls. The real App bundle (~45 MB unpacked, ~15 MB compressed) is cached after first load; CLI and Remote are instant.</p>
       </div>
       <div class="badge-row">
         <span class="badge accent">Beta • Demo</span>
-        <span class="badge success">3 clients · 1 mock backend</span>
-        <span class="badge">Cached after first load</span>
+        <span class="badge success">App: real OpenCode UI</span>
+        <span class="badge">CLI + Android: official-look recreations</span>
         <span class="badge warning">Simulated data &amp; replies</span>
       </div>
     </div>
@@ -136,7 +136,7 @@
       <button type="button" class="demo-mode-btn active" role="tab" aria-selected="true" aria-controls="demo-mode-real" id="demo-tab-real" data-action="demo-mode" data-mode="real">
         <span class="dm-kicker">VISUAL LAB · BETA</span>
         <span class="dm-title">OpenCode App · CLI · Remote Android</span>
-        <span class="dm-desc">Real OpenCode UI + ATool plugin, interactive CLI terminal and Android phone view · shared mock backend</span>
+        <span class="dm-desc">Real OpenCode App UI + real ATool plugin; CLI TUI and Android UI recreations · one mock backend</span>
       </button>
       <button type="button" class="demo-mode-btn" role="tab" aria-selected="false" aria-controls="demo-mode-sim" id="demo-tab-sim" data-action="demo-mode" data-mode="sim">
         <span class="dm-kicker">LIGHTWEIGHT SIMULATION</span>
@@ -154,92 +154,85 @@
               <div class="lab-brand"><span class="vm-logo">A</span><span class="lab-brand-name">ATool Visual Lab</span><span class="lab-brand-sub">Beta</span></div>
             </div>
             <div class="lab-clients" role="tablist" aria-label="OpenCode client">
-              <button type="button" class="lab-client active" role="tab" aria-selected="true" id="lab-client-app" data-action="lab-client" data-client="app" title="OpenCode App · real desktop web UI">
+              <button type="button" class="lab-client active" role="tab" aria-selected="true" id="lab-client-app" data-action="lab-client" data-client="app" title="OpenCode App · real desktop web UI + real ATool plugin">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.2"/><path d="M9 4v16M12.5 8.2h5M12.5 12h5"/></svg>
-                <span class="lab-client-text"><b>OpenCode App</b><small>Desktop UI</small></span>
+                <span class="lab-client-text"><b><span class="lc-long">OpenCode App</span><span class="lc-short">App</span></b><small>Real UI</small></span>
               </button>
-              <button type="button" class="lab-client" role="tab" aria-selected="false" id="lab-client-cli" data-action="lab-client" data-client="cli" title="OpenCode CLI · interactive terminal view">
+              <button type="button" class="lab-client" role="tab" aria-selected="false" id="lab-client-cli" data-action="lab-client" data-client="cli" title="OpenCode CLI · interactive recreation of the official TUI">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7l5 5-5 5M12.5 17H19"/></svg>
-                <span class="lab-client-text"><b>OpenCode CLI</b><small>Terminal TUI</small></span>
+                <span class="lab-client-text"><b><span class="lc-long">OpenCode CLI</span><span class="lc-short">CLI</span></b><small>TUI recreation</small></span>
               </button>
-              <button type="button" class="lab-client" role="tab" aria-selected="false" id="lab-client-remote" data-action="lab-client" data-client="remote" title="OpenCode Remote · Android phone view">
+              <button type="button" class="lab-client" role="tab" aria-selected="false" id="lab-client-remote" data-action="lab-client" data-client="remote" title="OpenCode Remote · interactive recreation of the official Android app UI">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2.4"/><path d="M10.5 5.6h3M11 18.4h2"/></svg>
-                <span class="lab-client-text"><b>OpenCode Remote</b><small>Android</small></span>
+                <span class="lab-client-text"><b><span class="lc-long">OpenCode Remote</span><span class="lc-short">Remote</span></b><small>Android recreation</small></span>
               </button>
             </div>
             <div class="lab-actions">
               <span class="vm-status" id="real-demo-status"><i></i><span id="real-demo-status-text">Starting…</span></span>
-              <button type="button" class="win-btn" id="real-demo-fullscreen-btn" data-action="real-demo-fullscreen" title="Toggle fullscreen">⛶ <span class="tool-label">Fullscreen</span></button>
-              <button type="button" class="win-btn" id="real-demo-reset-btn" data-action="real-demo-reset" title="Reset the mock backend and reload the UI">↺ <span class="tool-label">Reset demo</span></button>
+              <button type="button" class="win-btn" id="real-demo-fullscreen-btn" data-action="real-demo-fullscreen" title="Toggle fullscreen" aria-label="Toggle fullscreen">⛶ <span class="tool-label">Fullscreen</span></button>
+              <button type="button" class="win-btn" id="real-demo-reset-btn" data-action="real-demo-reset" title="Reset the mock backend and reload the UI" aria-label="Reset demo">↺ <span class="tool-label">Reset demo</span></button>
             </div>
           </div>
 
           <div class="lab-stage" id="real-demo-stage" data-client="app">
-            <aside class="remote-brief" aria-label="OpenCode Remote pairing">
-              <div class="rb-kicker">OPENCODE REMOTE · ANDROID</div>
-              <h3>Your session, in your pocket</h3>
-              <p>The real OpenCode V2 remote layout at phone width, paired to the same in-browser mock backend as the App and CLI.</p>
+            <aside class="remote-brief" aria-label="OpenCode Remote Android UI">
+              <div class="rb-kicker">OPENCODE REMOTE · ANDROID UI</div>
+              <h3>Your sessions, in your pocket</h3>
+              <p>A browser recreation of the official OpenCode Android app UI (Material 3, Inter/OpenMono typography, dark palette) from <code>anomalyco/opencode-mobile</code>, wired to the same mock backend as the App and CLI.</p>
               <div class="pair-card">
                 <div class="pair-state"><i></i> Paired · demo tunnel</div>
                 <div class="pair-cmd"><code id="pair-command">opencode pair --remote</code><button type="button" class="copy-btn" data-copy="pair-command" title="Copy pairing command">Copy</button></div>
-                <p class="pair-note">Simulated pairing: no tunnel, server or account is contacted.</p>
+                <p class="pair-note">Simulated pairing: no tunnel, server, account or APK is contacted.</p>
               </div>
               <ul class="rb-tips">
-                <li>Run <code>/agy-quota</code> in a session to post compact quota notices sized for mobile.</li>
-                <li>Prompt or switch modes from any view — all three read the same mock sessions and ATool state.</li>
-                <li>This frame shows OpenCode's official responsive remote web UI, not the native Kotlin APK.</li>
+                <li>Open a session, search recents, use Catch Up, compose a prompt, or switch dark/light in Settings.</li>
+                <li>Prompts and mode changes sync with the App, CLI and this phone through the shared mock backend.</li>
+                <li>Official app: native Kotlin + Jetpack Compose. This is an interactive UI recreation — the APK is not bundled.</li>
               </ul>
+              <div class="rb-links"><a href="https://github.com/anomalyco/opencode-mobile" target="_blank" rel="noreferrer">Android source ↗</a><a href="https://play.google.com/store/apps/details?id=ai.opencode.mobilecode" target="_blank" rel="noreferrer">Google Play ↗</a></div>
             </aside>
 
             <div class="frame-mount" id="real-demo-frame-mount">
-              <div class="phone-status" aria-hidden="true"><span>09:41</span><i class="phone-cam"></i><span>5G · 100%</span></div>
               <div class="frame-viewport">
                 <iframe id="real-demo-frame" class="vm-iframe" title="OpenCode V2 real UI + ATool plugin — in-browser mock backend" hidden></iframe>
               </div>
-              <div class="phone-home" aria-hidden="true"><i></i></div>
+            </div>
+
+            <div class="android-view" id="lab-android-view">
+              <div class="android-phone" id="lab-android-phone">
+                <div class="android-statusbar" aria-hidden="true"><span id="android-clock">10:50</span><i class="android-cam"></i><span class="android-status-right">5G · 100%</span></div>
+                <div class="android-screen" id="android-screen">
+                  <div class="android-app" id="android-app" data-theme="dark"></div>
+                </div>
+                <div class="android-homebar" aria-hidden="true"><i></i></div>
+              </div>
             </div>
 
             <div class="cli-view" id="lab-cli-view">
-              <div class="cli-win" id="lab-cli" role="application" aria-label="OpenCode CLI terminal — interactive terminal view on the shared mock backend">
-                <div class="cli-head">
-                  <div class="cli-head-left"><span class="cli-pill">opencode</span><span class="cli-version">v2.6.6</span><span class="cli-cwd">~/atool-demo/workspace</span></div>
-                  <div class="cli-head-right"><span class="cli-backend" id="cli-backend"><i></i> Mock backend · connecting…</span><span class="cli-head-badge">CLI · TUI view</span></div>
+              <div class="tui" id="lab-cli" data-view="home" role="application" aria-label="OpenCode CLI TUI — interactive browser recreation on the shared mock backend">
+                <span id="cli-backend" class="hidden" hidden><i></i></span>
+                <div class="tui-scroll" id="cli-scroll">
+                  <div class="tui-transcript" id="cli-transcript" role="log" aria-live="polite" aria-label="OpenCode CLI output"></div>
                 </div>
-                <div class="cli-body">
-                  <aside class="cli-side" aria-label="Sessions">
-                    <div class="cli-side-title">Sessions</div>
-                    <div class="cli-sessions" id="cli-sessions"></div>
-                    <div class="cli-side-foot">
-                      <div class="cli-agent-row"><span>Agent</span><b id="cli-agent">Build</b></div>
-                      <div class="cli-agent-row"><span>ATool</span><b id="cli-side-mode">Direct</b></div>
-                      <button type="button" class="cli-new-btn" data-action="lab-cli-new">+ New session</button>
+                <div class="tui-composer-zone">
+                  <form class="tui-prompt" id="cli-form" autocomplete="off">
+                    <div class="tui-prompt-row">
+                      <span class="tui-prompt-bar" aria-hidden="true"></span>
+                      <input class="tui-input" id="cli-input" type="text" placeholder='Ask anything… "Fix broken tests"' aria-label="OpenCode CLI prompt" spellcheck="false" autocomplete="off">
                     </div>
-                  </aside>
-                  <div class="cli-main">
-                    <div class="cli-scroll" id="cli-scroll">
-                      <div class="cli-transcript" id="cli-transcript" role="log" aria-live="polite" aria-label="OpenCode CLI output"></div>
+                    <div class="tui-prompt-meta">
+                      <span class="tui-agent" id="cli-agent">Build</span><span class="tui-sep">·</span>
+                      <span class="tui-model-name">Gemini 4 Neon</span><span class="tui-provider">Antigravity</span><span class="tui-meta-dot">·</span><span class="tui-medium">medium</span>
+                      <span class="tui-atool" id="cli-atool-pill">ATool Direct · 71% left</span>
                     </div>
-                    <div class="cli-footer">
-                      <div class="cli-statusline">
-                        <span><b>Build</b></span>
-                        <span class="cli-model">Gemini 4 Neon · Antigravity · medium</span>
-                        <span class="cli-atool" id="cli-atool-pill">ATool Direct · 71% left</span>
-                      </div>
-                      <form class="cli-form" id="cli-form" autocomplete="off">
-                        <span class="cli-chevron" aria-hidden="true">›</span>
-                        <input class="cli-input" id="cli-input" type="text" placeholder="Ask OpenCode…  / commands   @ files   ↑ history" aria-label="OpenCode CLI prompt" spellcheck="false" autocomplete="off">
-                        <button class="cli-send" type="submit" title="Send (Enter)">↵</button>
-                      </form>
-                      <div class="cli-quick" aria-label="Try a CLI command">
-                        <button type="button" class="cli-chip" data-action="lab-cli-chip" data-cmd="/help">/help</button>
-                        <button type="button" class="cli-chip" data-action="lab-cli-chip" data-cmd="/agy-status">/agy-status</button>
-                        <button type="button" class="cli-chip" data-action="lab-cli-chip" data-cmd="/agy-usage">/agy-usage</button>
-                        <button type="button" class="cli-chip" data-action="lab-cli-chip" data-cmd="/agy-mode acp">/agy-mode acp</button>
-                        <button type="button" class="cli-chip" data-action="lab-cli-chip" data-cmd="/agy-quota">/agy-quota</button>
-                        <button type="button" class="cli-chip" data-action="lab-cli-chip" data-cmd="/agy-task acp">/agy-task acp</button>
-                        <button type="button" class="cli-chip" data-action="lab-cli-chip" data-cmd="/agy-update check">/agy-update check</button>
-                      </div>
-                    </div>
+                  </form>
+                  <div class="tui-hints">
+                    <span class="tui-cwd">~/atool-workspace:main</span>
+                    <span class="tui-spacer"></span>
+                    <span class="tui-hint"><b>shift+tab</b> agents</span>
+                    <span class="tui-hint"><b>ctrl+p</b> commands</span>
+                    <span class="tui-hint tui-hint-wide"><b>↑↓</b> history</span>
+                    <span class="tui-version">v2.6.6</span>
                   </div>
                 </div>
               </div>
@@ -259,10 +252,11 @@
                 </ul>
                 <div class="vm-loading-actions">
                   <button class="btn small primary" type="button" data-action="lab-client" data-client="cli">Try the instant CLI view</button>
+                  <button class="btn small" type="button" data-action="lab-client" data-client="remote">Try the Android view</button>
                   <button class="btn small" type="button" data-action="demo-mode" data-mode="sim">Use lightweight simulation</button>
                   <a class="btn small ghost" href="#guide">ATool guide</a>
                 </div>
-                <p class="vm-loading-hint">First visit downloads the real UI bundle (about 15 MB compressed, 45 MB unpacked); your browser caches it afterwards. Everything runs on your device: no server, no credentials, no model calls.</p>
+                <p class="vm-loading-hint">Opening App downloads the real UI bundle (about 15 MB compressed, 45 MB unpacked); your browser caches it afterwards. CLI and Remote are instant recreations. Everything runs on your device: no server, no credentials, no model calls.</p>
               </div>
             </div>
             <div class="vm-blocked hidden" id="real-demo-blocked">
@@ -283,9 +277,9 @@
               <button type="button" class="lab-start-btn" id="lab-start-btn" data-action="lab-start-menu" aria-haspopup="menu" aria-expanded="false" aria-controls="lab-start-menu"><span>⊞</span> Start</button>
               <div class="lab-start-menu hidden" id="lab-start-menu" role="menu" aria-label="Visual Lab menu">
                 <div class="lab-menu-caption">OpenCode clients</div>
-                <button type="button" class="lab-menu-item active" role="menuitem" data-action="lab-client" data-client="app"><span class="mi-icon">▣</span><span><b>OpenCode App</b><small>Real desktop web UI</small></span></button>
-                <button type="button" class="lab-menu-item" role="menuitem" data-action="lab-client" data-client="cli"><span class="mi-icon">›_</span><span><b>OpenCode CLI</b><small>Instant terminal view</small></span></button>
-                <button type="button" class="lab-menu-item" role="menuitem" data-action="lab-client" data-client="remote"><span class="mi-icon">▯</span><span><b>OpenCode Remote</b><small>Android phone view</small></span></button>
+                <button type="button" class="lab-menu-item active" role="menuitem" data-action="lab-client" data-client="app"><span class="mi-icon">▣</span><span><b>OpenCode App</b><small>Real OpenCode UI · ATool plugin</small></span></button>
+                <button type="button" class="lab-menu-item" role="menuitem" data-action="lab-client" data-client="cli"><span class="mi-icon">›_</span><span><b>OpenCode CLI</b><small>Official TUI look · instant</small></span></button>
+                <button type="button" class="lab-menu-item" role="menuitem" data-action="lab-client" data-client="remote"><span class="mi-icon">▯</span><span><b>OpenCode Remote</b><small>Official Android look · instant</small></span></button>
                 <div class="lab-menu-sep"></div>
                 <button type="button" class="lab-menu-item" role="menuitem" data-action="demo-mode" data-mode="sim"><span class="mi-icon">◇</span><span><b>Lightweight simulation</b><small>Guided tour + playground</small></span></button>
               </div>
@@ -301,23 +295,23 @@
         <div class="real-demo-guide">
           <div class="card">
             <h4>1 · Pick a client</h4>
-            <p>Use the switcher for <strong>OpenCode App</strong> (real desktop UI), <strong>OpenCode CLI</strong> (instant interactive terminal) or <strong>OpenCode Remote</strong> (real mobile layout in an Android phone frame). All three share one mock backend.</p>
+            <p><strong>OpenCode App</strong> is the real desktop web UI + real ATool plugin. <strong>OpenCode CLI</strong> recreates the official TUI and <strong>OpenCode Remote</strong> recreates the official Android app UI. All three share one mock backend.</p>
           </div>
           <div class="card">
             <h4>2 · Enable ATool once</h4>
-            <p>In App or Remote, when the real UI asks <strong>“Enable the ATool plugin?”</strong>, press <strong>Enable</strong>, then <strong>Accept</strong> on the Welcome dialog. The CLI view already talks to the same ATool mock RPCs.</p>
+            <p>In App, when the real UI asks <strong>“Enable the ATool plugin?”</strong>, press <strong>Enable</strong>, then <strong>Accept</strong> on the Welcome dialog. CLI and Remote already talk to the same ATool mock RPCs.</p>
           </div>
           <div class="card">
             <h4>3 · Try prompts &amp; commands</h4>
-            <p>Open a session or click <strong>+</strong> in the right pane for the real ATool panel. In CLI click a chip or type <code>/agy-status</code>, <code>/agy-usage</code>, <code>/agy-mode acp</code> or <code>/agy-quota</code>. In Remote try <code>/agy-quota</code> too.</p>
+            <p>Open a session or click <strong>+</strong> in the App's right pane for the ATool panel. In CLI type <code>/agy-status</code>, <code>/agy-usage</code>, <code>/agy-mode acp</code> or <code>/agy-quota</code>. In Remote tap a session, search, use Catch Up, compose a prompt or open Settings.</p>
           </div>
           <div class="card">
             <h4>4 · Reset any time</h4>
-            <p><strong>Reset demo</strong> wipes the mock backend, CLI scrollback and local UI tabs, then reboots the interface. Plugin approval and the cached UI bundle are kept, so resets are fast; if the Welcome dialog reappears, press <strong>Accept</strong>.</p>
+            <p><strong>Reset demo</strong> wipes the mock backend, CLI scrollback, phone state and local App tabs, then reboots the interface. Plugin approval and the cached App bundle are kept; if the Welcome dialog reappears, press <strong>Accept</strong>.</p>
           </div>
         </div>
         <div class="callout small">
-          <strong>What is real here:</strong> the unmodified OpenCode V2.6.6 web UI bundle (MIT) and this repository's real ATool Desktop plugin files (<code>app/gui/</code>), executed by the same Rune runtime used by OpenCode Web/Desktop — in the App frame, and reflowed at phone width for the Remote view. <strong>What is simulated:</strong> every <code>/api/*</code> request is answered by a local Service Worker with synthetic demo data (projects, sessions, streamed replies, quota, RPCs and updates), and the OpenCode CLI view is an interactive terminal front-end that reads and writes that same mock state; the native CLI binary and Android APK are not bundled. There is no OpenCode install, backend, account, credential, Zen/Console or Antigravity access involved, and the mock backend makes no network requests. <a href="demo/opencode/LICENSE-OpenCode.txt">OpenCode MIT license</a> · <a href="demo/opencode/README.md">bundle notes</a>.
+          <strong>What is official here:</strong> the <strong>App</strong> frame runs the unmodified OpenCode V2.6.6 web UI bundle (MIT) with this repository's real ATool Desktop plugin files (<code>app/gui/</code>) on the Rune runtime. The <strong>CLI</strong> view recreates the official TUI using OpenCode's theme, typography, prompt layout and block logo; the <strong>Remote</strong> view recreates the official Android app's Material 3 UI, palette and layout from the open-source <code>anomalyco/opencode-mobile</code> project. The official CLI binary (Bun/OpenTUI) and Android APK (Kotlin/Compose) are native apps that do not run in a static browser page, so they are recreations here, not the native binaries. <strong>What is simulated:</strong> every <code>/api/*</code> request is answered by a local Service Worker with synthetic data — projects, sessions, streamed replies, quota, RPCs and updates. No install, backend, account, credential, Zen/Console, Antigravity or real network call is involved. <a href="demo/opencode/LICENSE-OpenCode.txt">OpenCode MIT license</a> · <a href="demo/opencode/README.md">bundle notes</a>.
         </div>
         <iframe id="lab-bridge" class="lab-bridge" title="In-browser mock backend bridge" aria-hidden="true" tabindex="-1"></iframe>
       </div>
@@ -415,7 +409,7 @@
     </div>
 
     <div class="callout small" style="margin-top:14px">
-      <strong>About this lightweight simulation:</strong> every control in the window above is an instant, self-contained browser simulation designed to teach ATool's real workflows without downloading the real UI. It does not run OpenCode or shell commands, contact GitHub or call any model. Preferences, checklist items and tour progress are stored only in your browser's <code>localStorage</code>; use <strong>Reset demo</strong> to clear them. Switch to <strong>Real UI · Beta</strong> to use the actual OpenCode + ATool interface.
+      <strong>About this lightweight simulation:</strong> every control in the window above is an instant, self-contained browser simulation designed to teach ATool's real workflows without downloading the real UI. It does not run OpenCode or shell commands, contact GitHub or call any model. Preferences, checklist items and tour progress are stored only in your browser's <code>localStorage</code>; use <strong>Reset demo</strong> to clear them. Switch to <strong>Visual Lab · Beta</strong> to use the actual OpenCode App UI + ATool plugin, plus the official-look CLI TUI and Android UI recreations.
     </div>
     </div>
 
@@ -806,7 +800,7 @@ node install.mjs check</pre>
     <div class="stack">
       <details class="faq" open>
         <summary>Is the Beta • Demo running real OpenCode or real models?</summary>
-        <p>Two modes, both fully in your browser. <strong>Real UI · Beta</strong> runs the actual OpenCode V2.6.6 web UI bundle and the real ATool Desktop plugin files, but every API call is answered by a local Service Worker mock: projects, sessions, quota, updates and streamed replies are synthetic and no model or network backend is involved. The <strong>lightweight simulation</strong> is a small hand-built playground that teaches the same workflows instantly. Neither mode installs OpenCode, requests credentials or calls a model. To use real OpenCode, Zen or Antigravity, <a href="#install">install ATool locally</a>.</p>
+        <p>Two modes, both fully in your browser. <strong>Visual Lab · Beta</strong> runs the actual OpenCode V2.6.6 App UI bundle and the real ATool Desktop plugin files, alongside browser recreations of the official OpenCode CLI terminal TUI and Android app UI (the native Bun/OpenTUI binary and Kotlin/Compose APK are not bundled). Every API call is answered by a local Service Worker mock: projects, sessions, quota, updates and streamed replies are synthetic and no model or network backend is involved. The <strong>lightweight simulation</strong> is a small hand-built playground that teaches the same workflows instantly. Neither mode installs OpenCode, requests credentials or calls a model. To use real OpenCode, Zen or Antigravity, <a href="#install">install ATool locally</a>.</p>
       </details>
       <details class="faq">
         <summary>Does the demo store or send anything?</summary>
@@ -814,7 +808,7 @@ node install.mjs check</pre>
       </details>
       <details class="faq">
         <summary>How does the real UI demo work without installing OpenCode?</summary>
-        <p>The site serves the unmodified MIT-licensed OpenCode V2 web UI bundle (WebAssembly + Rune) and the real <code>app/gui</code> ATool plugin files from <a href="demo/opencode/README.md">this folder</a>. A page-scoped Service Worker intercepts the OpenCode HTTP API, plugin RPCs and SSE stream and answers them with synthetic fixtures. The browser executes the real interface code on your own hardware; the backend data and replies are simulated, clearly labeled, and reset with <strong>Reset demo</strong>.</p>
+        <p>The site serves the unmodified MIT-licensed OpenCode V2 web UI bundle (WebAssembly + Rune) and the real <code>app/gui</code> ATool plugin files from <a href="demo/opencode/README.md">this folder</a>. A page-scoped Service Worker intercepts the OpenCode HTTP API, plugin RPCs and SSE stream and answers them with synthetic fixtures. The browser executes the real App interface code on your own hardware, while the CLI and Android views are browser recreations of the official native UIs built from their open-source designs. Backend data and replies are simulated, clearly labeled, and reset with <strong>Reset demo</strong>.</p>
       </details>
       <details class="faq">
         <summary>Why is Direct mode shown as “not ToS-compliant”?</summary>

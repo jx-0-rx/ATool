@@ -2,7 +2,7 @@
 
 > Local Google Antigravity integration for OpenCode V2: an AI SDK provider runtime and companion plugin with Direct and ACP modes, typed error recovery, dynamic model catalog, quota visibility and equivalent API cost tracking. Works on Windows, Linux and macOS.
 
-ATool is an unofficial community project, not affiliated with Google or OpenCode. The website at https://jx-0-rx.github.io/ATool/ includes a static **Real UI · Beta** demo: the OpenCode V2.6.6 web UI bundle (MIT) and ATool's real Desktop plugin files run in the browser against an in-browser mock Service Worker backend (synthetic data, no install, no credentials, no network backend). Demo notes: https://jx-0-rx.github.io/ATool/demo/opencode/README.md
+ATool is an unofficial community project, not affiliated with Google or OpenCode. The website at https://jx-0-rx.github.io/ATool/ includes a static **Visual Lab · Beta** demo: the **OpenCode App** view runs the real OpenCode V2.6.6 web UI bundle (MIT) and ATool's real Desktop plugin files in the browser against an in-browser mock Service Worker backend (synthetic data, no install, no credentials, no network backend). **OpenCode CLI** and **OpenCode Remote** are interactive browser recreations of the official TUI and Android app UIs (the native Bun/OpenTUI binary and Kotlin/Compose APK are not bundled), sharing the same mock state. Demo notes: https://jx-0-rx.github.io/ATool/demo/opencode/README.md
 
 ## Canonical links
 
