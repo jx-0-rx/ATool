@@ -48,6 +48,7 @@ export interface UiSettings {
   readonly modelPanel?: boolean
   readonly tabToggle?: boolean
   readonly updateNotifications?: boolean
+  readonly autoDownloadUpdates?: boolean
   readonly orchestrator?: OrchestratorSelection
   readonly updatedAt: number
 }
@@ -154,6 +155,9 @@ export function readUiSettings(options: UiSettingsOptions = {}): UiSettings {
       ...(typeof parsed.updateNotifications === "boolean"
         ? { updateNotifications: parsed.updateNotifications }
         : {}),
+      ...(typeof parsed.autoDownloadUpdates === "boolean"
+        ? { autoDownloadUpdates: parsed.autoDownloadUpdates }
+        : {}),
       ...(orchestrator ? { orchestrator } : {}),
       updatedAt:
         typeof parsed.updatedAt === "number" && Number.isFinite(parsed.updatedAt)
@@ -229,6 +233,9 @@ export function writeUiSettings(settings: Omit<UiSettings, "version" | "updatedA
     ...(typeof settings.tabToggle === "boolean" ? { tabToggle: settings.tabToggle } : {}),
     ...(typeof settings.updateNotifications === "boolean"
       ? { updateNotifications: settings.updateNotifications }
+      : {}),
+    ...(typeof settings.autoDownloadUpdates === "boolean"
+      ? { autoDownloadUpdates: settings.autoDownloadUpdates }
       : {}),
     ...(orchestrator ? { orchestrator } : {}),
     updatedAt: Date.now(),

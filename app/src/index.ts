@@ -5,7 +5,35 @@ import { Plugin } from "@opencode/plugin"
 import { buildAgyEnv, resolveAgyBinary, type AntigravityModel } from "./acp.ts"
 import { translateMcpServers } from "./acp-client.ts"
 import { AntigravityBridge, MODEL_PACKAGE, PROVIDER_ID, type BridgeOptions } from "./bridge.ts"
-import { buildRemoteCommands } from "./remote-commands.ts"
+import { buildQuotaNotices, buildRemoteCommands } from "./remote-commands.ts"
+import {
+  configureSessionSync,
+  readSessionSyncState,
+  registerSessionLink,
+  SessionSyncWatcher,
+  setSessionSyncOverwrite,
+  type SessionSyncState,
+} from "./session-sync.ts"
+import {
+  listAntigravitySessions,
+  loadAntigravitySessionImport,
+  searchAntigravitySessions,
+  type AntigravityStoreId,
+  type AntigravitySessionSummary,
+} from "./antigravity-sessions.ts"
+import {
+  deleteOpenCodeSession,
+  exportOpenCodeSession,
+  importOpenCodeSession,
+  listActiveOpenCodeSessions,
+} from "./opencode-service.ts"
+import {
+  AGY_DELEGATE_MAX_DEPTH,
+  ANTIGRAVITY_DELEGATE_TOOL,
+  normalizeAgyDelegateTimeout,
+  runAgyDelegate,
+  type AgyDelegateInput,
+} from "./antigravity-delegate.ts"
 import { startPermissionBridge, type PermissionBridgeHandle } from "./permission-bridge.ts"
 import { AntigravityRpc } from "./rpc.ts"
 import { normalizeTransport, readTransport, resolveTransport, writeTransport } from "./mode.ts"
@@ -18,10 +46,14 @@ import {
 import { toOpenCodeCost } from "./pricing.ts"
 import {
   orchestratorPresetsFor,
+  orchestratorRoleLabel,
+  readAgyOrchestrator,
   readQuotaBaselines,
+  readUiSettings,
   recordQuotaBaseline,
   resolveOrchestratorPreset,
   writeAgyOrchestrator,
+  writeUiSettings,
   type OrchestratorPreset,
 } from "./ui-settings.ts"
 import { readProviderStats, runAgyUsage } from "./usage.ts"
@@ -37,6 +69,7 @@ import {
 import {
   appendUpdateLog,
   checkForUpdate,
+  downloadLatestUpdate,
   getUpdateInfo,
   installLatestUpdate,
   listReleases,
@@ -168,17 +201,86 @@ export default Plugin.define({
     let permissionBridge: PermissionBridgeHandle | undefined
     let disposeMcpTransform: (() => Promise<void>) | undefined
     let disposeRemoteCommands: (() => Promise<void>) | undefined
+    let disposeDelegateTool: (() => Promise<void>) | undefined
+    let sessionSyncWatcher: SessionSyncWatcher | undefined
+    let syncWatcherRunning = false
+    const activeSessions = new Set<string>()
+
+    const syncScopeOf = (state: SessionSyncState): "off" | "cli" | "app" | "all" => {
+      if (!state.enabled || state.stores.length === 0) return "off"
+      if (state.stores.length >= 2) return "all"
+      return state.stores[0] === "antigravity-cli" ? "cli" : "app"
+    }
+
+    const syncStatusSnapshot = () => {
+      const state = readSessionSyncState()
+      const links = Object.values(state.links)
+      const paused = links.filter((link) => link.paused === true).length
+      return {
+        enabled: state.enabled === true,
+        scope: syncScopeOf(state),
+        stores: [...state.stores],
+        overwrite: state.overwrite === true,
+        links: links.length,
+        paused,
+        watcher: syncWatcherRunning,
+        baselineAt: state.baselineAt,
+        updatedAt: state.updatedAt,
+      }
+    }
+
+    const stopServerSyncWatcher = () => {
+      try {
+        sessionSyncWatcher?.stop()
+      } catch {}
+      sessionSyncWatcher = undefined
+      syncWatcherRunning = false
+    }
+
+    const startServerSyncWatcher = () => {
+      stopServerSyncWatcher()
+      const state = readSessionSyncState()
+      if (!state.enabled || state.stores.length === 0) return
+      try {
+        sessionSyncWatcher = new SessionSyncWatcher({
+          getSessionStatus: (sessionID) => (activeSessions.has(sessionID) ? "running" : "idle"),
+          getLocationDirectory: () => (ctx as any).location?.directory,
+          // The server has no window tab list; treat running sessions as open
+          // so mirrors are never overwritten mid-turn from Desktop.
+          isSessionOpen: (sessionID) => activeSessions.has(sessionID),
+          importSession: (payload) => importOpenCodeSession(payload),
+          exportSession: (sessionID) => exportOpenCodeSession(sessionID),
+          deleteSession: (sessionID) => deleteOpenCodeSession(sessionID),
+          log: (message, error) =>
+            console.warn(
+              `[antigravity] ${message}`,
+              error instanceof Error ? error.message : error ? String(error) : "",
+            ),
+        })
+        sessionSyncWatcher.start()
+        syncWatcherRunning = true
+      } catch (error) {
+        syncWatcherRunning = false
+        sessionSyncWatcher = undefined
+        console.warn(
+          "[antigravity] Session sync watcher unavailable:",
+          error instanceof Error ? error.message : String(error),
+        )
+      }
+    }
 
     // Register server-side commands before loading the model catalog so
-    // remote/mobile clients see /agy-direct, /agy-acp, /agy-toggle and
-    // /agy-task-plan as soon as the plugin activates, even while `agy acp`
-    // catalog discovery or Direct model discovery is still in flight.
+    // remote/mobile clients see /agy-direct, /agy-acp, /agy-toggle,
+    // /agy-task-plan and /agy-quota as soon as the plugin activates, even while
+    // `agy acp` catalog discovery or Direct model discovery is still in flight.
     try {
       if (ctx.command && typeof (ctx.command as any).transform === "function") {
         const definitions = buildRemoteCommands({
           getTransport: readTransport,
           setTransport: writeTransport,
           taskTransports,
+          getUsage: async () =>
+            runAgyUsage(resolveAgyBinary({ command: options.command }), { env: buildAgyEnv() }),
           log: (action, ok, message) => {
             appendUpdateLog({ action, ok, message })
           },
@@ -204,6 +306,126 @@ export default Plugin.define({
     } catch (error) {
       console.warn(
         "[antigravity] Remote commands unavailable:",
+        error instanceof Error ? error.message : String(error),
+      )
+    }
+
+    // OpenCode -> Antigravity delegation without MCP: a tool that runs a
+    // non-interactive Antigravity turn (`agy --print --output-format json`).
+    // The reverse bridge is the bundled Antigravity skill/command that runs
+    // `scripts/opencode-delegate.mjs` (which invokes `opencode run`).
+    try {
+      if (ctx.tool && typeof (ctx.tool as any).transform === "function") {
+        const registration = await ctx.tool.transform((editor: any) => {
+          editor.add({
+            name: ANTIGRAVITY_DELEGATE_TOOL,
+            options: { codemode: false },
+            description:
+              "Delegate a self-contained task to Google Antigravity CLI (`agy --print`) running its own agent loop, tools and Antigravity quota. " +
+              "Returns Antigravity's final text and metadata. Use it when the user explicitly asks for OpenCode -> Antigravity delegation, or for the chain " +
+              "OpenCode -> Antigravity -> OpenCode -> Antigravity -> OpenCode. " +
+              "For Gemini Helium Low pass model `gemini-helium-low`. Antigravity can delegate back to OpenCode through the installed `opencode-delegate` Antigravity skill " +
+              "(it runs `scripts/opencode-delegate.mjs` in its terminal); that needs `allowCommands: true`. " +
+              "Keep `depth` increasing on each hop (1, 2, 3...); calls above depth 4 are refused to prevent infinite loops. " +
+              "Always pass the absolute `workdir` so both agents edit the same project.",
+            input: {
+              type: "object",
+              properties: {
+                prompt: {
+                  type: "string",
+                  description:
+                    "Complete, self-contained task for Antigravity. Include the hop role, working directory, exact deliverable, and whether Antigravity must delegate back to OpenCode.",
+                },
+                model: {
+                  type: "string",
+                  description:
+                    "Optional Antigravity model id, e.g. gemini-helium-low, gemini-helium-medium, gemini-4-neon-medium or claude-sonnet-5-5-low. Omit for the Antigravity default.",
+                },
+                mode: {
+                  type: "string",
+                  enum: ["accept-edits", "auto", "plan"],
+                  description:
+                    "Antigravity execution mode: accept-edits (default; may edit files, terminal commands are denied unless allowCommands is true), auto, or plan (read-only).",
+                },
+                allowCommands: {
+                  type: "boolean",
+                  description:
+                    "Allow Antigravity to run terminal commands (adds --dangerously-skip-permissions). Set true only when the user explicitly asked for a chain that requires Antigravity to invoke OpenCode via `scripts/opencode-delegate.mjs`.",
+                },
+                timeoutSec: {
+                  type: "integer",
+                  minimum: 10,
+                  maximum: 1800,
+                  description: "Timeout for the Antigravity turn in seconds (default 600).",
+                },
+                depth: {
+                  type: "integer",
+                  minimum: 1,
+                  maximum: AGY_DELEGATE_MAX_DEPTH,
+                  description:
+                    "Delegation hop number, starting at 1 for the first OpenCode -> Antigravity call; the nested OpenCode call uses 2, and so on. Maximum 4.",
+                },
+                workdir: {
+                  type: "string",
+                  description: "Absolute workspace directory where Antigravity runs and edits files.",
+                },
+              },
+              required: ["prompt"],
+              additionalProperties: false,
+            },
+            execute: async (rawInput: unknown, context: any) => {
+              const input = (rawInput && typeof rawInput === "object" ? rawInput : {}) as AgyDelegateInput
+              const depth = Number.isFinite(Number(input.depth)) ? Math.round(Number(input.depth)) : 1
+              if (depth > AGY_DELEGATE_MAX_DEPTH) {
+                throw new Error(
+                  `Delegation depth ${depth} exceeds the maximum of ${AGY_DELEGATE_MAX_DEPTH}; return the result to the caller instead of delegating again.`,
+                )
+              }
+              const signal =
+                context && context.signal && typeof context.signal.addEventListener === "function"
+                  ? (context.signal as AbortSignal)
+                  : undefined
+              const result = await runAgyDelegate(
+                { ...input, timeoutSec: normalizeAgyDelegateTimeout(input.timeoutSec), depth },
+                {
+                  command: options.command,
+                  signal,
+                  onProgress: async (status) => {
+                    try {
+                      if (context && typeof context.progress === "function") {
+                        await context.progress({ status, depth })
+                      }
+                    } catch {}
+                  },
+                },
+              )
+              return {
+                content: result.text,
+                metadata: {
+                  source: "antigravity",
+                  tool: ANTIGRAVITY_DELEGATE_TOOL,
+                  depth,
+                  mode: result.mode,
+                  ...(result.model ? { model: result.model } : {}),
+                  ...(result.conversationId ? { conversationId: result.conversationId } : {}),
+                  ...(result.status ? { status: result.status } : {}),
+                  ...(result.durationSeconds !== undefined ? { durationSeconds: result.durationSeconds } : {}),
+                  ...(result.usage ? { usage: result.usage } : {}),
+                  ...(result.deniedActions ? { deniedActions: result.deniedActions } : {}),
+                  workdir: result.workdir,
+                  elapsedMs: result.elapsedMs,
+                },
+              }
+            },
+          })
+        })
+        if (typeof (registration as any)?.dispose === "function") {
+          disposeDelegateTool = () => Promise.resolve((registration as any).dispose()).catch(() => {})
+        }
+      }
+    } catch (error) {
+      console.warn(
+        "[antigravity] Delegation tool unavailable:",
         error instanceof Error ? error.message : String(error),
       )
     }
@@ -517,6 +739,54 @@ export default Plugin.define({
       { providerID: PROVIDER_ID as any } as any,
     )
 
+    const orchestratorSnapshot = () => {
+      const models = bridge.getModels()
+      const availableIDs = models.map((model) => model.id)
+      const candidates = models
+        .filter((model) => !isOrchestratorModel(model.id))
+        .map((model) => {
+          const info = modelVariantInfo(model, availableIDs)
+          return {
+            id: model.id,
+            name: model.name,
+            label: orchestratorRoleLabel(model.id, model.name),
+            variants: info.variants.map((variant) => variant.id),
+            ...(info.defaultVariant ? { defaultVariant: info.defaultVariant } : {}),
+          }
+        })
+      const saved = readAgyOrchestrator() ?? readUiSettings().orchestrator ?? {}
+      const resolveRole = (label?: string) => {
+        const value = typeof label === "string" ? label.trim() : ""
+        if (!value) return { label: "", modelID: "", effort: "" }
+        const candidate = candidates.find((entry) => {
+          const base = entry.label
+          return value === entry.id || value === entry.name || value === base || value.startsWith(base + " (")
+        })
+        if (!candidate) return { label: value, modelID: "", effort: "" }
+        const suffixMatch = /\(([^()]+)\)\s*$/.exec(value)
+        const suffix = suffixMatch ? suffixMatch[1].trim().toLowerCase() : ""
+        const effort =
+          (suffix && candidate.variants.find((variant) => variant.toLowerCase() === suffix)) ||
+          candidate.defaultVariant ||
+          candidate.variants[0] ||
+          ""
+        return { label: value, modelID: candidate.id, effort }
+      }
+      const planner = resolveRole(saved.planner)
+      const executor = resolveRole(saved.executor)
+      return {
+        current: {
+          plannerLabel: planner.label,
+          executorLabel: executor.label,
+          plannerModelID: planner.modelID,
+          plannerEffort: planner.effort,
+          executorModelID: executor.modelID,
+          executorEffort: executor.effort,
+        },
+        candidates,
+      }
+    }
+
     // RPC for the TUI and for debugging
     const binary = resolveAgyBinary({ command: options.command })
     await ctx.rpc.register(AntigravityRpc, {
@@ -580,6 +850,177 @@ export default Plugin.define({
         })
         return snapshot
       },
+      sessions: async (input: unknown) => {
+        const rawQuery = typeof (input as any)?.query === "string" ? String((input as any).query) : ""
+        const rawLimit = Number((input as any)?.limit)
+        const limit = Number.isFinite(rawLimit) ? Math.min(120, Math.max(1, Math.round(rawLimit))) : 60
+        const all = await listAntigravitySessions()
+        const matches = rawQuery.trim() ? searchAntigravitySessions(all, rawQuery) : all
+        return {
+          total: matches.length,
+          sessions: matches.slice(0, limit).map((session: AntigravitySessionSummary) => ({
+            id: session.id,
+            store: session.store,
+            title: session.title || "(untitled)",
+            preview: session.preview || "",
+            stepCount: session.stepCount,
+            updatedAt: session.updatedAt,
+            workspace: session.workspacePaths[0] ?? session.workspaceUris[0] ?? "",
+          })),
+        }
+      },
+      importSession: async (input: unknown) => {
+        const id = typeof (input as any)?.id === "string" ? String((input as any).id).trim() : ""
+        if (!id) throw new Error("Conversation id is required")
+        const store =
+          typeof (input as any)?.store === "string" ? ((input as any).store as AntigravityStoreId) : undefined
+        const all = await listAntigravitySessions()
+        const summary = all.find((session) => session.id === id && (!store || session.store === store))
+        if (!summary) throw new Error(`Antigravity conversation not found: ${id}`)
+        const requestedDir =
+          typeof (input as any)?.directory === "string" ? String((input as any).directory).trim() : ""
+        const location: any = (ctx as any).location
+        const fallbackDir = typeof location?.directory === "string" ? location.directory : ""
+        const targetDir = requestedDir || fallbackDir
+        if (!targetDir) throw new Error("No target directory is available for the imported session")
+        const directory = path.resolve(targetDir)
+        let targetExists = false
+        try {
+          targetExists = fs.statSync(directory).isDirectory()
+        } catch {}
+        if (!targetExists) throw new Error(`Target directory does not exist: ${directory}`)
+        const locationDir = typeof location?.directory === "string" ? path.resolve(location.directory) : ""
+        const sameAsLocation =
+          Boolean(locationDir) &&
+          (process.platform === "win32"
+            ? locationDir.toLowerCase() === directory.toLowerCase()
+            : locationDir === directory)
+        const projectID =
+          sameAsLocation && typeof location?.project?.id === "string" && location.project.id
+            ? String(location.project.id)
+            : "global"
+        const built = await loadAntigravitySessionImport(summary, { projectID, directory })
+        const imported = await importOpenCodeSession(built.payload)
+        const sessionID = String(imported.id || built.payload.info.id)
+        const { payload, report } = built
+        try {
+          const lastMessage = payload.messages[payload.messages.length - 1]
+          registerSessionLink({
+            conversationID: summary.id,
+            store: summary.store,
+            openCodeSessionID: sessionID,
+            source: "manual",
+            importedStepCount: report.sourceSteps,
+            importedMessageCount: payload.messages.length,
+            importedUpdatedAt: summary.updatedAt,
+            ...(lastMessage?.id ? { lastMessageID: String(lastMessage.id) } : {}),
+            lastSyncedAt: Date.now(),
+          })
+        } catch {}
+        appendUpdateLog({
+          action: "import",
+          message: `Manual import ${summary.id} (${summary.store}) -> ${sessionID}`,
+        })
+        return {
+          sessionID,
+          title: String(payload.info.title || summary.title || "Imported session"),
+          userMessages: report.userMessages,
+          assistantMessages: report.assistantMessages,
+          toolCalls: report.toolCalls,
+          toolResults: report.toolResults,
+          skippedSteps: report.skippedSteps ?? 0,
+          warnings: [...(report.warnings ?? [])],
+        }
+      },
+      sessionSync: async () => syncStatusSnapshot(),
+      setSessionSync: async (input: unknown) => {
+        const rawScope =
+          typeof (input as any)?.scope === "string" ? String((input as any).scope).trim().toLowerCase() : ""
+        if (rawScope) {
+          const choices: Record<string, { enabled: boolean; stores: AntigravityStoreId[] }> = {
+            off: { enabled: false, stores: [] },
+            cli: { enabled: true, stores: ["antigravity-cli"] },
+            app: { enabled: true, stores: ["antigravity"] },
+            all: { enabled: true, stores: ["antigravity-cli", "antigravity"] },
+          }
+          const choice = choices[rawScope]
+          if (!choice) throw new Error(`Invalid session sync scope: ${String((input as any)?.scope)}`)
+          configureSessionSync(choice)
+        }
+        if (typeof (input as any)?.overwrite === "boolean") {
+          setSessionSyncOverwrite((input as any).overwrite === true)
+        }
+        startServerSyncWatcher()
+        return syncStatusSnapshot()
+      },
+      quotaReport: async (input: unknown) => {
+        const sessionID = typeof (input as any)?.sessionID === "string" ? String((input as any).sessionID).trim() : ""
+        if (!sessionID) throw new Error("sessionID is required")
+        const sessionApi = (ctx as any)?.session
+        if (typeof sessionApi?.synthetic !== "function") {
+          throw new Error("Synthetic session notices are not supported by this OpenCode server")
+        }
+        const groups = await runAgyUsage(binary, { env: buildAgyEnv() })
+        const notices = buildQuotaNotices(groups as any)
+        if (notices.length === 0) throw new Error("No Antigravity quota buckets were reported.")
+        let posted = 0
+        for (const notice of notices) {
+          await sessionApi.synthetic({
+            sessionID,
+            text: notice.text,
+            description: notice.description,
+            metadata: {
+              source: "antigravity",
+              command: "agy-quota",
+              ...(notice.group ? { group: notice.group } : {}),
+              ...(notice.bucket ? { bucket: notice.bucket } : {}),
+              ...(typeof notice.remaining === "number" ? { remaining: notice.remaining } : {}),
+              ...(notice.resetAt ? { resetAt: notice.resetAt } : {}),
+              ...(notice.disabled === true ? { disabled: true } : {}),
+            },
+            resume: false,
+          })
+          posted += 1
+        }
+        return { posted }
+      },
+      orchestrator: async () => orchestratorSnapshot(),
+      setOrchestrator: async (input: unknown) => {
+        const snapshot = orchestratorSnapshot()
+        const plannerID = typeof (input as any)?.plannerModelID === "string" ? String((input as any).plannerModelID).trim() : ""
+        const executorID =
+          typeof (input as any)?.executorModelID === "string" ? String((input as any).executorModelID).trim() : ""
+        const planner = snapshot.candidates.find((candidate) => candidate.id === plannerID)
+        const executor = snapshot.candidates.find((candidate) => candidate.id === executorID)
+        if (!planner) throw new Error(`Unknown planner model: ${plannerID || "(empty)"}`)
+        if (!executor) throw new Error(`Unknown executor model: ${executorID || "(empty)"}`)
+        const pickEffort = (candidate: (typeof snapshot.candidates)[number], raw: unknown) => {
+          const wanted = typeof raw === "string" ? raw.trim().toLowerCase() : ""
+          if (candidate.variants.length === 0) return ""
+          if (!wanted) return candidate.defaultVariant || candidate.variants[0] || ""
+          const matched = candidate.variants.find((variant) => variant.toLowerCase() === wanted)
+          if (!matched) throw new Error(`Unsupported effort for ${candidate.id}: ${String(raw)}`)
+          return matched
+        }
+        const plannerEffort = pickEffort(planner, (input as any)?.plannerEffort)
+        const executorEffort = pickEffort(executor, (input as any)?.executorEffort)
+        const plannerLabel = orchestratorRoleLabel(planner.id, planner.name, plannerEffort)
+        const executorLabel = orchestratorRoleLabel(executor.id, executor.name, executorEffort)
+        const result = writeAgyOrchestrator({ planner: plannerLabel, executor: executorLabel })
+        try {
+          const ui = readUiSettings()
+          const { version: _version, updatedAt: _updatedAt, ...rest } = ui as any
+          writeUiSettings({ ...rest, orchestrator: { planner: plannerLabel, executor: executorLabel } })
+        } catch {}
+        appendUpdateLog({
+          action: "orchestrator",
+          ok: true,
+          message: `Desktop orchestrator: planner ${plannerLabel}; executor ${executorLabel}${
+            result.written ? "" : " (Antigravity settings unchanged)"
+          }`,
+        })
+        return { planner: plannerLabel, executor: executorLabel, written: result.written === true }
+      },
       status: async () => {
         const lastError = bridge.getLastError()
         return {
@@ -591,6 +1032,14 @@ export default Plugin.define({
         }
       },
       checkUpdate: async () => checkForUpdate(),
+      downloadUpdate: async (input: unknown) => {
+        const tag = typeof (input as any)?.tag === "string" ? String((input as any).tag).trim() : ""
+        const allowDowngrade = (input as any)?.allowDowngrade === true
+        return downloadLatestUpdate({
+          ...(tag ? { releaseTag: tag, allowDowngrade: true } : {}),
+          ...(allowDowngrade ? { allowDowngrade: true } : {}),
+        })
+      },
       installUpdate: async (input: unknown) => {
         const tag = typeof (input as any)?.tag === "string" ? String((input as any).tag).trim() : ""
         const allowDowngrade = (input as any)?.allowDowngrade === true
@@ -609,6 +1058,15 @@ export default Plugin.define({
       readUpdateLog: async () => readUpdateLog(),
       openUpdateLog: async () => openUpdateLog(),
     })
+
+    // Start the real-time Antigravity -> OpenCode session sync watcher in the
+    // server so it also runs in OpenCode Desktop without a TUI attached.
+    void listActiveOpenCodeSessions()
+      .then((ids) => {
+        for (const id of ids) activeSessions.add(id)
+      })
+      .catch(() => {})
+    startServerSyncWatcher()
 
     // Warm the quota cache shortly after the plugin loads, off the startup path,
     // so the first `/agy-usage` opens immediately. Opt out with the env flag.
@@ -642,6 +1100,16 @@ export default Plugin.define({
           const sessionID = data.sessionID ?? data.sessionId
           if (!sessionID) continue
           const sid = String(sessionID)
+          if (event.type === "session.execution.started") activeSessions.add(sid)
+          else if (
+            event.type === "session.execution.succeeded" ||
+            event.type === "session.execution.failed" ||
+            event.type === "session.execution.interrupted" ||
+            event.type === "session.idle" ||
+            event.type === "session.deleted"
+          ) {
+            activeSessions.delete(sid)
+          }
           if (event.type === "session.deleted") {
             hookWaitingForBackground.delete(sid)
             lastIdleAdvanceAt.delete(sid)
@@ -689,6 +1157,8 @@ export default Plugin.define({
     return async () => {
       abort.abort()
       if (usageWarmup) clearTimeout(usageWarmup)
+      stopServerSyncWatcher()
+      await disposeDelegateTool?.().catch(() => {})
       await disposeRemoteCommands?.().catch(() => {})
       await disposeMcpTransform?.().catch(() => {})
       await permissionBridge?.close().catch(() => {})
