@@ -64,6 +64,8 @@ import {
 } from "./session-sync.ts"
 
 
+const UPDATE_RECHECK_INTERVAL_MS = 5 * 60 * 1000
+
 function transportLabel(transport: string): string {
   return transport === "direct" ? "Direct (OpenCode harness)" : "ACP (agy acp, fallback)"
 }
@@ -2030,18 +2032,22 @@ export default Plugin.define({
       syncWatcher.start()
     }
 
+    let updateCheckInFlight = false
     const notifyAvailableUpdate = async () => {
+      if (updateCheckInFlight) return
       if (!tuiOptions.enabled) return
       if (process.env.ATOOL_DISABLE_UPDATE_CHECK === "1") return
       const notify = uiSettings.updateNotifications
       const autoDownload = uiSettings.autoDownloadUpdates
       if (!notify && !autoDownload) return
+      updateCheckInFlight = true
       try {
-        // Always refresh the release info at startup. A cached "up to date"
-        // result from earlier in the day used to hide releases published since
-        // then for up to 24 hours, so no toast or background download appeared
-        // even with auto-download enabled. The cache is still kept for
-        // notification deduplication (wasUpdateNotified/markUpdateNotified).
+        // Always refresh the release info at startup and on the recurring
+        // check while the TUI stays open. A cached "up to date" result from an
+        // earlier check used to hide releases published after it for up to 24
+        // hours, so no toast or background download appeared even with
+        // auto-download enabled. The cache is still kept for notification
+        // deduplication (wasUpdateNotified/markUpdateNotified).
         const result = await checkForUpdateCached({ force: true })
         if (!result.updateAvailable) return
         const version = result.latestVersion
@@ -2100,7 +2106,10 @@ export default Plugin.define({
             duration: 10000,
           })
         }
-      } catch {}
+      } catch {
+      } finally {
+        updateCheckInFlight = false
+      }
     }
 
     const showUpdateHelp = async () => {
@@ -2660,6 +2669,7 @@ export default Plugin.define({
       const updateAvailable = Boolean(check?.updateAvailable)
       const stagedVersion = typeof info?.stagedVersion === "string" ? info.stagedVersion : undefined
       const stagedReady = Boolean(updateAvailable && stagedVersion === latest)
+      if (updateAvailable && !stagedReady && uiSettings.autoDownloadUpdates) void notifyAvailableUpdate()
       const previous =
         typeof info?.previousVersion === "string" && info.previousVersion ? info.previousVersion : undefined
       type UpdateCenterAction =
@@ -4710,6 +4720,10 @@ export default Plugin.define({
       void refreshSidebarContext()
     }
     void notifyAvailableUpdate()
+    const updateCheckTimer = setInterval(() => {
+      void notifyAvailableUpdate()
+    }, UPDATE_RECHECK_INTERVAL_MS)
+    updateCheckTimer.unref?.()
     startSyncWatcher()
     let installIntroTimer: ReturnType<typeof setTimeout> | undefined
     if (tuiOptions.enabled) {
@@ -4729,6 +4743,7 @@ export default Plugin.define({
       stopSucceededUpdates()
       stopUsageUpdates()
       clearInterval(modeSyncTimer)
+      clearInterval(updateCheckTimer)
       unpatchPromptModelClick()
       disposeAntigravityPage?.()
       syncWatcher?.stop()
