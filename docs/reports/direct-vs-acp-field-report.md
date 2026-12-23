@@ -17,7 +17,7 @@ Two real web-research runs were compared on the same account with Gemini 4 Neon 
 
 The "15x larger" description is an estimate of the difference in scope between the two runs (source coverage and volume), not a controlled normalized metric.
 
-The same research also inspected reported Antigravity account bans across official Google forums, GitHub issue trackers, Reddit, Hacker News and X. Its main caution is important: **raw forum counts are not the same as per-account risk**. Official and ToS-compliant users are a large share of recent public ban reports, but unofficial Direct/OAuth clients still show a much higher reported hit rate per account. Direct mode also leaves several code-level fingerprints that ACP does not. The expanded findings and audit notes are below.
+The same research also inspected reported Antigravity account bans across official Google forums, GitHub issue trackers, Reddit, Hacker News and X. Its main caution is important: **raw forum counts are not the same as per-account risk**. Official and ToS-compliant users are a large share of recent public ban reports, sometimes the majority, while unofficial Direct/OAuth clients are repeatedly reported as having high hit rates per account. There are no reliable exposure denominators for either population, so neither the reported counts nor the audit can measure the true per-account ban probability of following or violating the ToS. Direct mode also leaves several code-level fingerprints that ACP does not. The expanded findings and audit notes are below.
 
 ## Trivial prompt comparison
 
@@ -93,15 +93,15 @@ Across all-time data, unofficial third-party tools still account for about six i
 
 ### Raw forum share vs per-account risk
 
-The 52.8% recent forum share does **not** mean official use is riskier for an individual account:
+The 52.8% recent forum share and the earlier era splits are **raw counts of public reports**, not measurements of per-account probability:
 
-- The user bases are heavily lopsided. Official Antigravity has vastly more users than the remaining unofficial OAuth shims. A larger raw count of official victims can coexist with a much lower per-account probability.
-- Illustrative example from the research notes (not an estimate of real user counts): if 500,000 official users produce 51 bans (~0.01%) while 5,000 unofficial OAuth users produce 34 bans (~0.68%), official users are the majority of victims (51 > 34) while an individual unofficial user's odds are roughly 68x higher.
-- GitHub issue trackers report high per-account hit rates for unofficial OAuth clients, including users reporting almost 100% of nearby accounts banned, 4 of 4 / 5 of 5 / 2 of 2 Pro accounts lost, and a single-account normal-usage test banned in 45 minutes (~50 requests) with zero preceding 429s.
-- Self-reporting bias pushes in the other direction: when appealing, users may omit unofficial tools or background quota checkers, leaving 28.3% of cases unspecified and sometimes misclassifying "official-only" usage.
-- Risks are additive: using Direct does not remove official false-positive risks (fraud checks, VPN drift, content classifiers, day-1 locks); it adds OAuth-extraction and direct-endpoint risks on top.
+- The user bases are lopsided and their sizes are unknown. Official Antigravity has vastly more users than the remaining unofficial OAuth shims, so a larger raw count of official victims can coexist with a lower per-account probability. The reverse cannot be ruled out from counts alone either.
+- Illustrative example from the research notes (not an estimate of real user counts): if 500,000 official users produce 51 bans (~0.01%) while 5,000 unofficial OAuth users produce 34 bans (~0.68%), official users are the majority of victims (51 > 34) while an individual unofficial user's odds would be roughly 68x higher. This is a hypothetical showing why raw counts cannot answer the per-account question; it is not evidence that those are the real rates.
+- GitHub issue trackers report high hit rates for some unofficial OAuth users, including users reporting almost 100% of nearby accounts banned, 4 of 4 / 5 of 5 / 2 of 2 Pro accounts lost, and a single-account normal-usage test banned in 45 minutes (~50 requests) with zero preceding 429s. These are anecdotes, not a denominator-based rate.
+- Self-reporting bias pushes in both directions: when appealing, users may omit unofficial tools or background quota checkers, leaving 28.3% of cases unspecified and sometimes misclassifying "official-only" usage.
+- Risks are additive in principle: using Direct does not remove official false-positive risks (fraud checks, VPN drift, content classifiers, day-1 locks); the audit argues it adds OAuth-extraction and direct-endpoint exposure on top. The actual size of that added risk is not measured.
 
-The research's honest conclusion is that Google's automated enforcement is hitting legitimate paying users in large numbers right now, but unofficial OAuth tools and ATool Direct still carry a substantially higher per-account risk than ACP or official clients. The dataset cannot establish causation, predict any individual outcome, or make any setup immune.
+The research's honest conclusion is that Google's automated enforcement is hitting legitimate paying users in large numbers right now, and that public forum counts cannot establish whether following the ToS makes an individual account more or less likely to be banned. The data does not support a claim that ToS-compliant use is riskier per account than Direct, nor does it prove that Direct is safe. The compliance conclusion for Direct rests on the terms text and code path (see below), not on ban statistics. The dataset cannot establish causation, predict any individual outcome, or make any setup immune.
 
 ## Relevant Antigravity Terms (December 2026 summary)
 
@@ -146,15 +146,17 @@ The active ACP route (`app/src/bridge.ts` → `agy acp`) does not inject OpenCod
 
 Purely local subsystems (`antigravity-sessions.ts`, `session-sync.ts`) open Antigravity SQLite stores read-only and make no Google network calls. Delegation via `agy --print` is permitted by the terms for single human-triggered subagent calls, though the research notes rapid parallel/chained headless runs carry elevated automated-flag risk.
 
-### Relative risk ranking from the audit
+### Qualitative risk ranking from the audit
 
-| Setup | Relative per-account ban risk | Compliance (Dec 2026 Section 6) | Why |
+This table is the audit's qualitative assessment of exposed signals, not a measured per-account ban probability. There are no reliable exposure denominators for official or unofficial user populations, so the actual probability of a ban for any row cannot be calculated from public reports.
+
+| Setup | Qualitative audit assessment | Compliance (Dec 2026 Section 6) | Why |
 | --- | --- | --- | --- |
-| Official Antigravity clients only (single account, stable IP, no quota monitors) | Lowest (baseline false positives only) | Compliant | Official binary, TLS stack, prompt, tools; no keychain token extraction or idle polling. Not zero risk because of official false positives. |
-| Official Gemini API key (AI Studio / Vertex AI / included Cloud credits) | Lowest for using Gemini inside OpenCode | Compliant | Separate official API path; avoids the `cloudcode-pa` consumer Antigravity ban system. |
-| ATool ACP mode, hardened (`transport: acp`, `ANTIGRAVITY_DISABLE_MODEL_METADATA=1`, Desktop auto-refresh off, TUI sidebar off) | Low-moderate | Compliant under Section 6 | Unmodified `agy acp`; only occasional ACP/headless false positives reported. |
-| ATool ACP mode, out of the box | Moderate | ACP route is permitted; metadata OAuth call and idle polling add exposure | Default metadata enrichment and 60-second polling still run. |
-| ATool Direct mode | Highest | Not ToS-compliant under Section 6(a)/(b) | Adds keychain OAuth extraction, direct `v1internal` calls, OpenCode system prompt/tools, and captured User-Agent fragments on top of official false-positive risks. |
+| Official Antigravity clients only (single account, stable IP, no quota monitors) | Fewest added technical signals (baseline false positives remain) | Compliant | Official binary, TLS stack, prompt, tools; no keychain token extraction or idle polling. Not zero risk because of official false positives. |
+| Official Gemini API key (AI Studio / Vertex AI / included Cloud credits) | Fewest added signals for using Gemini inside OpenCode | Compliant | Separate official API path; avoids the `cloudcode-pa` consumer Antigravity ban system. |
+| ATool ACP mode, hardened (`transport: acp`, `ANTIGRAVITY_DISABLE_MODEL_METADATA=1`, Desktop auto-refresh off, TUI sidebar off) | Low-moderate added signals | Compliant under Section 6 | Unmodified `agy acp`; only occasional ACP/headless false positives reported. |
+| ATool ACP mode, out of the box | Moderate added signals | ACP route is permitted; metadata OAuth call and idle polling add exposure | Default metadata enrichment and 60-second polling still run. |
+| ATool Direct mode | Highest added signals in the audit | Not ToS-compliant under Section 6(a)/(b) | Adds keychain OAuth extraction, direct `v1internal` calls, OpenCode system prompt/tools, and captured User-Agent fragments on top of official false-positive risks. |
 
 ### Suggested hardening options from the audit
 
@@ -179,5 +181,6 @@ These are recommendations from the research notes, not changes applied by this d
 - The two runs used different task scopes (the Direct workload was roughly 15x larger), so wall time and quota use are not a like-for-like benchmark of identical prompts.
 - Prompts, tools, task scope and quota state were not systematically varied.
 - Ban-report data is self-reported community data, not an official Google disclosure. Different subset definitions produced different recent shares (for example, 52.8% in the Dec 17-22 stratified sample versus ~60%-65% for "recent/known-usage" in a smaller 199-user dataset); all figures should be treated as estimates.
+- There are no reliable user-count denominators for official vs unofficial populations and no controlled study of enforcement outcomes, so per-account ban probability and the practical effect of following or violating the ToS cannot be measured from these reports. The compliance assessment rests on the terms text and code audit, not on ban data.
 - The code audit identifies risk indicators from the audited revision and community reports; it does not prove which signal, if any, triggers enforcement for a given account.
 - This report is informational, not legal advice; consult the current official Antigravity terms for your account and plan.
