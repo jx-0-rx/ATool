@@ -2,6 +2,13 @@
 
 All notable changes to ATool are documented in this file.
 
+## [0.5.6] - 2026-12-22
+
+### Fixed
+
+- **Auto-download updates now run while the TUI stays open**: `notifyAvailableUpdate()` previously ran only once at TUI startup, so an OpenCode process that stayed open before a new release never refreshed its update cache, never showed a toast and never auto-downloaded the update (even though `/agy-update` could still see the new release). The TUI now re-checks GitHub every 5 minutes while it is open (with an in-flight guard and timer cleanup), and opening `/agy-update` triggers the same auto-download when a new release is available and no verified archive is staged. Download verification and the success toast are unchanged; installation still requires an explicit `/agy-update` action and is never silent.
+- **Docs and versions**: README, docs/llms.txt and docs/agent-install.md describe the recurring TUI update recheck; package, plugins, site, desktop and demo versions were bumped to `0.5.6`.
+
 ## [0.5.5] - 2026-12-22
 
 ### Changed

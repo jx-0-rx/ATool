@@ -10,7 +10,7 @@
     String(value == null ? "" : value).replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
   const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
   const STORAGE_KEY = "atool-site-demo-v1";
-  const VERSION = "0.5.5";
+  const VERSION = "0.5.6";
 
   // Public demo: no account quota or plan data is included.
   const QUOTA_GROUPS = [];
@@ -55,6 +55,7 @@
   const CONVERSATIONS = [];
 
   const RELEASES = [
+    { tag: "v0.5.6", version: "0.5.6", date: "2026-12-22", name: "ATool v0.5.6 - Live update rechecks while the TUI stays open", notes: "The TUI now rechecks GitHub for releases every 5 minutes while it stays open, automatically downloads and verifies new releases with a toast notification, and triggers the same auto-download when opening the update center. Install remains explicit via /agy-update." },
     { tag: "v0.5.5", version: "0.5.5", date: "2026-12-22", name: "ATool v0.5.5 - Legacy runtime cleanup", notes: "Removes the legacy native ACP provider code and dead compatibility helpers, shrinks the Direct runtime bundle, keeps installer migration for old file:// entries and updates the TUI provider references." },
     { tag: "v0.5.4", version: "0.5.4", date: "2026-12-22", name: "ATool v0.5.4 - Claude Direct fix and reliable automatic updates", notes: "Removes an injected Claude system-instruction paragraph that caused HTTP 429 RESOURCE_EXHAUSTED in Direct mode even with available Claude/GPT quota; includes reliable startup update checks and the official-only OpenCode Visual Lab." },
     { tag: "v0.5.3", version: "0.5.3", date: "2026-12-22", name: "ATool v0.5.3 - Reliable automatic update downloads and official OpenCode Visual Lab", notes: "TUI startup always refreshes release info so Auto-download updates finds releases published after the previous cache check, retries downloadUpdate during cold starts, and the website Visual Lab shows only the official OpenCode UI with empty private demo fixtures." },
@@ -320,7 +321,7 @@ After the tool returns, verify the game files exist and reply with the tool's an
         state.updates.checked = true;
         state.updates.message = `ATool v${state.updates.available} is available (you have v${state.updates.installed}).`;
         state.updates.showReleases = true;
-        state.updates.selectedRelease = "v0.5.5";
+        state.updates.selectedRelease = "v0.5.6";
         toast("success", "ATool orchestrator", "Saved Planner Demo Model A (High) · Executor Demo Model B (High).");
       },
     },
@@ -341,10 +342,10 @@ After the tool returns, verify the game files exist and reply with the tool's an
         installed: VERSION,
         previous: "",
         staged: "",
-        available: "0.5.6",
+        available: "0.5.7",
         checked: false,
         rollbackAvailable: false,
-        selectedRelease: "v0.5.5",
+        selectedRelease: "v0.5.6",
         showReleases: false,
         showLog: false,
         message: "",
@@ -1390,7 +1391,7 @@ After the tool returns, verify the game files exist and reply with the tool's an
         updatesBody += `<div class="release-notes"><strong>${esc(picked.name)}</strong><br>${esc(picked.notes)}</div>`;
       }
       if (updates.showLog) {
-        updatesBody += `<div class="log-box">2026-01-01T00:00:00Z [update] OK version=0.5.5 source=demo\n2026-01-01T00:00:00Z [mode] OK transport=direct\n2026-01-01T00:00:00Z (simulated log tail)</div>`;
+        updatesBody += `<div class="log-box">2026-01-01T00:00:00Z [update] OK version=0.5.6 source=demo\n2026-01-01T00:00:00Z [mode] OK transport=direct\n2026-01-01T00:00:00Z (simulated log tail)</div>`;
       }
       updatesBody +=
         `<div style="border-top:1px solid #1e2d43;padding-top:8px"><p class="panel-hint" style="margin-bottom:6px">Uninstall removes the Antigravity provider, companion plugin, Desktop GUI link, Antigravity bridge plugin and ATool data files from this machine.</p><button type="button" class="p-btn" style="color:#fca5a5;border-color:rgba(248,113,113,.45)" data-action="uninstall-atool">Uninstall ATool</button></div>`;
@@ -2136,7 +2137,7 @@ After the tool returns, verify the game files exist and reply with the tool's an
         } else if (op === "uninstall") {
           pushTerm("Simulation: uninstall is disabled in the browser demo.", "warn");
         } else if (op === "log" || op === "openlog") {
-          pushTerm("ATool log tail: [update] OK version=0.5.5 · [mode] OK transport=direct (simulated)", "dim");
+          pushTerm("ATool log tail: [update] OK version=0.5.6 · [mode] OK transport=direct (simulated)", "dim");
         } else {
           pushTerm("Update actions: check · install [tag] · download [tag] · notes · status · rollback · uninstall · log · help", "dim");
         }
@@ -2380,12 +2381,12 @@ After the tool returns, verify the game files exist and reply with the tool's an
       return `git clone https://github.com/jx-0-rx/ATool.git\ncd ATool\nnode install.mjs install${i.os === "windows" ? winFlags : unixFlags}`;
     }
     if (i.os === "windows") {
-      return `Invoke-WebRequest https://github.com/jx-0-rx/ATool/releases/latest/download/ATool.zip -OutFile ATool.zip\nInvoke-WebRequest https://github.com/jx-0-rx/ATool/releases/latest/download/ATool-v0.5.5.sha256 -OutFile ATool-v0.5.5.sha256\n$expected = ((Get-Content ATool-v0.5.5.sha256 | Select-String 'ATool.zip').Line -split '\\s+')[0]\nif ((Get-FileHash ATool.zip -Algorithm SHA256).Hash -ne $expected.ToUpper()) { throw 'ATool.zip checksum mismatch' }\nExpand-Archive ATool.zip -DestinationPath ATool -Force\ncd ATool\nnode install.mjs install${winFlags}`;
+      return `Invoke-WebRequest https://github.com/jx-0-rx/ATool/releases/latest/download/ATool.zip -OutFile ATool.zip\nInvoke-WebRequest https://github.com/jx-0-rx/ATool/releases/latest/download/ATool-v0.5.6.sha256 -OutFile ATool-v0.5.6.sha256\n$expected = ((Get-Content ATool-v0.5.6.sha256 | Select-String 'ATool.zip').Line -split '\\s+')[0]\nif ((Get-FileHash ATool.zip -Algorithm SHA256).Hash -ne $expected.ToUpper()) { throw 'ATool.zip checksum mismatch' }\nExpand-Archive ATool.zip -DestinationPath ATool -Force\ncd ATool\nnode install.mjs install${winFlags}`;
     }
     const hashCheck = i.os === "macos"
-      ? "grep 'ATool.tar.gz' ATool-v0.5.5.sha256 | shasum -a 256 -c -"
-      : "grep 'ATool.tar.gz' ATool-v0.5.5.sha256 | sha256sum -c -";
-    return `curl -fL -O https://github.com/jx-0-rx/ATool/releases/latest/download/ATool.tar.gz\ncurl -fL -O https://github.com/jx-0-rx/ATool/releases/latest/download/ATool-v0.5.5.sha256\n${hashCheck}\nmkdir -p ATool\ntar -xzf ATool.tar.gz -C ATool\ncd ATool\nnode install.mjs install${unixFlags}`;
+      ? "grep 'ATool.tar.gz' ATool-v0.5.6.sha256 | shasum -a 256 -c -"
+      : "grep 'ATool.tar.gz' ATool-v0.5.6.sha256 | sha256sum -c -";
+    return `curl -fL -O https://github.com/jx-0-rx/ATool/releases/latest/download/ATool.tar.gz\ncurl -fL -O https://github.com/jx-0-rx/ATool/releases/latest/download/ATool-v0.5.6.sha256\n${hashCheck}\nmkdir -p ATool\ntar -xzf ATool.tar.gz -C ATool\ncd ATool\nnode install.mjs install${unixFlags}`;
   }
   function renderInstallCode() {
     const code = $("#install-code");
