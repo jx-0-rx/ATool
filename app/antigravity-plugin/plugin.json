@@ -1,6 +1,6 @@
 {
   "name": "atool-opencode-bridge",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "ATool bridge: lets Antigravity delegate self-contained tasks to OpenCode, Claude Code and OpenAI Codex without MCP.",
   "logo": "assets/logo.svg"
 }
