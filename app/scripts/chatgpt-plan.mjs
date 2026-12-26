@@ -14,6 +14,7 @@ import http from "node:http"
 import os from "node:os"
 import path from "node:path"
 import { listenOnSafePort, readSseFrames, sendJson, writeChunk } from "./opencode-gateway-adapters.mjs"
+import { attachmentAsText, attachmentText, drained, readParts, textOf, toDataUrl } from "./content-parts.mjs"
 
 export const CHATGPT_PROVIDER_ID = "chatgpt"
 export const CHATGPT_USAGE_URL = "https://chatgpt.com/settings/usage"
@@ -539,39 +540,25 @@ function rememberCall(callId, value) {
   if (rememberedCalls.size > MAX_REMEMBERED_CALLS) rememberedCalls.delete(rememberedCalls.keys().next().value)
 }
 
-function plainText(content) {
-  if (typeof content === "string") return content
-  if (!Array.isArray(content)) return content ? JSON.stringify(content) : ""
-  return content
-    .map((part) => (typeof part === "string" ? part : typeof part?.text === "string" ? part.text : ""))
-    .filter(Boolean)
-    .join("\n")
+function inputPart(part) {
+  if (part.kind === "text") return { type: "input_text", text: part.text }
+  const source = toDataUrl(part)
+  if (part.kind === "image" && source) return { type: "input_image", image_url: source, detail: part.detail || "auto" }
+  if ((part.kind === "pdf" || part.kind === "file") && attachmentText(part) === undefined && source) {
+    return { type: "input_file", ...(part.data ? { filename: part.name || "file", file_data: source } : { file_url: source }) }
+  }
+  return { type: "input_text", text: attachmentAsText(part) }
 }
 
 function inputParts(content) {
-  if (!Array.isArray(content)) {
-    const text = plainText(content)
-    return text ? [{ type: "input_text", text }] : []
-  }
-  const parts = []
-  for (const part of content) {
-    if (typeof part === "string") {
-      if (part) parts.push({ type: "input_text", text: part })
-    } else if (typeof part?.text === "string") {
-      if (part.text) parts.push({ type: "input_text", text: part.text })
-    } else if (part?.type === "image_url") {
-      const url = typeof part.image_url === "string" ? part.image_url : part.image_url?.url
-      if (url) parts.push({ type: "input_image", image_url: url, detail: part.image_url?.detail || "auto" })
-    } else if (part?.type === "file" && part.file?.file_data) {
-      parts.push({ type: "input_file", filename: part.file.filename || "file", file_data: part.file.file_data })
-    }
-  }
-  return parts
+  return readParts(content).map(inputPart)
 }
 
-function toolOutput(content) {
-  const parts = inputParts(content)
-  return parts.some((part) => part.type !== "input_text") ? parts : plainText(content)
+function toolOutput(message) {
+  const parts = inputParts(message.content)
+  if (parts.some((part) => part.type !== "input_text")) return parts
+  const text = parts.map((part) => part.text).join("\n")
+  return message.is_error === true && !/^\W*error\b/i.test(text) ? `Error: ${text}` : text
 }
 
 function assistantItems(message, model) {
@@ -582,7 +569,7 @@ function assistantItems(message, model) {
     return { call, id, remembered, reasoning: remembered?.model === model ? remembered.reasoning : [] }
   })
   if (calls.length > 0) items.push(...calls[0].reasoning)
-  const text = plainText(message.content)
+  const text = textOf(message.content)
   if (text) items.push({ type: "message", role: "assistant", content: [{ type: "output_text", text }] })
   calls.forEach(({ call, id, remembered, reasoning }, index) => {
     if (index > 0) items.push(...reasoning)
@@ -611,7 +598,7 @@ export function buildChatGptRequest(model, body) {
   for (const message of Array.isArray(body.messages) ? body.messages : []) {
     if (!message || typeof message !== "object") continue
     if (message.role === "system" || message.role === "developer") {
-      const text = plainText(message.content)
+      const text = textOf(message.content)
       if (!text) continue
       if (input.length === 0) instructions.push(text)
       else input.push({ type: "message", role: "developer", content: [{ type: "input_text", text }] })
@@ -621,7 +608,7 @@ export function buildChatGptRequest(model, body) {
       input.push({
         type: "function_call_output",
         call_id: String(message.tool_call_id || ""),
-        output: toolOutput(message.content),
+        output: toolOutput(message),
       })
     } else {
       const content = inputParts(message.content)
@@ -714,7 +701,7 @@ function chatUsage(usage) {
 
 // Reads the Responses stream and reports Chat Completions deltas. Only
 // response.completed or response.incomplete counts as success.
-async function readResponsesStream(stream, model, onDelta) {
+async function readResponsesStream(stream, model, onDelta, waitForClient) {
   const calls = new Map()
   let reasoning = []
   const startCall = (event) => {
@@ -741,6 +728,7 @@ async function readResponsesStream(stream, model, onDelta) {
     } catch {
       continue
     }
+    await waitForClient?.()
     switch (event?.type || frame.event) {
       case "response.output_text.delta":
       case "response.refusal.delta":
@@ -842,7 +830,7 @@ export async function handleChatGptChat({ entry, body, res, signal, debug }) {
     }
     upstreamAccepted = true
     const streaming = body.stream === true
-    const result = await readResponsesStream(upstream.body, model, streaming ? chunk : collect)
+    const result = await readResponsesStream(upstream.body, model, streaming ? chunk : collect, () => drained(res))
     if (streaming) {
       chunk({}, result.finishReason, { usage: result.usage })
       writeChunk(res, "[DONE]")

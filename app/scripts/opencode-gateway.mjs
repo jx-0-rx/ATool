@@ -20,7 +20,26 @@ import os from "node:os"
 import path from "node:path"
 import { Readable } from "node:stream"
 import { fileURLToPath } from "node:url"
-import { buildUpstreamRequest, listenOnSafePort, relayUpstreamResponse } from "./opencode-gateway-adapters.mjs"
+import {
+  atoolSignature,
+  buildNativeAnthropicRequest,
+  buildUpstreamRequest,
+  listenOnSafePort,
+  readChatStream,
+  reasoningFieldFor,
+  relayRawResponse,
+  relayUpstreamResponse,
+} from "./opencode-gateway-adapters.mjs"
+import {
+  attachmentAsText,
+  attachmentText,
+  chatContent,
+  drained,
+  readParts,
+  textOf,
+  toolCallKey,
+  TOOL_ATTACHMENTS_TEXT,
+} from "./content-parts.mjs"
 import { discoverCodexModels, readBundledCodexCatalog, runCodexExecTurn } from "./codex-runtime.mjs"
 import { spawnPortable } from "./windows-shim.mjs"
 import {
@@ -1328,6 +1347,14 @@ function collectModelInputTypes(model) {
   return inputs
 }
 
+const ATTACHMENT_KINDS = ["image", "pdf", "audio", "video"]
+
+// Models that do not declare their inputs are trusted to accept everything.
+function declaredInputs(model) {
+  if (!Array.isArray(model?.capabilities?.input) && !Array.isArray(model?.modalities?.input)) return {}
+  return { inputs: [...collectModelInputTypes(model)] }
+}
+
 function modelSupportsReasoning(model) {
   const reasoning = model?.capabilities?.reasoning
   if (reasoning === undefined || reasoning === null) return false
@@ -1424,6 +1451,7 @@ function codexCatalogDescriptors(models) {
       body: {},
       compatibility: {},
       limit: {},
+      inputs: ATTACHMENT_KINDS.filter((kind) => Array.isArray(model?.inputModalities) && model.inputModalities.includes(kind)),
       antigravity,
     })
   }
@@ -1460,6 +1488,7 @@ function chatGptCatalogDescriptors(models) {
     body: {},
     compatibility: {},
     limit: {},
+    inputs: ["pdf", ...(model.inputModalities.includes("image") ? ["image"] : [])],
     antigravity: mapChatGptCatalogModel(model),
   }))
 }
@@ -1497,6 +1526,7 @@ function antigravityCatalogDescriptors(models, options = {}) {
     compatibility: {},
     limit: {},
     variant: model.defaultVariant || "",
+    inputs: ATTACHMENT_KINDS.filter((kind) => model.modelInfo?.inputModalities?.includes(kind)),
     modelInfo: model.modelInfo,
     antigravity: mapAntigravityCatalogModel(model),
   }))
@@ -1816,6 +1846,8 @@ async function discoverOpenCodeCatalog(options) {
         body,
         compatibility,
         limit: isObject(model.limit) ? model.limit : {},
+        ...declaredInputs(model),
+        ...(Array.isArray(model.capabilities?.reasoning?.effort) ? { efforts: model.capabilities.reasoning.effort } : {}),
         ...(typeof model?.experimental?.defaultVariant === "string" && model.experimental.defaultVariant.trim()
           ? { variant: model.experimental.defaultVariant.trim() }
           : {}),
@@ -1943,10 +1975,12 @@ function readJsonBody(req) {
     req.on("data", (chunk) => {
       size += chunk.length
       if (size > MAX_BODY_BYTES) {
+        // Keep reading without storing so the client can receive the answer.
+        chunks.length = 0
         const error = new Error("Request body is too large")
         error.status = 413
         reject(error)
-        req.destroy()
+        if (size > MAX_BODY_BYTES * 4) req.destroy()
         return
       }
       chunks.push(chunk)
@@ -1963,6 +1997,10 @@ function readJsonBody(req) {
           const error = new Error("Request body must be a JSON object")
           error.status = 400
           reject(error)
+          return
+        }
+        if (parsed.model !== undefined && typeof parsed.model !== "string") {
+          reject(Object.assign(new Error("model must be a string"), { status: 400 }))
           return
         }
         resolve(parsed)
@@ -2026,25 +2064,7 @@ function sessionIdFor(req, body) {
 }
 
 function openCodeSessionText(content) {
-  if (typeof content === "string") return content
-  if (Array.isArray(content)) {
-    const parts = []
-    for (const part of content) {
-      if (typeof part === "string") {
-        parts.push(part)
-        continue
-      }
-      if (!part || typeof part !== "object") continue
-      if ((part.type === "text" || part.type === "input_text") && typeof part.text === "string") {
-        parts.push(part.text)
-      } else if (part.type === "tool_result" && typeof part.content === "string") {
-        parts.push(part.content)
-      }
-    }
-    return parts.join("\n")
-  }
-  if (content && typeof content === "object") return JSON.stringify(content)
-  return ""
+  return readParts(content).map(attachmentAsText).filter(Boolean).join("\n")
 }
 
 function buildOpenCodeSessionPrompt(body) {
@@ -2263,26 +2283,6 @@ function writeOpenCodeSessionChatResponse({ res, requestedModel, entry, result, 
   })
 }
 
-function anthropicContentText(content) {
-  if (typeof content === "string") return content
-  if (!Array.isArray(content)) return ""
-  const parts = []
-  for (const block of content) {
-    if (!block || typeof block !== "object") continue
-    if (block.type === "text" && typeof block.text === "string") parts.push(block.text)
-    else if (block.type === "tool_result") {
-      if (typeof block.content === "string") parts.push(block.content)
-      else if (Array.isArray(block.content)) {
-        const nested = block.content
-          .map((item) => (item?.type === "text" ? String(item.text ?? "") : JSON.stringify(item ?? "")))
-          .join("\n")
-        parts.push(nested)
-      } else if (block.content !== undefined) parts.push(JSON.stringify(block.content))
-    }
-  }
-  return parts.join("\n")
-}
-
 function anthropicSystemText(system) {
   if (typeof system === "string") return system
   if (!Array.isArray(system)) return ""
@@ -2292,51 +2292,45 @@ function anthropicSystemText(system) {
     .join("\n")
 }
 
-function anthropicBlockToOpenAIPart(block) {
-  if (!block || typeof block !== "object") return undefined
-  if (block.type === "text") return { type: "text", text: String(block.text ?? "") }
-  if (block.type === "image") {
-    const source = block.source && typeof block.source === "object" ? block.source : {}
-    if (source.type === "base64") {
-      return {
-        type: "image_url",
-        image_url: { url: `data:${source.media_type || "image/png"};base64,${source.data || ""}` },
+/** Turns attachments this model does not accept into text it can read. */
+function fitPart(part, inputs) {
+  if (part.kind === "text" || part.kind === "unknown" || attachmentText(part) !== undefined) return part
+  return inputs.has(part.kind === "file" ? "pdf" : part.kind) ? part : { kind: "text", text: attachmentAsText(part) }
+}
+
+/** Whether a Messages request only carries attachments its model accepts. */
+function fitsNatively(body, inputs) {
+  const fits = (content) =>
+    !Array.isArray(content) ||
+    content.every((block) => (block?.type === "tool_result" ? fits(block.content) : readParts([block]).every((part) => fitPart(part, inputs) === part)))
+  return (Array.isArray(body?.messages) ? body.messages : []).every((message) => fits(message?.content))
+}
+
+// Chat Completions tool messages only carry text, so attachments returned by tools
+// travel in a user message placed right after the tool results.
+function splitToolOutput(content, inputs) {
+  if (typeof content === "string") return { text: content, attachments: [] }
+  if (!Array.isArray(content)) return { text: content == null ? "" : JSON.stringify(content), attachments: [] }
+  const texts = []
+  const attachments = []
+  for (const item of content) {
+    for (const part of readParts([item]).map((read) => fitPart(read, inputs))) {
+      if (part.kind === "unknown") texts.push(JSON.stringify(item))
+      else if (part.kind === "text" || attachmentText(part) !== undefined) texts.push(attachmentAsText(part))
+      else {
+        attachments.push(part)
+        texts.push(`[${part.name || part.kind} attached in the next message]`)
       }
     }
-    if (source.type === "url") return { type: "image_url", image_url: { url: String(source.url || "") } }
   }
-  return undefined
+  return { text: texts.join("\n"), attachments }
 }
 
-// Chat Completions tool messages only carry text, so images returned by tools
-// travel in a user message placed right after the tool results.
-function splitToolOutput(content, acceptsImages) {
-  if (typeof content === "string") return { text: content, images: [] }
-  if (!Array.isArray(content)) return { text: content == null ? "" : JSON.stringify(content), images: [] }
-  const texts = []
-  const images = []
-  for (const item of content) {
-    if (typeof item === "string") texts.push(item)
-    else if (typeof item?.text === "string") texts.push(item.text)
-    else if (item?.type === "document") {
-      texts.push(item.source?.type === "text" ? String(item.source.data ?? "") : "[document omitted: not supported by this gateway]")
-    } else {
-      const image = item?.type === "input_image" ? responsesContentToOpenAI([item])[0] : anthropicBlockToOpenAIPart(item)
-      if (!image) texts.push(JSON.stringify(item ?? ""))
-      else if (acceptsImages) {
-        images.push(image)
-        texts.push("[image attached in the next message]")
-      } else texts.push("[image omitted: this model does not accept images]")
-    }
-  }
-  return { text: texts.join("\n"), images }
+function toolAttachmentParts(attachments) {
+  return attachments.length > 0 ? [{ kind: "text", text: TOOL_ATTACHMENTS_TEXT }, ...attachments] : []
 }
 
-function toolImageParts(images) {
-  return images.length > 0 ? [{ type: "text", text: "Images returned by the tool calls above:" }, ...images] : []
-}
-
-function anthropicMessagesToOpenAI(body, acceptsImages) {
+function anthropicMessagesToOpenAI(body, inputs) {
   const messages = []
   const system = anthropicSystemText(body?.system).trim()
   if (system) messages.push({ role: "system", content: system })
@@ -2348,52 +2342,38 @@ function anthropicMessagesToOpenAI(body, acceptsImages) {
       continue
     }
     if (!Array.isArray(message.content)) continue
+    const blocks = message.content.filter((block) => block && typeof block === "object")
     if (role === "assistant") {
-      const textParts = []
-      const toolCalls = []
-      for (const block of message.content) {
-        if (!block || typeof block !== "object") continue
-        if (block.type === "text" && typeof block.text === "string") textParts.push(block.text)
-        else if (block.type === "tool_use") {
-          toolCalls.push({
-            id: block.id || `toolu_${crypto.randomUUID().replace(/-/g, "").slice(0, 20)}`,
-            type: "function",
-            function: { name: String(block.name || "tool"), arguments: JSON.stringify(block.input ?? {}) },
-          })
-        }
-      }
-      const assistant = { role: "assistant", content: textParts.join("\n") || null }
+      const assistant = { role: "assistant", content: textOf(blocks) || null }
+      const toolCalls = blocks
+        .filter((block) => block.type === "tool_use")
+        .map((block) => ({
+          id: block.id || `toolu_${crypto.randomUUID().replace(/-/g, "").slice(0, 20)}`,
+          type: "function",
+          function: { name: String(block.name || "tool"), arguments: JSON.stringify(block.input ?? {}) },
+        }))
       if (toolCalls.length > 0) assistant.tool_calls = toolCalls
+      for (const block of blocks) {
+        const field = block.type === "thinking" ? reasoningFieldFor(block.signature, body.model) : undefined
+        if (field && block.thinking) assistant[field] = (assistant[field] || "") + block.thinking
+      }
       if (assistant.content !== null || toolCalls.length > 0) messages.push(assistant)
       continue
     }
-    const toolResults = []
-    const toolImages = []
-    const ownParts = []
-    for (const block of message.content) {
-      if (!block || typeof block !== "object") continue
-      if (block.type === "tool_result") {
-        const { text, images } = splitToolOutput(block.content, acceptsImages)
-        toolImages.push(...images)
-        toolResults.push({
-          role: "tool",
-          tool_call_id: String(block.tool_use_id || block.id || ""),
-          content: text,
-        })
-        continue
-      }
-      const part = anthropicBlockToOpenAIPart(block)
-      if (part) ownParts.push(part)
+    const attachments = []
+    for (const block of blocks.filter((item) => item.type === "tool_result")) {
+      const output = splitToolOutput(block.content, inputs)
+      attachments.push(...output.attachments)
+      messages.push({
+        role: "tool",
+        tool_call_id: String(block.tool_use_id || block.id || ""),
+        content: output.text,
+        ...(block.is_error === true ? { is_error: true } : {}),
+      })
     }
-    for (const result of toolResults) messages.push(result)
-    const userParts = [...toolImageParts(toolImages), ...ownParts]
-    if (userParts.length > 0) {
-      const content =
-        userParts.every((part) => part.type === "text")
-          ? userParts.map((part) => part.text).join("\n")
-          : userParts
-      messages.push({ role: "user", content })
-    }
+    const own = readParts(blocks.filter((item) => item.type !== "tool_result")).map((part) => fitPart(part, inputs))
+    const parts = [...toolAttachmentParts(attachments), ...own]
+    if (parts.length > 0) messages.push({ role, content: chatContent(parts) })
   }
   return messages
 }
@@ -2414,6 +2394,7 @@ function anthropicToolsToOpenAI(tools) {
         name: tool.name,
         ...(typeof tool.description === "string" ? { description: tool.description } : {}),
         parameters: schema,
+        ...(typeof tool.strict === "boolean" ? { strict: tool.strict } : {}),
       },
     })
   }
@@ -2431,10 +2412,10 @@ function anthropicToolChoiceToOpenAI(toolChoice) {
   return undefined
 }
 
-function buildOpenAIFromAnthropic(body, acceptsImages) {
+function buildOpenAIFromAnthropic(body, inputs, entry) {
   const request = {
     model: String(body?.model ?? ""),
-    messages: anthropicMessagesToOpenAI(body, acceptsImages),
+    messages: anthropicMessagesToOpenAI(body, inputs),
     stream: body?.stream === true,
   }
   // Many providers only report streaming usage when asked.
@@ -2454,13 +2435,44 @@ function buildOpenAIFromAnthropic(body, acceptsImages) {
   if (tools.length > 0) request.tools = tools
   const toolChoice = anthropicToolChoiceToOpenAI(body?.tool_choice)
   if (toolChoice !== undefined) request.tool_choice = toolChoice
+  if (tools.length > 0 && body?.tool_choice?.disable_parallel_tool_use === true) request.parallel_tool_calls = false
+  const format = body?.output_config?.format ?? body?.output_format
+  if (format?.type === "json_schema" && format.schema) {
+    request.response_format = { type: "json_schema", json_schema: { name: "answer", schema: format.schema } }
+  }
+  // Not a Chat Completions field, so strict compatible providers reject it.
+  if (entry && entry.protocol !== "openai-chat" && Number.isFinite(body?.top_k)) request.top_k = body.top_k
   return request
 }
 
-function anthropicStopReason(finishReason) {
+function anthropicStopReason(finishReason, hasToolUse) {
+  // A call cut by the output limit has incomplete arguments, so the limit wins.
   if (finishReason === "length") return "max_tokens"
-  if (finishReason === "tool_calls" || finishReason === "function_call") return "tool_use"
-  return "end_turn"
+  if (hasToolUse || finishReason === "tool_calls" || finishReason === "function_call") return "tool_use"
+  return finishReason === "content_filter" ? "refusal" : "end_turn"
+}
+
+const REASONING_FIELDS = ["reasoning_content", "reasoning", "reasoning_text"]
+
+/** Reasoning in a message or delta, with the field name its provider uses. */
+function findReasoning(message) {
+  const field = REASONING_FIELDS.find((name) => typeof message?.[name] === "string" && message[name])
+  return field ? { field, text: message[field] } : undefined
+}
+
+function generatedImageNote(image) {
+  const url = String(image?.image_url?.url || "")
+  return url.startsWith("data:") ? "[The model returned an image that this app cannot show]" : `[Image: ${url}]`
+}
+
+/** Text of an answer, naming the images this app has no way to display. */
+function answerText(message) {
+  const images = Array.isArray(message?.images) ? message.images.map(generatedImageNote) : []
+  return [typeof message?.content === "string" ? message.content : textOf(message?.content), ...images].filter(Boolean).join("\n")
+}
+
+function wantsThinking(body) {
+  return body?.thinking?.type === "enabled" || body?.thinking?.type === "adaptive"
 }
 
 // OpenAI counts cached tokens inside prompt_tokens; Anthropic reports them apart.
@@ -2474,11 +2486,13 @@ function anthropicUsageFromChat(usage) {
   }
 }
 
-function openAIResponseToAnthropic(responseBody, requestedModel) {
+function openAIResponseToAnthropic(responseBody, requestedModel, thinking) {
   const choice = responseBody?.choices?.[0]
   const message = choice?.message && typeof choice.message === "object" ? choice.message : {}
   const content = []
-  const text = typeof message.content === "string" ? message.content : anthropicContentText(message.content)
+  const reasoning = thinking ? findReasoning(message) : undefined
+  if (reasoning) content.push({ type: "thinking", thinking: reasoning.text, signature: atoolSignature(reasoning.field, requestedModel) })
+  const text = answerText(message)
   if (text) content.push({ type: "text", text })
   for (const toolCall of Array.isArray(message.tool_calls) ? message.tool_calls : []) {
     const rawArguments = toolCall?.function?.arguments
@@ -2505,25 +2519,27 @@ function openAIResponseToAnthropic(responseBody, requestedModel) {
     role: "assistant",
     model: requestedModel || responseBody?.model || "",
     content,
-    stop_reason: hasToolUse ? "tool_use" : anthropicStopReason(choice?.finish_reason),
+    stop_reason: anthropicStopReason(choice?.finish_reason, hasToolUse),
     stop_sequence: null,
     usage: anthropicUsageFromChat(responseBody?.usage),
   }
 }
 
-const MAX_OPENAI_STREAM_BUFFER_CHARS = 8 * 1024 * 1024
+function upstreamFailure(status, text) {
+  let message = text || `Upstream returned ${status}`
+  try {
+    const parsed = JSON.parse(text)
+    message = parsed?.error?.message || parsed?.message || message
+  } catch {}
+  return String(message).slice(0, 500)
+}
 
-async function relayOpenAIToAnthropicStream({ upstream, res, requestedModel }) {
+async function relayOpenAIToAnthropicStream({ upstream, res, requestedModel, thinking }) {
   if (!upstream.ok) {
     const text = await upstream.text().catch(() => "")
-    let message = text || `Upstream returned ${upstream.status}`
-    try {
-      const parsed = JSON.parse(text)
-      message = parsed?.error?.message || parsed?.message || message
-    } catch {}
     sendJson(res, upstream.status || 502, {
       type: "error",
-      error: { type: "api_error", message: String(message).slice(0, 500) },
+      error: { type: "api_error", message: upstreamFailure(upstream.status, text) },
     })
     return
   }
@@ -2532,34 +2548,12 @@ async function relayOpenAIToAnthropicStream({ upstream, res, requestedModel }) {
     "cache-control": "no-cache",
     connection: "keep-alive",
   })
-  let needsDrain = false
-  const send = (event, payload) => {
-    if (res.writableEnded || res.destroyed) return
-    if (!res.write(`event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`)) needsDrain = true
+  const send = (type, payload) => {
+    if (!res.writableEnded && !res.destroyed) res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...payload })}\n\n`)
   }
-  const drain = async () => {
-    if (!needsDrain || res.writableEnded || res.destroyed) {
-      needsDrain = false
-      return
-    }
-    needsDrain = false
-    await new Promise((resolve) => {
-      const done = () => {
-        res.off("drain", done)
-        res.off("close", done)
-        res.off("error", done)
-        resolve()
-      }
-      res.once("drain", done)
-      res.once("close", done)
-      res.once("error", done)
-    })
-  }
-  const messageId = `msg_${crypto.randomUUID().replace(/-/g, "")}`
   send("message_start", {
-    type: "message_start",
     message: {
-      id: messageId,
+      id: `msg_${crypto.randomUUID().replace(/-/g, "")}`,
       type: "message",
       role: "assistant",
       model: requestedModel,
@@ -2569,153 +2563,127 @@ async function relayOpenAIToAnthropicStream({ upstream, res, requestedModel }) {
       usage: { input_tokens: 0, output_tokens: 0 },
     },
   })
-  let nextBlockIndex = 0
-  let textBlockIndex = -1
-  let textBlockStarted = false
-  let textBlockClosed = false
-  const toolBlocks = new Map()
+  // Models can think for minutes without writing anything.
+  const ping = setInterval(() => send("ping", {}), 15_000)
+  ping.unref?.()
+  let blocks = 0
+  let open
+  const closeOpen = () => {
+    if (!open) return
+    if (open.type === "thinking") send("content_block_delta", { index: open.index, delta: { type: "signature_delta", signature: open.signature } })
+    send("content_block_stop", { index: open.index })
+    open = undefined
+  }
+  const write = (type, text, signature) => {
+    if (open?.type !== type) {
+      closeOpen()
+      open = { type, index: blocks++, signature }
+      send("content_block_start", { index: open.index, content_block: type === "thinking" ? { type, thinking: "", signature: "" } : { type, text: "" } })
+    }
+    send("content_block_delta", { index: open.index, delta: type === "thinking" ? { type: "thinking_delta", thinking: text } : { type: "text_delta", text } })
+  }
+  const calls = new Map()
+  const startCall = (call) => {
+    call.started = true
+    call.index = blocks++
+    send("content_block_start", { index: call.index, content_block: { type: "tool_use", id: call.id, name: call.name || "tool", input: {} } })
+  }
   let finishReason = null
   let usage
-  const ensureTextBlock = () => {
-    if (textBlockIndex >= 0) return
-    textBlockIndex = nextBlockIndex++
-    textBlockStarted = true
-    send("content_block_start", {
-      type: "content_block_start",
-      index: textBlockIndex,
-      content_block: { type: "text", text: "" },
-    })
-  }
-  let reader
   try {
-    reader = upstream.body.getReader()
-    const decoder = new TextDecoder()
-    let buffer = ""
-    const processLine = (line) => {
-      const trimmed = line.trim()
-      if (!trimmed.startsWith("data:")) return
-      const data = trimmed.slice(5).trim()
-      if (!data || data === "[DONE]") return
-      let parsed
-      try {
-        parsed = JSON.parse(data)
-      } catch {
-        return
-      }
-      if (parsed.error) throw new Error(parsed.error.message || "Upstream stream failed")
-      if (parsed.usage && typeof parsed.usage === "object") usage = parsed.usage
-      for (const choice of Array.isArray(parsed.choices) ? parsed.choices : []) {
-        if (choice?.finish_reason) finishReason = choice.finish_reason
-        const delta = choice?.delta && typeof choice.delta === "object" ? choice.delta : {}
-        if (typeof delta.content === "string" && delta.content.length > 0) {
-          ensureTextBlock()
-          send("content_block_delta", {
-            type: "content_block_delta",
-            index: textBlockIndex,
-            delta: { type: "text_delta", text: delta.content },
-          })
-        }
+    for await (const chunk of readChatStream(upstream)) {
+      if (chunk.usage && typeof chunk.usage === "object") usage = chunk.usage
+      for (const { delta, finish_reason: reason } of chunk.choices) {
+        if (reason) finishReason = reason
+        const reasoning = thinking ? findReasoning(delta) : undefined
+        if (reasoning) write("thinking", reasoning.text, atoolSignature(reasoning.field, requestedModel))
+        const text = answerText(delta)
+        if (text) write("text", text)
         for (const toolDelta of Array.isArray(delta.tool_calls) ? delta.tool_calls : []) {
-          const toolKey = Number.isInteger(toolDelta.index) ? toolDelta.index : 0
-          let state = toolBlocks.get(toolKey)
-          if (!state) {
-            state = {
-              index: nextBlockIndex++,
-              id: toolDelta.id || `toolu_${crypto.randomUUID().replace(/-/g, "").slice(0, 20)}`,
-              name: "",
-              started: false,
-              argumentsBuffer: "",
-            }
-            toolBlocks.set(toolKey, state)
+          const key = toolCallKey(toolDelta, calls)
+          let call = calls.get(key)
+          if (!call) {
+            closeOpen()
+            call = { id: `toolu_${crypto.randomUUID().replace(/-/g, "").slice(0, 20)}`, name: "", started: false }
+            calls.set(key, call)
           }
-          const fn = toolDelta.function && typeof toolDelta.function === "object" ? toolDelta.function : {}
-          if (typeof toolDelta.id === "string" && toolDelta.id) state.id = toolDelta.id
-          if (typeof fn.name === "string" && fn.name) state.name += fn.name
-          // The function name can arrive in several deltas: wait for the arguments
-          // (or the end of the stream) before announcing the tool_use block.
+          const fn = toolDelta?.function && typeof toolDelta.function === "object" ? toolDelta.function : {}
+          if (typeof toolDelta?.id === "string" && toolDelta.id) call.id = toolDelta.id
+          // Names can come in pieces, but some providers repeat the whole name.
+          if (typeof fn.name === "string" && fn.name !== call.name) call.name += fn.name
+          // Wait for the arguments (or the end) before announcing the block.
           if (typeof fn.arguments === "string" && fn.arguments) {
-            if (!state.started) {
-              state.started = true
-              send("content_block_start", {
-                type: "content_block_start",
-                index: state.index,
-                content_block: {
-                  type: "tool_use",
-                  id: state.id,
-                  name: state.name || "tool",
-                  input: {},
-                },
-              })
-            }
-            state.argumentsBuffer += fn.arguments
-            send("content_block_delta", {
-              type: "content_block_delta",
-              index: state.index,
-              delta: { type: "input_json_delta", partial_json: fn.arguments },
-            })
+            if (!call.started) startCall(call)
+            send("content_block_delta", { index: call.index, delta: { type: "input_json_delta", partial_json: fn.arguments } })
           }
         }
       }
+      await drained(res)
+      if (res.destroyed) return
     }
-    while (true) {
-      const { done, value } = await reader.read()
-      if (done) break
-      buffer += decoder.decode(value, { stream: true })
-      if (buffer.length > MAX_OPENAI_STREAM_BUFFER_CHARS) throw new Error("Upstream stream line exceeded the buffer limit")
-      let newlineIndex
-      while ((newlineIndex = buffer.indexOf("\n")) >= 0) {
-        const line = buffer.slice(0, newlineIndex)
-        buffer = buffer.slice(newlineIndex + 1)
-        processLine(line)
-      }
-      await drain()
-    }
-    buffer += decoder.decode()
-    if (buffer.length > MAX_OPENAI_STREAM_BUFFER_CHARS) throw new Error("Upstream stream line exceeded the buffer limit")
-    if (buffer.trim()) processLine(buffer)
-  } catch (error) {
-    if (!res.writableEnded && !res.destroyed) {
-      send("error", {
-        type: "error",
-        error: { type: "api_error", message: error instanceof Error ? error.message : String(error) },
-      })
-      res.end()
-    }
-  } finally {
-    try {
-      await reader?.cancel()
-    } catch {}
-    if (textBlockStarted && !textBlockClosed) {
-      textBlockClosed = true
-      send("content_block_stop", { type: "content_block_stop", index: textBlockIndex })
-    }
-    for (const state of toolBlocks.values()) {
-      if (!state.started) {
-        state.started = true
-        send("content_block_start", {
-          type: "content_block_start",
-          index: state.index,
-          content_block: {
-            type: "tool_use",
-            id: state.id,
-            name: state.name || "tool",
-            input: {},
-          },
-        })
-      }
-      send("content_block_stop", { type: "content_block_stop", index: state.index })
+    closeOpen()
+    for (const call of calls.values()) {
+      if (!call.started) startCall(call)
+      send("content_block_stop", { index: call.index })
     }
     send("message_delta", {
-      type: "message_delta",
-      delta: {
-        stop_reason: toolBlocks.size > 0 ? "tool_use" : anthropicStopReason(finishReason),
-        stop_sequence: null,
-      },
+      delta: { stop_reason: anthropicStopReason(finishReason, calls.size > 0), stop_sequence: null },
       usage: anthropicUsageFromChat(usage),
     })
-    send("message_stop", { type: "message_stop" })
+    send("message_stop", {})
+  } catch (error) {
+    send("error", { error: { type: "api_error", message: error instanceof Error ? error.message : String(error) } })
+  } finally {
+    clearInterval(ping)
     if (!res.writableEnded) res.end()
   }
+}
+
+/**
+ * Sends a Messages request unchanged to a provider that speaks Messages. Returns
+ * false when the provider rejects the request, to retry it in the reduced form.
+ */
+async function relayNativeAnthropic(req, res, body, entry) {
+  const controller = new AbortController()
+  res.on("close", () => {
+    if (!res.writableEnded) controller.abort()
+  })
+  const request = buildNativeAnthropicRequest(entry, body, req.headers, sessionIdFor(req, body))
+  let upstream
+  try {
+    upstream = await fetch(request.url, {
+      method: "POST",
+      headers: request.headers,
+      body: JSON.stringify(request.body),
+      signal: controller.signal,
+    })
+  } catch (error) {
+    if (controller.signal.aborted) return true
+    sendJson(res, 502, {
+      type: "error",
+      error: { type: "api_error", message: `Could not reach ${entry.providerLabel || entry.providerId}: ${error instanceof Error ? error.message : String(error)}` },
+    })
+    return true
+  }
+  if (upstream.status === 400 || upstream.status === 422) {
+    debug("native messages request rejected", { model: entry.id, detail: (await upstream.text().catch(() => "")).slice(0, 300) })
+    return false
+  }
+  if (!upstream.ok) {
+    const text = await upstream.text().catch(() => "")
+    sendJson(res, upstream.status, { type: "error", error: { type: "api_error", message: upstreamFailure(upstream.status, text) } })
+    return true
+  }
+  await relayRawResponse({
+    upstream,
+    res,
+    stream: body.stream === true,
+    controller,
+    debug,
+    requiredEnd: "message_stop",
+    errorFrame: (message) => `event: error\ndata: ${JSON.stringify({ type: "error", error: { type: "api_error", message } })}\n\n`,
+  })
+  return true
 }
 
 // Stops upstream work (and plan usage) when the calling app cancels.
@@ -2755,7 +2723,7 @@ function fetchOwnChatRoute(req, init) {
   })
 }
 
-async function handleAnthropicMessages(req, res, body, { token, acceptsImages }) {
+async function handleAnthropicMessages(req, res, body, { token, entry, inputs }) {
   const requestedModel = String(body?.model ?? "").trim()
   if (!requestedModel) {
     sendJson(res, 400, {
@@ -2764,7 +2732,7 @@ async function handleAnthropicMessages(req, res, body, { token, acceptsImages })
     })
     return
   }
-  const openAIBody = buildOpenAIFromAnthropic(body, acceptsImages)
+  const openAIBody = buildOpenAIFromAnthropic(body, inputs, entry)
   if (!Array.isArray(openAIBody.messages) || openAIBody.messages.length === 0) {
     sendJson(res, 400, {
       type: "error",
@@ -2781,6 +2749,7 @@ async function handleAnthropicMessages(req, res, body, { token, acceptsImages })
     sendJson(res, 200, { input_tokens: approx })
     return
   }
+  if (entry?.protocol === "anthropic-messages" && fitsNatively(body, inputs) && (await relayNativeAnthropic(req, res, body, entry))) return
   const headers = { "Content-Type": "application/json" }
   if (token) headers.Authorization = `Bearer ${token}`
   let upstream
@@ -2802,19 +2771,14 @@ async function handleAnthropicMessages(req, res, body, { token, acceptsImages })
     return
   }
   if (body.stream === true) {
-    await relayOpenAIToAnthropicStream({ upstream, res, requestedModel })
+    await relayOpenAIToAnthropicStream({ upstream, res, requestedModel, thinking: wantsThinking(body) })
     return
   }
   const text = await upstream.text().catch(() => "")
   if (!upstream.ok) {
-    let message = text || `Gateway route returned ${upstream.status}`
-    try {
-      const parsed = JSON.parse(text)
-      message = parsed?.error?.message || parsed?.message || message
-    } catch {}
     sendJson(res, upstream.status || 502, {
       type: "error",
-      error: { type: "api_error", message: String(message).slice(0, 500) },
+      error: { type: "api_error", message: upstreamFailure(upstream.status, text) },
     })
     return
   }
@@ -2825,67 +2789,25 @@ async function handleAnthropicMessages(req, res, body, { token, acceptsImages })
     sendJson(res, 502, { type: "error", error: { type: "api_error", message: "Invalid upstream JSON" } })
     return
   }
-  sendJson(res, 200, openAIResponseToAnthropic(parsed, requestedModel))
+  sendJson(res, 200, openAIResponseToAnthropic(parsed, requestedModel, wantsThinking(body)))
 }
 
 // ---------------------------------------------------------------------------
 // OpenAI Responses API (Codex CLI / Codex Desktop custom provider)
 // ---------------------------------------------------------------------------
 
-function responsesTextFromContent(content) {
-  if (typeof content === "string") return content
-  if (!Array.isArray(content)) return ""
-  const parts = []
-  for (const block of content) {
-    if (!block || typeof block !== "object") continue
-    if (
-      (block.type === "input_text" || block.type === "output_text" || block.type === "text") &&
-      typeof block.text === "string"
-    ) {
-      parts.push(block.text)
-    } else if (block.type === "refusal" && typeof block.refusal === "string") {
-      parts.push(block.refusal)
-    }
-  }
-  return parts.join("\n")
-}
-
-function responsesContentToOpenAI(content) {
-  if (typeof content === "string") return content
-  if (!Array.isArray(content)) return ""
-  const parts = []
-  for (const block of content) {
-    if (!block || typeof block !== "object") continue
-    if (
-      (block.type === "input_text" || block.type === "output_text" || block.type === "text") &&
-      typeof block.text === "string"
-    ) {
-      parts.push({ type: "text", text: block.text })
-    } else if (block.type === "input_image") {
-      const rawUrl =
-        typeof block.image_url === "string"
-          ? block.image_url
-          : block.image_url && typeof block.image_url === "object" && typeof block.image_url.url === "string"
-            ? block.image_url.url
-            : typeof block.url === "string"
-              ? block.url
-              : ""
-      if (rawUrl) parts.push({ type: "image_url", image_url: { url: rawUrl } })
-    } else if (block.type === "refusal" && typeof block.refusal === "string") {
-      parts.push({ type: "text", text: block.refusal })
-    }
-  }
-  if (parts.length === 0) return ""
-  if (parts.every((part) => part.type === "text")) return parts.map((part) => part.text).join("\n")
-  return parts
-}
-
-function responsesInputToOpenAIMessages(body, acceptsImages, toolMap) {
+function responsesInputToOpenAIMessages(body, inputs, toolMap) {
   const messages = []
-  let toolImages = []
-  const flushToolImages = () => {
-    if (toolImages.length > 0) messages.push({ role: "user", content: toolImageParts(toolImages) })
-    toolImages = []
+  let toolAttachments = []
+  let reasoning
+  const flushToolAttachments = () => {
+    if (toolAttachments.length > 0) messages.push({ role: "user", content: chatContent(toolAttachmentParts(toolAttachments)) })
+    toolAttachments = []
+  }
+  const pushAssistant = (message) => {
+    messages.push({ role: "assistant", ...message, ...reasoning })
+    reasoning = undefined
+    return messages.at(-1)
   }
   if (typeof body?.instructions === "string" && body.instructions.trim()) {
     messages.push({ role: "system", content: body.instructions })
@@ -2903,12 +2825,11 @@ function responsesInputToOpenAIMessages(body, acceptsImages, toolMap) {
     }
     if (typeof item !== "object") continue
     const type = String(item.type ?? "")
-    if (type !== "function_call_output" && type !== "custom_tool_call_output") flushToolImages()
+    if (type !== "function_call_output" && type !== "custom_tool_call_output") flushToolAttachments()
     if (type === "function_call" || type === "custom_tool_call" || (!type && item.call_id && item.name)) {
       let assistant = messages[messages.length - 1]
       if (!assistant || assistant.role !== "assistant" || !Array.isArray(assistant.tool_calls)) {
-        assistant = { role: "assistant", content: null, tool_calls: [] }
-        messages.push(assistant)
+        assistant = pushAssistant({ content: null, tool_calls: [] })
       }
       assistant.tool_calls.push({
         id: String(item.call_id || item.id || `call_${crypto.randomUUID().replace(/-/g, "").slice(0, 20)}`),
@@ -2924,25 +2845,22 @@ function responsesInputToOpenAIMessages(body, acceptsImages, toolMap) {
       continue
     }
     if (type === "function_call_output" || type === "custom_tool_call_output") {
-      const { text, images } = splitToolOutput(item.output, acceptsImages)
-      toolImages.push(...images)
+      const output = splitToolOutput(item.output, inputs)
+      toolAttachments.push(...output.attachments)
       messages.push({
         role: "tool",
         tool_call_id: String(item.call_id || item.id || ""),
-        content: text,
+        content: output.text,
       })
       continue
     }
-    if (
-      type === "reasoning" ||
-      type === "web_search_call" ||
-      type === "computer_call" ||
-      type === "compaction" ||
-      type === "item_reference"
-    ) {
+    if (type === "reasoning") {
+      const field = reasoningFieldFor(item.encrypted_content, body.model)
+      const text = field ? textOf(item.summary) : ""
+      if (text) reasoning = { [field]: text }
       continue
     }
-    if (type === "message" || typeof item.role === "string") {
+    if (type === "message" || (!type && typeof item.role === "string")) {
       const role =
         item.role === "assistant"
           ? "assistant"
@@ -2950,17 +2868,16 @@ function responsesInputToOpenAIMessages(body, acceptsImages, toolMap) {
             ? "system"
             : "user"
       if (role === "assistant") {
-        const text = responsesTextFromContent(item.content).trim()
-        if (text) messages.push({ role: "assistant", content: text })
-      } else {
-        const content = responsesContentToOpenAI(item.content)
-        if (typeof content === "string" ? content.trim() : Array.isArray(content) && content.length > 0) {
-          messages.push({ role, content })
-        }
+        const text = textOf(item.content).trim()
+        if (text) pushAssistant({ content: text })
+        continue
       }
+      const parts = readParts(item.content).map((part) => fitPart(part, inputs))
+      const content = chatContent(parts)
+      if (typeof content === "string" ? content.trim() : content.length > 0) messages.push({ role, content })
     }
   }
-  flushToolImages()
+  flushToolAttachments()
   return messages
 }
 
@@ -3001,6 +2918,7 @@ function collectResponsesTools(body) {
               required: ["input"],
             }
           : schema,
+        ...(!custom && typeof tool.strict === "boolean" ? { strict: tool.strict } : {}),
       },
     })
   }
@@ -3057,15 +2975,22 @@ function responsesToolChoiceToOpenAI(toolChoice, toolMap) {
   return undefined
 }
 
-function buildOpenAIFromResponses(body, acceptsImages, toolMap) {
+function buildOpenAIFromResponses(body, inputs, toolMap) {
   const request = {
     model: String(body?.model ?? "").trim(),
-    messages: responsesInputToOpenAIMessages(body, acceptsImages, toolMap),
+    messages: responsesInputToOpenAIMessages(body, inputs, toolMap),
     stream: body?.stream === true,
   }
   if (request.stream) request.stream_options = { include_usage: true }
   const maxOutput = Number(body?.max_output_tokens)
   if (Number.isFinite(maxOutput) && maxOutput > 0) request.max_tokens = Math.round(maxOutput)
+  for (const name of ["temperature", "top_p"]) if (Number.isFinite(body?.[name])) request[name] = body[name]
+  const format = body?.text?.format
+  if (format?.type === "json_object") request.response_format = { type: "json_object" }
+  else if (format?.type === "json_schema" && format.schema) {
+    const { type, ...schema } = format
+    request.response_format = { type, json_schema: { ...schema, name: format.name || "answer" } }
+  }
   if (typeof body?.reasoning?.effort === "string" && body.reasoning.effort.trim()) {
     request.reasoning_effort = body.reasoning.effort.trim()
   }
@@ -3095,18 +3020,46 @@ function responsesUsageFromChat(usage) {
   }
 }
 
-function responsesOutputItemsFromChatMessage(message, toolMap) {
+function responsesItemId(prefix) {
+  return `${prefix}_${crypto.randomUUID().replace(/-/g, "")}`
+}
+
+// Codex sends these items back, so the reasoning can return to the same model.
+function responsesReasoningItem(id, text, field, model) {
+  return { id, type: "reasoning", summary: text ? [{ type: "summary_text", text }] : [], encrypted_content: atoolSignature(field, model) }
+}
+
+function responsesMessageItem(id, text) {
+  return { id, type: "message", role: "assistant", status: "completed", content: [{ type: "output_text", text, annotations: [] }] }
+}
+
+function wantsReasoning(body) {
+  const summary = body?.reasoning?.summary
+  return typeof summary === "string" && summary !== "none"
+}
+
+const CUT_NOTE = "\n\n[The answer was cut because the model reached its output limit.]"
+
+/** How a Responses answer ends for each Chat Completions finish reason. */
+function responsesEnding(finishReason, codexClient) {
+  const reason = { length: "max_output_tokens", content_filter: "content_filter" }[finishReason]
+  if (!reason) return { status: "completed" }
+  // Codex repeats the whole request after an incomplete answer, spending the plan
+  // again to reach the same limit, so it gets the text with a visible note.
+  if (reason === "max_output_tokens" && codexClient) return { status: "completed", note: CUT_NOTE }
+  return { status: "incomplete", incomplete_details: { reason } }
+}
+
+function isCodexClient(req) {
+  return /codex/i.test(`${req.headers.originator || ""} ${req.headers["user-agent"] || ""}`)
+}
+
+function responsesOutputItemsFromChatMessage(message, toolMap, { reasoning, model, note }) {
   const items = []
-  const text = responsesTextFromContent(message?.content).trim()
-  if (text) {
-    items.push({
-      id: `msg_${crypto.randomUUID().replace(/-/g, "")}`,
-      type: "message",
-      status: "completed",
-      role: "assistant",
-      content: [{ type: "output_text", text, annotations: [] }],
-    })
-  }
+  const thought = reasoning ? findReasoning(message) : undefined
+  if (thought) items.push(responsesReasoningItem(responsesItemId("rs"), thought.text, thought.field, model))
+  const text = answerText(message).trim() + (note || "")
+  if (text) items.push(responsesMessageItem(responsesItemId("msg"), text))
   for (const call of Array.isArray(message?.tool_calls) ? message.tool_calls : []) {
     const args =
       typeof call?.function?.arguments === "string"
@@ -3123,7 +3076,7 @@ function responsesOutputItemsFromChatMessage(message, toolMap) {
   return items
 }
 
-function responsesObject({ id, model, status, output, usage }) {
+function responsesObject({ id, model, status, output, usage, ...extra }) {
   return {
     id,
     object: "response",
@@ -3132,20 +3085,14 @@ function responsesObject({ id, model, status, output, usage }) {
     model,
     output,
     usage,
+    ...extra,
   }
 }
 
-async function relayChatStreamToResponses(upstream, res, requestedModel, toolMap) {
+async function relayChatStreamToResponses(upstream, res, requestedModel, toolMap, { reasoning, codexClient }) {
   if (!upstream.ok) {
     const text = await upstream.text().catch(() => "")
-    let message = text || `Upstream returned ${upstream.status}`
-    try {
-      const parsed = JSON.parse(text)
-      message = parsed?.error?.message || parsed?.message || message
-    } catch {}
-    sendJson(res, upstream.status || 502, {
-      error: { type: "api_error", message: String(message).slice(0, 500) },
-    })
+    sendJson(res, upstream.status || 502, { error: { type: "api_error", message: upstreamFailure(upstream.status, text) } })
     return
   }
   res.writeHead(200, {
@@ -3153,247 +3100,132 @@ async function relayChatStreamToResponses(upstream, res, requestedModel, toolMap
     "cache-control": "no-cache, no-transform",
     connection: "keep-alive",
   })
-  let needsDrain = false
-  const send = (event, payload) => {
-    if (res.writableEnded || res.destroyed) return
-    if (!res.write(`event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`)) needsDrain = true
+  const send = (type, payload) => {
+    if (!res.writableEnded && !res.destroyed) res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...payload })}\n\n`)
   }
-  const drain = async () => {
-    if (!needsDrain || res.writableEnded || res.destroyed) {
-      needsDrain = false
-      return
-    }
-    needsDrain = false
-    await new Promise((resolve) => {
-      const done = () => {
-        res.off("drain", done)
-        res.off("close", done)
-        res.off("error", done)
-        resolve()
-      }
-      res.once("drain", done)
-      res.once("close", done)
-      res.once("error", done)
-    })
-  }
-  const responseId = `resp_${crypto.randomUUID().replace(/-/g, "")}`
-  const messageItemId = `msg_${crypto.randomUUID().replace(/-/g, "")}`
-  send("response.created", {
-    type: "response.created",
-    response: responsesObject({
-      id: responseId,
-      model: requestedModel,
-      status: "in_progress",
-      output: [],
-      usage: null,
-    }),
-  })
-  let text = ""
-  let textStarted = false
-  const toolCalls = new Map()
-  let usage = responsesUsageFromChat(undefined)
-
-  const ensureTextItem = () => {
-    if (textStarted) return
-    textStarted = true
-    send("response.output_item.added", {
-      type: "response.output_item.added",
-      output_index: 0,
-      item: {
-        id: messageItemId,
-        type: "message",
-        role: "assistant",
-        status: "in_progress",
-        content: [],
-      },
-    })
-    send("response.content_part.added", {
-      type: "response.content_part.added",
-      item_id: messageItemId,
-      output_index: 0,
-      content_index: 0,
-      part: { type: "output_text", text: "", annotations: [] },
-    })
-  }
-
-  let reader
-  try {
-    reader = upstream.body.getReader()
-    const decoder = new TextDecoder()
-    let buffer = ""
-    const processLine = (line) => {
-      const trimmed = line.trim()
-      if (!trimmed.startsWith("data:")) return
-      const data = trimmed.slice(5).trim()
-      if (!data || data === "[DONE]") return
-      let parsed
-      try {
-        parsed = JSON.parse(data)
-      } catch {
-        return
-      }
-      if (parsed.error) throw new Error(parsed.error.message || "Upstream stream failed")
-      if (parsed.usage && typeof parsed.usage === "object") usage = responsesUsageFromChat(parsed.usage)
-      for (const choice of Array.isArray(parsed.choices) ? parsed.choices : []) {
-        const delta = choice?.delta && typeof choice.delta === "object" ? choice.delta : {}
-        if (typeof delta.content === "string" && delta.content.length > 0) {
-          ensureTextItem()
-          text += delta.content
-          send("response.output_text.delta", {
-            type: "response.output_text.delta",
-            item_id: messageItemId,
-            output_index: 0,
-            content_index: 0,
-            delta: delta.content,
-          })
-        }
-        for (const toolDelta of Array.isArray(delta.tool_calls) ? delta.tool_calls : []) {
-          const toolKey = Number.isInteger(toolDelta.index) ? toolDelta.index : 0
-          let state = toolCalls.get(toolKey)
-          if (!state) {
-            state = {
-              id: toolDelta.id || `call_${crypto.randomUUID().replace(/-/g, "").slice(0, 20)}`,
-              name: "",
-              arguments: "",
-            }
-            toolCalls.set(toolKey, state)
-          }
-          const fn = toolDelta.function && typeof toolDelta.function === "object" ? toolDelta.function : {}
-          if (typeof toolDelta.id === "string" && toolDelta.id) state.id = toolDelta.id
-          if (typeof fn.name === "string" && fn.name) state.name += fn.name
-          if (typeof fn.arguments === "string" && fn.arguments) state.arguments += fn.arguments
-        }
-      }
-    }
-    while (true) {
-      const { done, value } = await reader.read()
-      if (done) break
-      buffer += decoder.decode(value, { stream: true })
-      if (buffer.length > MAX_OPENAI_STREAM_BUFFER_CHARS) throw new Error("Upstream stream line exceeded the buffer limit")
-      let newlineIndex
-      while ((newlineIndex = buffer.indexOf("\n")) >= 0) {
-        const line = buffer.slice(0, newlineIndex)
-        buffer = buffer.slice(newlineIndex + 1)
-        processLine(line)
-      }
-      await drain()
-    }
-    buffer += decoder.decode()
-    if (buffer.length > MAX_OPENAI_STREAM_BUFFER_CHARS) throw new Error("Upstream stream line exceeded the buffer limit")
-    if (buffer.trim()) processLine(buffer)
-  } catch (error) {
-    if (!res.writableEnded && !res.destroyed) {
-      send("response.failed", {
-        type: "response.failed",
-        response: {
-          ...responsesObject({
-            id: responseId,
-            model: requestedModel,
-            status: "failed",
-            output: [],
-            usage,
-          }),
-          error: { code: "api_error", message: error instanceof Error ? error.message : String(error) },
-        },
-      })
-      res.end()
-    }
-    return
-  } finally {
-    try {
-      await reader?.cancel()
-    } catch {}
-  }
+  const base = { id: responsesItemId("resp"), model: requestedModel }
+  send("response.created", { response: responsesObject({ ...base, status: "in_progress", output: [], usage: null }) })
+  const keepAlive = setInterval(() => {
+    if (!res.writableEnded && !res.destroyed) res.write(": keep-alive\n\n")
+  }, 15_000)
+  keepAlive.unref?.()
 
   const output = []
-  if (textStarted || text) {
-    ensureTextItem()
-    send("response.output_text.done", {
-      type: "response.output_text.done",
-      item_id: messageItemId,
-      output_index: 0,
-      content_index: 0,
-      text,
-    })
-    const part = { type: "output_text", text, annotations: [] }
-    send("response.content_part.done", {
-      type: "response.content_part.done",
-      item_id: messageItemId,
-      output_index: 0,
-      content_index: 0,
-      part,
-    })
-    const item = {
-      id: messageItemId,
-      type: "message",
-      role: "assistant",
-      status: "completed",
-      content: [part],
+  let open
+  const closeOpen = () => {
+    if (!open) return
+    const { kind, id, text, field } = open
+    const at = { item_id: id, output_index: output.length }
+    let item
+    if (kind === "message") {
+      item = responsesMessageItem(id, text)
+      send("response.output_text.done", { ...at, content_index: 0, text })
+      send("response.content_part.done", { ...at, content_index: 0, part: item.content[0] })
+    } else {
+      item = responsesReasoningItem(id, text, field, requestedModel)
+      send("response.reasoning_summary_text.done", { ...at, summary_index: 0, text })
+      send("response.reasoning_summary_part.done", { ...at, summary_index: 0, part: item.summary[0] })
     }
-    send("response.output_item.done", {
-      type: "response.output_item.done",
-      output_index: 0,
-      item,
-    })
+    send("response.output_item.done", { output_index: output.length, item })
     output.push(item)
+    open = undefined
   }
-  const orderedCalls = [...toolCalls.entries()].sort((a, b) => a[0] - b[0]).map((entry) => entry[1])
-  for (const state of orderedCalls) {
-    const outputIndex = output.length
-    const item = responsesToolCallItem(toolMap, {
-      callId: state.id,
-      chatName: state.name || "tool",
-      args: state.arguments,
-    })
-    const custom = item.type === "custom_tool_call"
-    const field = custom ? "input" : "arguments"
-    const event = custom ? "response.custom_tool_call_input" : "response.function_call_arguments"
-    send("response.output_item.added", {
-      type: "response.output_item.added",
-      output_index: outputIndex,
-      item: { ...item, status: "in_progress", [field]: "" },
-    })
-    send(`${event}.delta`, {
-      type: `${event}.delta`,
-      item_id: item.id,
-      output_index: outputIndex,
-      delta: item[field],
-    })
-    send(`${event}.done`, {
-      type: `${event}.done`,
-      item_id: item.id,
-      output_index: outputIndex,
-      ...(custom ? {} : { name: item.name }),
-      [field]: item[field],
-    })
-    send("response.output_item.done", {
-      type: "response.output_item.done",
-      output_index: outputIndex,
-      item,
-    })
-    output.push(item)
+  const write = (kind, delta, field) => {
+    if (open?.kind !== kind) {
+      closeOpen()
+      open = { kind, field, text: "", id: responsesItemId(kind === "message" ? "msg" : "rs") }
+      const at = { item_id: open.id, output_index: output.length }
+      if (kind === "message") {
+        send("response.output_item.added", { output_index: output.length, item: { id: open.id, type: "message", role: "assistant", status: "in_progress", content: [] } })
+        send("response.content_part.added", { ...at, content_index: 0, part: { type: "output_text", text: "", annotations: [] } })
+      } else {
+        send("response.output_item.added", { output_index: output.length, item: { id: open.id, type: "reasoning", summary: [] } })
+        send("response.reasoning_summary_part.added", { ...at, summary_index: 0, part: { type: "summary_text", text: "" } })
+      }
+    }
+    open.text += delta
+    const at = { item_id: open.id, output_index: output.length }
+    if (kind === "message") send("response.output_text.delta", { ...at, content_index: 0, delta })
+    else send("response.reasoning_summary_text.delta", { ...at, summary_index: 0, delta })
   }
-  send("response.completed", {
-    type: "response.completed",
-    response: responsesObject({
-      id: responseId,
-      model: requestedModel,
-      status: "completed",
-      output,
-      usage,
-    }),
-  })
-  if (!res.writableEnded) res.end()
+
+  const calls = new Map()
+  let usage = responsesUsageFromChat(undefined)
+  let finishReason
+  try {
+    for await (const chunk of readChatStream(upstream)) {
+      if (chunk.usage && typeof chunk.usage === "object") usage = responsesUsageFromChat(chunk.usage)
+      for (const { delta, finish_reason: reason } of chunk.choices) {
+        if (reason) finishReason = reason
+        const thought = reasoning ? findReasoning(delta) : undefined
+        if (thought) write("reasoning", thought.text, thought.field)
+        const text = answerText(delta)
+        if (text) write("message", text)
+        for (const toolDelta of Array.isArray(delta.tool_calls) ? delta.tool_calls : []) {
+          const key = toolCallKey(toolDelta, calls)
+          let call = calls.get(key)
+          if (!call) {
+            call = { id: `call_${crypto.randomUUID().replace(/-/g, "").slice(0, 20)}`, name: "", arguments: "" }
+            calls.set(key, call)
+          }
+          const fn = toolDelta?.function && typeof toolDelta.function === "object" ? toolDelta.function : {}
+          if (typeof toolDelta?.id === "string" && toolDelta.id) call.id = toolDelta.id
+          if (typeof fn.name === "string" && fn.name !== call.name) call.name += fn.name
+          if (typeof fn.arguments === "string") call.arguments += fn.arguments
+        }
+      }
+      await drained(res)
+      if (res.destroyed) return
+    }
+    const { note, ...ending } = responsesEnding(finishReason, codexClient)
+    if (note) write("message", note)
+    closeOpen()
+    for (const [, call] of [...calls.entries()].sort((a, b) => a[0] - b[0])) {
+      // A call cut by a limit has incomplete arguments and must not run.
+      if (finishReason === "length") break
+      const item = responsesToolCallItem(toolMap, { callId: call.id, chatName: call.name || "tool", args: call.arguments })
+      const custom = item.type === "custom_tool_call"
+      const field = custom ? "input" : "arguments"
+      const event = custom ? "response.custom_tool_call_input" : "response.function_call_arguments"
+      const at = { item_id: item.id, output_index: output.length }
+      send("response.output_item.added", { output_index: output.length, item: { ...item, status: "in_progress", [field]: "" } })
+      send(`${event}.delta`, { ...at, delta: item[field] })
+      send(`${event}.done`, { ...at, ...(custom ? {} : { name: item.name }), [field]: item[field] })
+      send("response.output_item.done", { output_index: output.length, item })
+      output.push(item)
+    }
+    send(`response.${ending.status}`, { response: responsesObject({ ...base, ...ending, output, usage }) })
+  } catch (error) {
+    send("response.failed", {
+      response: responsesObject({
+        ...base,
+        status: "failed",
+        output: [],
+        usage,
+        error: { code: "api_error", message: error instanceof Error ? error.message : String(error) },
+      }),
+    })
+  } finally {
+    clearInterval(keepAlive)
+    if (!res.writableEnded) res.end()
+  }
 }
 
-async function handleResponses(req, res, body, { token, acceptsImages }) {
+async function handleResponses(req, res, body, { token, inputs }) {
   const requestedModel = String(body?.model ?? "").trim()
   if (!requestedModel) {
     sendJson(res, 400, { error: { type: "invalid_request_error", message: "model is required" } })
     return
   }
+  if (body.previous_response_id) {
+    // Answers are not stored, and going on without the history would be worse.
+    sendJson(res, 400, {
+      error: { type: "invalid_request_error", message: "previous_response_id is not supported; send the whole conversation in input." },
+    })
+    return
+  }
   const toolMap = collectResponsesTools(body)
-  const openAIBody = buildOpenAIFromResponses(body, acceptsImages, toolMap)
+  const openAIBody = buildOpenAIFromResponses(body, inputs, toolMap)
   if (!Array.isArray(openAIBody.messages) || openAIBody.messages.length === 0) {
     sendJson(res, 400, { error: { type: "invalid_request_error", message: "input is required" } })
     return
@@ -3421,19 +3253,12 @@ async function handleResponses(req, res, body, { token, acceptsImages }) {
     return
   }
   if (body.stream === true) {
-    await relayChatStreamToResponses(upstream, res, requestedModel, toolMap)
+    await relayChatStreamToResponses(upstream, res, requestedModel, toolMap, { reasoning: wantsReasoning(body), codexClient: isCodexClient(req) })
     return
   }
   const text = await upstream.text().catch(() => "")
   if (!upstream.ok) {
-    let message = text || `Gateway route returned ${upstream.status}`
-    try {
-      const parsed = JSON.parse(text)
-      message = parsed?.error?.message || parsed?.message || message
-    } catch {}
-    sendJson(res, upstream.status || 502, {
-      error: { type: "api_error", message: String(message).slice(0, 500) },
-    })
+    sendJson(res, upstream.status || 502, { error: { type: "api_error", message: upstreamFailure(upstream.status, text) } })
     return
   }
   let parsed
@@ -3444,14 +3269,15 @@ async function handleResponses(req, res, body, { token, acceptsImages }) {
     return
   }
   const message = parsed?.choices?.[0]?.message && typeof parsed.choices[0].message === "object" ? parsed.choices[0].message : {}
-  const output = responsesOutputItemsFromChatMessage(message, toolMap)
+  const { note, ...ending } = responsesEnding(parsed?.choices?.[0]?.finish_reason, isCodexClient(req))
+  const output = responsesOutputItemsFromChatMessage(message, toolMap, { reasoning: wantsReasoning(body), model: requestedModel, note })
   sendJson(
     res,
     200,
     responsesObject({
       id: `resp_${crypto.randomUUID().replace(/-/g, "")}`,
       model: requestedModel,
-      status: "completed",
+      ...ending,
       output,
       usage: responsesUsageFromChat(parsed?.usage),
     }),
@@ -3473,9 +3299,14 @@ function createGatewayServer({ token, options, catalog }) {
     if (candidates.length === 1) return hashVariant ? { ...candidates[0], variant: hashVariant } : candidates[0]
     return undefined
   }
-  const acceptsImages = (requested) => {
+  const isDisabled = (entry) => options.provider === ALL_PROVIDERS && readDisabledProviders().has(entry.providerId)
+  /** The model a Messages or Responses request goes to and the attachments it takes. */
+  const target = (requested) => {
     const entry = findModel(requested)
-    return Boolean(entry?.antigravity?.supportsImages) && !isTextOnlyBridge(entry)
+    return {
+      entry: entry && !isDisabled(entry) ? entry : undefined,
+      inputs: new Set(isTextOnlyBridge(entry) ? [] : (entry?.inputs ?? ATTACHMENT_KINDS)),
+    }
   }
   return http.createServer(async (req, res) => {
     try {
@@ -3533,12 +3364,12 @@ function createGatewayServer({ token, options, catalog }) {
           url.pathname === "/messages/count_tokens")
       ) {
         const body = await readJsonBody(req)
-        await handleAnthropicMessages(req, res, body, { token, acceptsImages: acceptsImages(body.model) })
+        await handleAnthropicMessages(req, res, body, { token, ...target(body.model) })
         return
       }
       if (req.method === "POST" && (url.pathname === "/v1/responses" || url.pathname === "/responses")) {
         const body = await readJsonBody(req)
-        await handleResponses(req, res, body, { token, acceptsImages: acceptsImages(body.model) })
+        await handleResponses(req, res, body, { token, ...target(body.model) })
         return
       }
       if (
@@ -3561,7 +3392,7 @@ function createGatewayServer({ token, options, catalog }) {
           })
           return
         }
-        if (options.provider === ALL_PROVIDERS && readDisabledProviders().has(entry.providerId)) {
+        if (isDisabled(entry)) {
           sendJson(res, 403, {
             error: {
               message: `Provider '${entry.providerId}' is disabled in the ATool gateway. Enable it with --enable-provider ${entry.providerId} and restart the gateway.`,
@@ -3711,7 +3542,9 @@ function createGatewayServer({ token, options, catalog }) {
       }
       sendJson(res, 404, { error: { message: `Not found: ${req.method} ${url.pathname}`, type: "not_found_error" } })
     } catch (error) {
-      const status = Number(error?.status) || 500
+      // Absurdly nested bodies overflow the stack and broken paths are not URLs.
+      const badRequest = error instanceof RangeError || error?.code === "ERR_INVALID_URL"
+      const status = Number(error?.status) || (badRequest ? 400 : 500)
       if (!res.headersSent) sendJson(res, status, { error: { message: error instanceof Error ? error.message : String(error) } })
       else if (!res.writableEnded) res.end()
     }

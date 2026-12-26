@@ -13,9 +13,10 @@ import { fileURLToPath } from "node:url"
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..")
 const moduleUrl = (relative) => new URL(`../../${relative}`, import.meta.url).href
-const { extractArchive } = await import(moduleUrl("app/scripts/atool-archive.mjs"))
-const { compareVersions, parseChecksum } = await import(moduleUrl("app/scripts/atool-update.mjs"))
+const { extractArchive, MAX_ARCHIVE_BYTES } = await import(moduleUrl("app/scripts/atool-archive.mjs"))
+const { compareVersions, fetchRelease, parseChecksum } = await import(moduleUrl("app/scripts/atool-update.mjs"))
 const { discoverApps } = await import(moduleUrl("app/scripts/atool-apps.mjs"))
+const { addWindowsUserPath, cliShimContent, parseUserPathExport } = await import(moduleUrl("install.mjs"))
 
 const repoVersion = JSON.parse(fs.readFileSync(path.join(repo, "app", "package.json"), "utf8")).version
 const nextVersion = (() => {
@@ -146,6 +147,20 @@ test("pure-JS archive extraction handles ZIP and TAR.GZ and rejects escapes and 
   assert.throws(() => extractArchive(escapingTar, path.join(work, "archives", "escape-tar-out")), /escapes the destination|symlink|link/)
   assert.equal(fs.existsSync(path.join(work, "archives", "escaped-tar.txt")), false)
 
+  // An entry that declares fewer bytes than it holds, down to zero.
+  for (const declared of [0, 4]) {
+    const lying = createZip([{ name: "lying.txt", content: "MORE THAN DECLARED" }])
+    lying.writeUInt32LE(declared, lying.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02])) + 24)
+    const lyingZip = touch(path.join(work, "archives", `lying-${declared}.zip`), lying)
+    assert.throws(() => extractArchive(lyingZip, path.join(work, "archives", "lying-out")), /unexpected size/)
+  }
+  assert.equal(extractArchive(touch(path.join(work, "archives", "empty.zip"), createZip([{ name: "empty.txt" }])), path.join(work, "archives", "empty-out")), 1)
+  // Too large on disk: refused before it is read, whatever its extension. The file is sparse.
+  const hugeTar = touch(path.join(work, "archives", "huge.tar.gz"))
+  fs.truncateSync(hugeTar, MAX_ARCHIVE_BYTES + 1)
+  assert.throws(() => extractArchive(hugeTar, path.join(work, "archives", "huge-out")), /larger than/)
+  fs.rmSync(hugeTar)
+
   const linkTar = touch(path.join(work, "archives", "link.tar.gz"), createTarGz([{ name: "link", type: "2" }]))
   assert.throws(() => extractArchive(linkTar, path.join(work, "archives", "link-tar-out")), /link entry/)
 })
@@ -205,6 +220,95 @@ test("app discovery finds CLIs bundled inside installed desktop apps", () => {
   assert.equal(apps.antigravity.cli, "")
   assert.equal(apps.antigravity.modelsWithoutCli, true)
   if (process.platform === "win32") assert.ok(apps.antigravity.ide)
+})
+
+test("every manifest has the package version", () => {
+  for (const file of ["app/claude-code-plugin/.claude-plugin/plugin.json", "app/antigravity-plugin/plugin.json"]) {
+    assert.equal(JSON.parse(fs.readFileSync(path.join(repo, file), "utf8")).version, repoVersion, file)
+  }
+  assert.equal(/^version = "(.+)"$/m.exec(fs.readFileSync(path.join(repo, "app", "gui", "plugin.toml"), "utf8"))?.[1], repoVersion)
+})
+
+test("adding the command folder to the Windows PATH keeps every entry or writes nothing", () => {
+  const header = "Windows Registry Editor Version 5.00\r\n\r\n[HKEY_CURRENT_USER\\Environment]\r\n"
+  assert.deepEqual(parseUserPathExport(`${header}"TEMP"="x"\r\n`), { type: "REG_EXPAND_SZ", value: "" })
+  assert.deepEqual(parseUserPathExport(`${header}"PATH"="C:\\\\a;\\"C:\\\\b\\""\r\n`), { type: "REG_SZ", value: 'C:\\a;"C:\\b"' })
+  assert.deepEqual(parseUserPathExport(`${header}"path"=hex(2):43,00,3a,00,\\\r\n  5c,00,a9,03,00,00\r\n`), { type: "REG_EXPAND_SZ", value: "C:\\Ω" })
+  for (const bad of ["", "not a registry file", `${header}"Path"=dword:00000001\r\n`, `${header}"Path"=hex(2):43,00,3\r\n`]) {
+    assert.equal(parseUserPathExport(bad), undefined, JSON.stringify(bad))
+  }
+  if (process.platform !== "win32") return
+
+  // The real reg.exe, on a key of its own.
+  const key = `HKCU\\Software\\AToolSmoke-${process.pid}`
+  const reg = (...args) => spawnSync("reg.exe", args, { windowsHide: true })
+  const env = { ...process.env, ATOOL_NO_PATH_UPDATE: "" }
+  const read = () => {
+    const file = path.join(work, "check.reg")
+    assert.equal(reg("export", key, file, "/y").status, 0)
+    return parseUserPathExport(fs.readFileSync(file, "utf16le"))
+  }
+  try {
+    assert.equal(addWindowsUserPath("C:\\ATool\\bin", env, key), false, "an unreadable key is not a missing PATH")
+    assert.notEqual(reg("query", key).status, 0, "nothing was written")
+    for (const name of ["PATH", "path", "Path"]) {
+      const before = '%USERPROFILE%\\bin;C:\\José;C:\\Ωmega;C:\\日本\\bin;"C:\\a b";D:\\'
+      reg("delete", key, "/f")
+      assert.equal(reg("add", key, "/v", name, "/t", "REG_EXPAND_SZ", "/d", before, "/f").status, 0)
+      assert.equal(addWindowsUserPath("C:\\ATool\\bin", env, key), true)
+      assert.deepEqual(read(), { type: "REG_EXPAND_SZ", value: `${before};C:\\ATool\\bin` }, name)
+      assert.equal(addWindowsUserPath("c:\\atool\\BIN\\", env, key), true)
+      assert.deepEqual(read(), { type: "REG_EXPAND_SZ", value: `${before};C:\\ATool\\bin` }, "not added twice")
+    }
+    reg("delete", key, "/f")
+    reg("add", key, "/f")
+    assert.equal(addWindowsUserPath("C:\\ATool\\bin", env, key), true)
+    assert.deepEqual(read(), { type: "REG_EXPAND_SZ", value: "C:\\ATool\\bin" })
+  } finally {
+    reg("delete", key, "/f")
+  }
+})
+
+test("the atool command runs from folders with accents and shell characters", () => {
+  const folder = path.join(work, process.platform === "win32" ? "José Ω & 100% $HOME" : "José \"q\" 'x' $HOME `id`")
+  const script = touch(path.join(folder, "lib", "atool.mjs"), "console.log(JSON.stringify(process.argv.slice(2)))")
+  const shim = path.join(folder, "bin", process.platform === "win32" ? "atool.cmd" : "atool")
+  touch(shim, cliShimContent(path.dirname(shim), process.execPath, script), 0o755)
+  const result = runShim(shim, ["one", "two"], process.env)
+  assert.equal(result.status, 0, result.stderr)
+  assert.deepEqual(JSON.parse(result.stdout), ["one", "two"])
+})
+
+test("release downloads stop at their size limit and custom feeds serve the requested tag", async () => {
+  let sent = 0
+  const chunk = Buffer.alloc(1024 * 1024)
+  const seen = []
+  const server = http.createServer((req, res) => {
+    seen.push(req.url)
+    if (req.url === "/endless") {
+      const more = () => {
+        while (!res.destroyed) {
+          sent += chunk.length
+          if (!res.write(chunk)) return res.once("drain", more)
+        }
+      }
+      return more()
+    }
+    res.end(JSON.stringify({ tag_name: "v9.9.9", assets: [] }))
+  })
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve))
+  const base = `http://127.0.0.1:${server.address().port}`
+  try {
+    await assert.rejects(() => fetchRelease({ env: { ATOOL_RELEASE_API_URL: `${base}/endless` } }), /exceeds \d+ bytes/)
+    assert.ok(sent < 64 * 1024 * 1024, `the server sent ${sent} bytes`)
+    const env = { ATOOL_RELEASE_API_URL: `${base}/releases/latest` }
+    assert.equal((await fetchRelease({ env, tag: "9.9.9" })).tag, "v9.9.9")
+    assert.equal(seen.at(-1), "/releases/tags/v9.9.9")
+    await assert.rejects(() => fetchRelease({ env, tag: "v1.0.0" }), /instead of the requested v1\.0\.0/)
+  } finally {
+    server.closeAllConnections?.()
+    await new Promise((resolve) => server.close(resolve))
+  }
 })
 
 // --------------------------------------------------------------- end-to-end
@@ -341,6 +445,24 @@ test("atool installs, links, updates, rolls back, bootstraps and uninstalls offl
     assert.match(result.stdout, /Antigravity models inside OpenCode\/Claude\/Codex need the official Antigravity CLI/)
   }
 
+  // --config-dir=PATH works, and a missing value is an error instead of the next flag.
+  result = await runCli([path.join(target, "scripts", "atool.mjs"), "status", `--config-dir=${cfg}`, "--json"], { ...env, OPENCODE_CONFIG_DIR: "" })
+  assert.equal(result.status, 0, result.output)
+  assert.equal(JSON.parse(result.stdout).cli.installDir, target)
+  result = await runCli([path.join(target, "scripts", "atool.mjs"), "status", "--config-dir", "--json"], env)
+  assert.equal(result.status, 1)
+  assert.match(result.output, /--config-dir requires a value/)
+
+  // Launching an app returns that app's exit code.
+  if (process.platform !== "darwin") {
+    const fakeCodex = touch(path.join(work, "fake-codex.cjs"), "process.exit(7)")
+    const wrapper = process.platform === "win32"
+      ? touch(path.join(work, "fake-codex.cmd"), `@echo off\r\n"${process.execPath}" "${fakeCodex}" %*\r\n`)
+      : touch(path.join(work, "fake-codex"), `#!/bin/sh\nexec "${process.execPath}" "${fakeCodex}" "$@"\n`, 0o755)
+    result = await runCli([path.join(target, "scripts", "atool.mjs"), "launch", "codex"], { ...env, ATOOL_CODEX_BIN: wrapper })
+    assert.notEqual(result.status, 0, result.output)
+  }
+
   // Installed copy can run the detailed diagnostics against its own app files.
   result = await runCli([path.join(target, "scripts", "atool.mjs"), "doctor", "--config-dir", cfg], env)
   assert.equal(result.status, 0, result.output)
@@ -422,6 +544,14 @@ test("atool installs, links, updates, rolls back, bootstraps and uninstalls offl
     result = runShim(shim, ["version"], env)
     assert.equal(result.status, 0, result.stderr)
     assert.ok(result.stdout.includes(`ATool CLI v${repoVersion}`), result.stdout)
+
+    // The installed CLI reinstalls from the release and passes the transport on.
+    result = await runCli([path.join(target, "scripts", "atool.mjs"), "install", "--transport", "direct", "--no-reload", "--config-dir", cfg], releaseEnv)
+    assert.equal(result.status, 0, result.output)
+    const plugins = JSON.parse(fs.readFileSync(path.join(cfg, "opencode.json"), "utf8")).plugins
+    assert.ok(plugins.some((plugin) => plugin?.options?.transport === "direct"), JSON.stringify(plugins))
+    result = await runCli([path.join(repo, "atool.mjs"), "rollback", "--config-dir", cfg], env)
+    assert.equal(result.status, 0, result.output)
 
     corruptChecksum = true
     result = await runCli([path.join(repo, "atool.mjs"), "update", "--config-dir", cfg], releaseEnv)

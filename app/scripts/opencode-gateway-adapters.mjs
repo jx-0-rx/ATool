@@ -4,6 +4,20 @@
 // responses back to OpenAI Chat Completions (JSON or SSE).
 
 import crypto from "node:crypto"
+import {
+  attachmentAsText,
+  attachmentText,
+  drained,
+  readPart,
+  readParts,
+  requestedSchema,
+  responseFormatNote,
+  textOf,
+  toChatPart,
+} from "./content-parts.mjs"
+
+const USER_AGENT = "atool-opencode-gateway"
+const REASONING_FIELDS = ["reasoning_content", "reasoning", "reasoning_text"]
 
 // Browsers and fetch() refuse some low ports (for example 2049), and the OS may
 // hand those out for port 0, so ephemeral listeners pick from the dynamic range.
@@ -128,121 +142,77 @@ function parseJsonSafe(text) {
   }
 }
 
-function parseMaybeJsonString(value) {
-  if (typeof value !== "string") return value
-  const trimmed = value.trim()
-  if (!trimmed) return undefined
-  try {
-    return JSON.parse(trimmed)
-  } catch {
-    return value
-  }
+function isObject(value) {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value)
 }
 
 function normalizeObjectInput(value) {
-  let parsed = parseMaybeJsonString(value)
-  if (parsed === undefined || parsed === null) return {}
-  if (typeof parsed === "object" && !Array.isArray(parsed)) return parsed
-  return { value: parsed }
+  if (isObject(value)) return value
+  if (value === undefined || value === null) return {}
+  if (typeof value !== "string") return { value }
+  if (!value.trim()) return {}
+  const parsed = parseJsonSafe(value)
+  if (isObject(parsed)) return parsed
+  return parsed === null ? {} : { value: parsed ?? value }
 }
 
 function randomCallId(prefix) {
   return `${prefix}${crypto.randomUUID().replace(/-/g, "").slice(0, 20)}`
 }
 
-function textFromContent(content) {
-  if (typeof content === "string") return content
-  if (Array.isArray(content)) {
-    const parts = []
-    for (const part of content) {
-      if (typeof part === "string") {
-        parts.push(part)
-        continue
-      }
-      if (!part || typeof part !== "object") continue
-      if ((part.type === "text" || part.type === "input_text") && typeof part.text === "string") {
-        parts.push(part.text)
-      }
-    }
-    return parts.join("\n")
-  }
-  if (content && typeof content === "object") return JSON.stringify(content)
-  return ""
+function chatId() {
+  return `chatcmpl-${crypto.randomUUID().replace(/-/g, "").slice(0, 24)}`
 }
 
-function parseDataUrl(url) {
-  const match = /^data:([^;,]+)?(?:;([^,]*))?,(.*)$/is.exec(String(url || ""))
-  if (!match) return undefined
-  const mime = match[1] || "application/octet-stream"
-  const meta = match[2] || ""
-  const payload = match[3] || ""
-  if (/;base64/i.test(`;${meta}`)) return { mime, data: payload }
-  let decoded
-  try {
-    decoded = decodeURIComponent(payload)
-  } catch {
-    return undefined
-  }
-  return { mime, data: Buffer.from(decoded, "utf8").toString("base64") }
+function functionTools(body) {
+  return (Array.isArray(body.tools) ? body.tools : []).filter((tool) => tool?.type === "function" && tool.function?.name)
 }
 
-function anthropicImageBlock(url) {
-  const dataUrl = parseDataUrl(url)
-  if (dataUrl) {
-    return { type: "image", source: { type: "base64", media_type: dataUrl.mime, data: dataUrl.data } }
-  }
-  if (/^https?:\/\//i.test(String(url || ""))) {
-    return { type: "image", source: { type: "url", url: String(url) } }
-  }
-  return undefined
+function outputLimit(body) {
+  const value = Number(body.max_completion_tokens ?? body.max_tokens)
+  return Number.isFinite(value) && value > 0 ? Math.round(value) : undefined
 }
 
-function contentToAnthropicBlocks(content) {
-  if (typeof content === "string") {
-    return content ? [{ type: "text", text: content }] : []
-  }
-  if (!Array.isArray(content)) {
-    if (content && typeof content === "object") return [{ type: "text", text: JSON.stringify(content) }]
-    return []
-  }
-  const blocks = []
-  for (const part of content) {
-    if (typeof part === "string") {
-      if (part) blocks.push({ type: "text", text: part })
-      continue
-    }
-    if (!part || typeof part !== "object") continue
-    if (part.type === "text" || part.type === "input_text") {
-      if (typeof part.text === "string" && part.text) blocks.push({ type: "text", text: part.text })
-      continue
-    }
-    if (part.type === "image_url") {
-      const url = typeof part.image_url === "string" ? part.image_url : part.image_url?.url
-      const image = anthropicImageBlock(url)
-      if (image) blocks.push(image)
-      continue
-    }
-    if (part.type === "image" && part.source) {
-      blocks.push({ type: "image", source: part.source })
-    }
-  }
-  return blocks
+function stopList(body) {
+  const list = (Array.isArray(body.stop) ? body.stop : [body.stop]).filter((item) => typeof item === "string" && item)
+  return list.length > 0 ? list : undefined
 }
 
-function toolResultContent(content) {
-  if (typeof content === "string") return content
-  if (Array.isArray(content)) {
-    const blocks = contentToAnthropicBlocks(content)
-    return blocks.length > 0 ? blocks : ""
-  }
-  if (content === undefined || content === null) return ""
-  return JSON.stringify(content)
+function toolChoiceOf(choice) {
+  if (typeof choice === "string") return { mode: { none: "none", required: "required", any: "required", auto: "auto" }[choice] }
+  if (!isObject(choice)) return {}
+  const name = choice.function?.name || choice.name
+  if (typeof name === "string" && name) return { mode: "tool", name }
+  return { mode: { none: "none", required: "required", any: "required", auto: "auto" }[choice.type] }
+}
+
+// ---------------------------------------------------------------------------
+// Anthropic Messages
+// ---------------------------------------------------------------------------
+
+function anthropicBlock(part) {
+  if (part.kind === "text") return part.text.trim() ? { type: "text", text: part.text } : undefined
+  const source = part.data
+    ? { type: "base64", media_type: part.mime, data: part.data }
+    : /^https?:/i.test(part.url || "")
+      ? { type: "url", url: part.url }
+      : undefined
+  if (source && part.kind === "image") return { type: "image", source }
+  if (source && part.kind === "pdf") return { type: "document", source, ...(part.name ? { title: part.name } : {}) }
+  return { type: "text", text: attachmentAsText(part) }
+}
+
+function anthropicBlocks(content) {
+  return readParts(content).map(anthropicBlock).filter(Boolean)
+}
+
+// Other providers use characters in their call IDs that Anthropic rejects.
+function anthropicToolId(id) {
+  return String(id || randomCallId("toolu_")).replace(/[^a-zA-Z0-9_-]/g, "_")
 }
 
 function ensureAnthropicSchema(schema) {
-  if (!schema || typeof schema !== "object" || Array.isArray(schema)) {
-    return { type: "object", properties: {} }
-  }
+  if (!isObject(schema)) return { type: "object", properties: {} }
   const copy = JSON.parse(JSON.stringify(schema))
   if (!copy.type) copy.type = "object"
   if (copy.type === "object" && !copy.properties) copy.properties = {}
@@ -250,299 +220,395 @@ function ensureAnthropicSchema(schema) {
   return copy
 }
 
-function mapAnthropicToolChoice(choice) {
-  if (!choice) return undefined
-  if (typeof choice === "string") {
-    if (choice === "auto") return { type: "auto" }
-    if (choice === "none") return { type: "none" }
-    if (choice === "required") return { type: "any" }
-    return undefined
-  }
-  if (typeof choice === "object") {
-    if (choice.type === "tool" && typeof choice.name === "string") return { type: "tool", name: choice.name }
-    const name = choice.function?.name || choice.name
-    if (typeof name === "string" && name) return { type: "tool", name }
-    if (choice.type === "auto") return { type: "auto" }
-    if (choice.type === "any" || choice.type === "required") return { type: "any" }
-    if (choice.type === "none") return { type: "none" }
-  }
-  return undefined
-}
-
 export function buildAnthropicRequest(descriptor, body) {
   const systemParts = []
   const messages = []
   const pushMessage = (role, blocks) => {
-    if (!blocks || blocks.length === 0) return
+    if (blocks.length === 0) return
     const last = messages[messages.length - 1]
     if (last && last.role === role) last.content.push(...blocks)
     else messages.push({ role, content: [...blocks] })
   }
   for (const message of Array.isArray(body.messages) ? body.messages : []) {
-    if (!message || typeof message !== "object") continue
+    if (!isObject(message)) continue
     const role = String(message.role || "user").toLowerCase()
     if (role === "system" || role === "developer") {
-      const text = textFromContent(message.content)
+      const text = textOf(message.content)
       if (text) systemParts.push(text)
-      continue
-    }
-    if (role === "tool") {
-      const block = {
-        type: "tool_result",
-        tool_use_id: String(message.tool_call_id || message.tool_use_id || randomCallId("toolu_")),
-        content: toolResultContent(message.content),
-      }
-      if (message.is_error === true) block.is_error = true
-      pushMessage("user", [block])
-      continue
-    }
-    if (role === "assistant") {
-      const blocks = contentToAnthropicBlocks(message.content)
+    } else if (role === "tool") {
+      const blocks = anthropicBlocks(message.content)
+      const onlyText = blocks.length === 1 && blocks[0].type === "text"
+      pushMessage("user", [
+        {
+          type: "tool_result",
+          tool_use_id: anthropicToolId(message.tool_call_id || message.tool_use_id),
+          content: onlyText ? blocks[0].text : blocks,
+          ...(message.is_error === true ? { is_error: true } : {}),
+        },
+      ])
+    } else if (role === "assistant") {
+      const blocks = anthropicBlocks(message.content)
       for (const call of Array.isArray(message.tool_calls) ? message.tool_calls : []) {
-        const fn = call?.function || {}
-        const name = String(fn.name || call?.name || "tool")
         blocks.push({
           type: "tool_use",
-          id: String(call?.id || randomCallId("toolu_")),
-          name,
-          input: normalizeObjectInput(fn.arguments ?? call?.arguments),
+          id: anthropicToolId(call?.id),
+          name: String(call?.function?.name || call?.name || "tool"),
+          input: normalizeObjectInput(call?.function?.arguments ?? call?.arguments),
         })
       }
       pushMessage("assistant", blocks)
-      continue
+    } else {
+      pushMessage("user", anthropicBlocks(message.content))
     }
-    pushMessage("user", contentToAnthropicBlocks(message.content))
   }
+  const formatNote = responseFormatNote(body.response_format)
+  if (formatNote) systemParts.push(formatNote)
 
-  const hasTools = Array.isArray(body.tools) && body.tools.length > 0
-  const maxTokensCandidate = Number(body.max_completion_tokens ?? body.max_tokens)
-  const modelLimit = Number(descriptor.limit?.output)
-  let maxTokens =
-    Number.isFinite(maxTokensCandidate) && maxTokensCandidate > 0
-      ? Math.round(maxTokensCandidate)
-      : Number.isFinite(modelLimit) && modelLimit > 0
-        ? Math.round(modelLimit)
-        : 8192
-  if (Number.isFinite(modelLimit) && modelLimit > 0 && maxTokens > modelLimit) maxTokens = Math.round(modelLimit)
+  const modelLimit = Number(descriptor.limit?.output) > 0 ? Math.round(Number(descriptor.limit.output)) : undefined
   const payload = {
     model: descriptor.upstreamId,
-    max_tokens: maxTokens,
+    max_tokens: Math.min(outputLimit(body) ?? modelLimit ?? 8192, modelLimit ?? Infinity),
     messages,
     stream: isStream(body),
   }
   if (systemParts.length > 0) payload.system = systemParts.join("\n\n")
-  if (body.temperature !== undefined) payload.temperature = body.temperature
-  if (body.top_p !== undefined) payload.top_p = body.top_p
-  if (body.top_k !== undefined) payload.top_k = body.top_k
-  if (body.stop !== undefined) {
-    payload.stop_sequences = Array.isArray(body.stop) ? body.stop : [body.stop]
+  for (const name of ["temperature", "top_p", "top_k"]) if (body[name] !== undefined) payload[name] = body[name]
+  const stop = stopList(body)
+  if (stop) payload.stop_sequences = stop
+  if (descriptor.efforts?.includes(body.reasoning_effort) && /claude/i.test(descriptor.upstreamId)) {
+    payload.output_config = { effort: body.reasoning_effort }
   }
-  if (hasTools) {
-    payload.tools = body.tools
-      .filter((tool) => tool?.type === "function" && tool.function?.name)
-      .map((tool) => ({
-        name: tool.function.name,
-        ...(typeof tool.function.description === "string" && tool.function.description
-          ? { description: tool.function.description }
-          : {}),
-        input_schema: ensureAnthropicSchema(tool.function.parameters),
-      }))
-    const toolChoice = mapAnthropicToolChoice(body.tool_choice)
-    if (toolChoice) payload.tool_choice = toolChoice
-    if (payload.tools.length === 0) {
-      delete payload.tools
-      delete payload.tool_choice
-    }
+  const tools = functionTools(body)
+  if (tools.length > 0) {
+    payload.tools = tools.map((tool) => ({
+      name: tool.function.name,
+      ...(typeof tool.function.description === "string" && tool.function.description
+        ? { description: tool.function.description }
+        : {}),
+      input_schema: ensureAnthropicSchema(tool.function.parameters),
+    }))
+    const { mode, name } = toolChoiceOf(body.tool_choice)
+    const choice = mode === "tool" ? { type: "tool", name } : mode ? { type: mode === "required" ? "any" : mode } : undefined
+    const single = body.parallel_tool_calls === false && mode !== "none"
+    if (choice || single) payload.tool_choice = { ...(choice || { type: "auto" }), ...(single ? { disable_parallel_tool_use: true } : {}) }
   }
 
   const headers = mergeHeaderMaps(descriptor.headers, {
     "content-type": "application/json",
     accept: isStream(body) ? "text/event-stream" : "application/json",
     "anthropic-version": "2023-06-01",
-    "user-agent": "atool-opencode-gateway/0.5.7",
+    "user-agent": USER_AGENT,
   })
   applyAuthHeaders(headers, descriptor)
   return { url: anthropicMessagesUrl(descriptor.baseURL), headers, body: payload, stream: isStream(body) }
 }
 
-function cleanGeminiSchema(schema) {
-  if (!schema || typeof schema !== "object") return schema
-  if (Array.isArray(schema)) return schema.map(cleanGeminiSchema)
-  const out = {}
-  for (const [key, value] of Object.entries(schema)) {
-    if (["$schema", "$id", "$defs", "definitions", "additionalProperties", "strict", "default", "examples", "title"].includes(key)) {
-      continue
-    }
-    if (key === "type" && Array.isArray(value)) {
-      const nonNull = value.filter((item) => item !== "null")
-      if (nonNull.length === 1) out.type = nonNull[0]
-      else if (nonNull.length > 1) out.type = nonNull
-      if (value.includes("null")) out.nullable = true
-      continue
-    }
-    if (key === "properties" && value && typeof value === "object") {
-      const props = {}
-      for (const [prop, subschema] of Object.entries(value)) props[prop] = cleanGeminiSchema(subschema)
-      out.properties = props
-      continue
-    }
-    if (key === "items" || key === "anyOf" || key === "oneOf" || key === "allOf") {
-      out[key] = Array.isArray(value) ? value.map(cleanGeminiSchema) : cleanGeminiSchema(value)
-      continue
-    }
-    if (key === "enum" && Array.isArray(value)) {
-      const filtered = value.filter((item) => item !== null && item !== undefined)
-      out.enum = filtered.map((item) => String(item))
-      continue
-    }
-    out[key] = value
+/**
+ * A Messages request for a provider that already speaks Messages: only the model,
+ * the limits and the credentials change, so prompt caching, thinking, documents
+ * and server tools keep working.
+ */
+export function buildNativeAnthropicRequest(descriptor, body, requestHeaders, sessionId) {
+  const modelLimit = Number(descriptor.limit?.output) > 0 ? Math.round(Number(descriptor.limit.output)) : Infinity
+  const headers = mergeHeaderMaps(descriptor.headers, {
+    "content-type": "application/json",
+    accept: isStream(body) ? "text/event-stream" : "application/json",
+    "anthropic-version": requestHeaders["anthropic-version"] || "2023-06-01",
+    ...(requestHeaders["anthropic-beta"] ? { "anthropic-beta": requestHeaders["anthropic-beta"] } : {}),
+    "user-agent": USER_AGENT,
+  })
+  applyAuthHeaders(headers, descriptor)
+  const messages = (Array.isArray(body.messages) ? body.messages : []).map((message) =>
+    Array.isArray(message?.content) && message.role === "assistant"
+      ? // Thinking that ATool relayed from another provider has no valid signature here.
+        { ...message, content: message.content.filter((block) => !(block?.type === "thinking" && isAtoolSignature(block.signature))) }
+      : message,
+  )
+  const request = {
+    url: anthropicMessagesUrl(descriptor.baseURL),
+    headers,
+    body: {
+      ...body,
+      model: descriptor.upstreamId,
+      messages: messages.filter((message) => !(Array.isArray(message?.content) && message.content.length === 0)),
+      max_tokens: Math.min(Number(body.max_tokens) || 8192, modelLimit),
+    },
   }
-  if (!out.type && out.properties) out.type = "object"
-  return out
+  return withOpenCodeSession(descriptor, request, sessionId)
 }
 
-function geminiTextParts(content) {
-  if (typeof content === "string") return content ? [{ text: content }] : []
-  if (!Array.isArray(content)) {
-    if (content && typeof content === "object") return [{ text: JSON.stringify(content) }]
-    return []
+// ---------------------------------------------------------------------------
+// Reasoning relayed through formats that expect a signature
+// ---------------------------------------------------------------------------
+
+const SIGNATURE_PREFIX = "atool:"
+
+/** Marks which model wrote a reasoning text and the field its provider uses for it. */
+export function atoolSignature(field, model) {
+  return `${SIGNATURE_PREFIX}${field}:${model}`
+}
+
+export function isAtoolSignature(value) {
+  return typeof value === "string" && value.startsWith(SIGNATURE_PREFIX)
+}
+
+/** The provider field to send reasoning back in, only to the model that wrote it. */
+export function reasoningFieldFor(signature, model) {
+  if (!isAtoolSignature(signature)) return undefined
+  const [, field, ...rest] = signature.split(":")
+  return REASONING_FIELDS.includes(field) && rest.join(":") === model ? field : undefined
+}
+
+// ---------------------------------------------------------------------------
+// Google Gemini
+// ---------------------------------------------------------------------------
+
+const GEMINI_SCHEMA_FIELDS = new Set([
+  "type", "format", "description", "nullable", "enum", "minItems", "maxItems", "properties", "required", "minProperties",
+  "maxProperties", "minLength", "maxLength", "pattern", "anyOf", "items", "minimum", "maximum",
+])
+const GEMINI_FORMATS = { string: ["enum", "date-time"], integer: ["int32", "int64"], number: ["float", "double"] }
+
+function schemaReference(root, ref) {
+  if (typeof ref !== "string" || !ref.startsWith("#/")) return undefined
+  let current = root
+  for (const key of ref.slice(2).split("/")) {
+    const name = key.replace(/~1/g, "/").replace(/~0/g, "~")
+    if (!current || typeof current !== "object" || !Object.hasOwn(current, name)) return undefined
+    current = current[name]
   }
-  const parts = []
-  for (const part of content) {
-    if (typeof part === "string") {
-      if (part) parts.push({ text: part })
-      continue
-    }
-    if (!part || typeof part !== "object") continue
-    if ((part.type === "text" || part.type === "input_text") && typeof part.text === "string") {
-      if (part.text) parts.push({ text: part.text })
-      continue
-    }
-    if (part.type === "image_url") {
-      const url = typeof part.image_url === "string" ? part.image_url : part.image_url?.url
-      const dataUrl = parseDataUrl(url)
-      if (dataUrl) {
-        parts.push({ inlineData: { mimeType: dataUrl.mime, data: dataUrl.data } })
-      } else if (/^https?:\/\//i.test(String(url || ""))) {
-        parts.push({ fileData: { fileUri: String(url), mimeType: "application/octet-stream" } })
+  return isObject(current) ? current : undefined
+}
+
+/** Rewrites JSON Schema with the subset Gemini accepts; it rejects any other field. */
+function cleanGeminiSchema(schema, root = schema, seen = []) {
+  if (!isObject(schema)) return { type: "string" }
+  let source = schema
+  if (schema.$ref) {
+    const target = schemaReference(root, schema.$ref)
+    // A recursive type cannot be written in full, so it becomes a free object.
+    if (!target || seen.includes(target)) return { type: "object", ...(schema.description ? { description: schema.description } : {}) }
+    source = { ...target, ...schema }
+    seen = [...seen, target]
+  }
+  if (Array.isArray(source.allOf)) {
+    const { allOf, ...own } = source
+    source = own
+    for (const item of allOf) {
+      const part = item?.$ref ? schemaReference(root, item.$ref) : item
+      if (!isObject(part) || seen.includes(part)) continue
+      source = {
+        ...part,
+        ...source,
+        ...(part.properties || source.properties ? { properties: { ...part.properties, ...source.properties } } : {}),
+        ...(part.required || source.required ? { required: [...new Set([...(part.required || []), ...(source.required || [])])] } : {}),
       }
     }
   }
-  return parts
+  const out = {}
+  for (const [key, value] of Object.entries(source)) if (GEMINI_SCHEMA_FIELDS.has(key)) out[key] = value
+  if ("const" in source && source.const !== null) out.enum = [source.const]
+
+  let options = Array.isArray(source.anyOf) ? source.anyOf : Array.isArray(source.oneOf) ? source.oneOf : undefined
+  if (Array.isArray(source.type)) {
+    const types = source.type.filter((type) => type !== "null")
+    if (types.length < source.type.length) out.nullable = true
+    if (types.length === 1) out.type = types[0]
+    else {
+      delete out.type
+      options ??= types.map((type) => ({ type, ...(type === "array" && source.items ? { items: source.items } : {}) }))
+    }
+  }
+  if (options) {
+    const real = options.filter((option) => option?.type !== "null")
+    if (real.length < options.length) out.nullable = true
+    delete out.anyOf
+    if (real.length === 1) {
+      const { description, nullable } = out
+      Object.assign(out, cleanGeminiSchema(real[0], root, seen), description ? { description } : {}, nullable ? { nullable } : {})
+    } else if (real.length > 1) out.anyOf = real.map((option) => cleanGeminiSchema(option, root, seen))
+  }
+  if (isObject(out.properties)) {
+    out.type = "object"
+    out.properties = Object.fromEntries(
+      Object.entries(out.properties).map(([name, value]) => [name, cleanGeminiSchema(value, root, seen)]),
+    )
+  } else delete out.properties
+  if (Array.isArray(out.required)) {
+    out.required = out.required.filter((name) => out.properties && Object.hasOwn(out.properties, name))
+    if (out.required.length === 0) delete out.required
+  } else delete out.required
+  if (out.enum !== undefined) {
+    const values = (Array.isArray(out.enum) ? out.enum : []).filter((value) => value !== null && value !== undefined)
+    if (!out.type && values.every((value) => typeof value === "string")) out.type = "string"
+    // Gemini only allows enum in strings.
+    if (out.type === "string" && values.length > 0) out.enum = values.map(String)
+    else {
+      if (values.length > 0) out.description = [out.description, `Allowed values: ${values.join(", ")}`].filter(Boolean).join(". ")
+      delete out.enum
+      if (!out.type && values.length > 0) out.type = typeof values[0] === "number" ? "number" : typeof values[0] === "boolean" ? "boolean" : "string"
+    }
+  }
+  if (out.items !== undefined || out.type === "array") {
+    out.type = "array"
+    out.items = cleanGeminiSchema(Array.isArray(out.items) ? out.items[0] : out.items, root, seen)
+  }
+  if (out.format !== undefined && !GEMINI_FORMATS[out.type]?.includes(out.format)) delete out.format
+  if (!out.type && !out.anyOf) out.type = "object"
+  return out
 }
 
-function geminiFunctionResponse(content) {
-  if (content && typeof content === "object" && !Array.isArray(content)) return content
-  const text = textFromContent(content)
+function geminiPart(part) {
+  if (part.kind === "text") return { text: part.text }
+  if (["image", "pdf", "audio", "video"].includes(part.kind)) {
+    if (part.data) return { inlineData: { mimeType: part.mime, data: part.data } }
+    if (part.url) return { fileData: { fileUri: part.url, mimeType: part.mime } }
+  }
+  return { text: attachmentAsText(part) }
+}
+
+function geminiParts(content) {
+  return readParts(content).map(geminiPart)
+}
+
+function geminiFunctionResponse(text, failed) {
   const parsed = parseJsonSafe(text)
-  if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed
-  if (parsed !== undefined && parsed !== null) return { result: parsed }
-  return { result: text }
+  if (failed) return { error: parsed ?? text }
+  if (isObject(parsed)) return parsed
+  return { result: parsed ?? text }
+}
+
+// Gemini wants the signature of each function call back, and Chat Completions has
+// no field for it. After a restart Google's documented placeholder is used.
+const MAX_GEMINI_SIGNATURES = 2000
+const SKIP_THOUGHT_SIGNATURE = "skip_thought_signature_validator"
+const geminiSignatures = new Map()
+
+function geminiCallId(part) {
+  const id = randomCallId("call_")
+  if (typeof part.thoughtSignature === "string" && part.thoughtSignature) {
+    geminiSignatures.set(id, part.thoughtSignature)
+    if (geminiSignatures.size > MAX_GEMINI_SIGNATURES) geminiSignatures.delete(geminiSignatures.keys().next().value)
+  }
+  return id
+}
+
+function geminiGeneration(model) {
+  return Number(/gemini-(\d+(?:\.\d+)?)/i.exec(String(model))?.[1]) || 0
+}
+
+function geminiThinking(descriptor, effort) {
+  if (!effort || descriptor.antigravity?.supportsThinking !== true) return undefined
+  const generation = geminiGeneration(descriptor.upstreamId)
+  if (generation >= 3) {
+    const thinkingLevel = { minimal: "low", low: "low", medium: "medium", high: "high", xhigh: "high", max: "high" }[effort]
+    return thinkingLevel ? { includeThoughts: true, thinkingLevel } : undefined
+  }
+  const thinkingBudget = { minimal: 512, low: 2048, medium: 8192, high: 24576, xhigh: 24576, max: 24576 }[effort]
+  return generation >= 2.5 && thinkingBudget ? { includeThoughts: true, thinkingBudget } : undefined
 }
 
 export function buildGeminiRequest(descriptor, body) {
   const systemParts = []
   const contents = []
   const toolCallNames = new Map()
+  const generation = geminiGeneration(descriptor.upstreamId)
   const pushContent = (role, parts) => {
-    if (!parts || parts.length === 0) return
+    if (parts.length === 0) return
     const last = contents[contents.length - 1]
     if (last && last.role === role) last.parts.push(...parts)
     else contents.push({ role, parts: [...parts] })
   }
+  let lastRole = ""
+  // Attachments returned by tools go after every function response of the turn.
+  let toolAttachments = []
+  const flushAttachments = () => {
+    pushContent("user", toolAttachments)
+    toolAttachments = []
+  }
   for (const message of Array.isArray(body.messages) ? body.messages : []) {
-    if (!message || typeof message !== "object") continue
+    if (!isObject(message)) continue
     const role = String(message.role || "user").toLowerCase()
+    if (role !== "tool" && lastRole === "tool") flushAttachments()
+    lastRole = role
     if (role === "system" || role === "developer") {
-      const text = textFromContent(message.content)
+      const text = textOf(message.content)
       if (text) systemParts.push({ text })
-      continue
-    }
-    if (role === "tool") {
+    } else if (role === "tool") {
       const id = String(message.tool_call_id || message.tool_use_id || "")
-      const name = String(toolCallNames.get(id) || message.name || "tool")
-      const parts = [
+      const parts = readParts(message.content)
+      const attachments = parts.map(geminiPart).filter((part) => part.text === undefined)
+      const text = parts.map((part) => (part.kind === "text" ? part.text : geminiPart(part).text)).filter(Boolean).join("\n")
+      pushContent("user", [
         {
           functionResponse: {
-            name,
-            response: geminiFunctionResponse(message.content),
+            name: String(toolCallNames.get(id) || message.name || "tool"),
+            response: geminiFunctionResponse(text, message.is_error === true),
           },
         },
-      ]
-      pushContent("user", parts)
-      continue
-    }
-    if (role === "assistant") {
-      const parts = geminiTextParts(message.content)
-      for (const call of Array.isArray(message.tool_calls) ? message.tool_calls : []) {
-        const fn = call?.function || {}
-        const name = String(fn.name || call?.name || "tool")
+      ])
+      toolAttachments.push(...attachments)
+    } else if (role === "assistant") {
+      const parts = geminiParts(message.content)
+      const calls = Array.isArray(message.tool_calls) ? message.tool_calls : []
+      calls.forEach((call, index) => {
+        const name = String(call?.function?.name || call?.name || "tool")
         if (call?.id) toolCallNames.set(String(call.id), name)
+        const signature = geminiSignatures.get(String(call?.id)) || (generation >= 3 && index === 0 ? SKIP_THOUGHT_SIGNATURE : undefined)
         parts.push({
-          functionCall: {
-            name,
-            args: normalizeObjectInput(fn.arguments ?? call?.arguments),
-          },
+          functionCall: { name, args: normalizeObjectInput(call?.function?.arguments ?? call?.arguments) },
+          ...(signature ? { thoughtSignature: signature } : {}),
         })
-      }
+      })
       pushContent("model", parts)
-      continue
+    } else {
+      pushContent("user", geminiParts(message.content))
     }
-    pushContent("user", geminiTextParts(message.content))
   }
+  flushAttachments()
 
   const payload = { contents }
-  if (systemParts.length > 0) payload.systemInstruction = { parts: systemParts }
+  const tools = functionTools(body)
   const generationConfig = {}
-  const maxCandidate = Number(body.max_completion_tokens ?? body.max_tokens)
-  if (Number.isFinite(maxCandidate) && maxCandidate > 0) generationConfig.maxOutputTokens = Math.round(maxCandidate)
+  const maxOutputTokens = outputLimit(body)
+  if (maxOutputTokens) generationConfig.maxOutputTokens = maxOutputTokens
   if (body.temperature !== undefined) generationConfig.temperature = body.temperature
   if (body.top_p !== undefined) generationConfig.topP = body.top_p
   if (body.top_k !== undefined) generationConfig.topK = body.top_k
-  if (body.stop !== undefined) {
-    generationConfig.stopSequences = Array.isArray(body.stop) ? body.stop : [body.stop]
+  const stop = stopList(body)
+  if (stop) generationConfig.stopSequences = stop
+  const thinkingConfig = geminiThinking(descriptor, body.reasoning_effort)
+  if (thinkingConfig) generationConfig.thinkingConfig = thinkingConfig
+  const schema = requestedSchema(body.response_format)
+  if (schema || body.response_format?.type === "json_object") {
+    // Before Gemini 3 a JSON answer and function calling cannot be combined.
+    if (tools.length > 0 && generation < 3) systemParts.push({ text: responseFormatNote(body.response_format) })
+    else {
+      generationConfig.responseMimeType = "application/json"
+      if (schema) generationConfig.responseSchema = cleanGeminiSchema(schema)
+    }
   }
+  if (systemParts.length > 0) payload.systemInstruction = { parts: systemParts }
   if (Object.keys(generationConfig).length > 0) payload.generationConfig = generationConfig
 
-  if (Array.isArray(body.tools) && body.tools.length > 0) {
-    const declarations = body.tools
-      .filter((tool) => tool?.type === "function" && tool.function?.name)
-      .map((tool) => ({
-        name: tool.function.name,
-        ...(typeof tool.function.description === "string" && tool.function.description
-          ? { description: tool.function.description }
-          : {}),
-        parameters: cleanGeminiSchema(
-          tool.function.parameters && typeof tool.function.parameters === "object"
-            ? tool.function.parameters
-            : { type: "object", properties: {} },
-        ),
-      }))
-    if (declarations.length > 0) payload.tools = [{ functionDeclarations: declarations }]
-    if (body.tool_choice !== undefined && declarations.length > 0) {
-      let mode = "AUTO"
-      let allowedFunctionNames
-      if (typeof body.tool_choice === "string") {
-        if (body.tool_choice === "none") mode = "NONE"
-        else if (body.tool_choice === "required") mode = "ANY"
-      } else if (body.tool_choice && typeof body.tool_choice === "object") {
-        const name = body.tool_choice.function?.name || body.tool_choice.name
-        if (body.tool_choice.type === "function" && name) {
-          mode = "ANY"
-          allowedFunctionNames = [String(name)]
-        } else if (body.tool_choice.type === "tool" && name) {
-          mode = "ANY"
-          allowedFunctionNames = [String(name)]
-        } else if (body.tool_choice.type === "none") {
-          mode = "NONE"
-        } else if (body.tool_choice.type === "any" || body.tool_choice.type === "required") {
-          mode = "ANY"
-        }
-      }
+  if (tools.length > 0) {
+    payload.tools = [
+      {
+        functionDeclarations: tools.map((tool) => ({
+          name: tool.function.name,
+          ...(typeof tool.function.description === "string" && tool.function.description
+            ? { description: tool.function.description }
+            : {}),
+          parameters: cleanGeminiSchema(isObject(tool.function.parameters) ? tool.function.parameters : { type: "object", properties: {} }),
+        })),
+      },
+    ]
+    if (body.tool_choice !== undefined) {
+      const { mode, name } = toolChoiceOf(body.tool_choice)
       payload.toolConfig = {
         functionCallingConfig: {
-          mode,
-          ...(allowedFunctionNames ? { allowedFunctionNames } : {}),
+          mode: mode === "none" ? "NONE" : mode === "required" || mode === "tool" ? "ANY" : "AUTO",
+          ...(mode === "tool" ? { allowedFunctionNames: [name] } : {}),
         },
       }
     }
@@ -551,7 +617,7 @@ export function buildGeminiRequest(descriptor, body) {
   const headers = mergeHeaderMaps(descriptor.headers, {
     "content-type": "application/json",
     accept: isStream(body) ? "text/event-stream" : "application/json",
-    "user-agent": "atool-opencode-gateway/0.5.7",
+    "user-agent": USER_AGENT,
   })
   applyAuthHeaders(headers, descriptor)
   const base = geminiBaseUrl(descriptor.baseURL)
@@ -571,19 +637,40 @@ function withOpenCodeSession(descriptor, request, sessionId) {
   return request
 }
 
+const CHAT_PART_TYPES = new Set(["text", "image_url", "input_audio", "video_url", "refusal"])
+
+// Keeps what the caller sent and only rewrites what Chat Completions does not have.
+function standardChatMessage(message) {
+  if (!isObject(message)) return message
+  const { is_error: failed, ...out } = message
+  if (Array.isArray(out.content)) {
+    const standard = (part) =>
+      CHAT_PART_TYPES.has(part?.type) || (part?.type === "file" && (part.file?.file_data || part.file?.file_id) && attachmentText(readPart(part)) === undefined)
+    if (!out.content.every(standard)) {
+      out.content = out.content.flatMap((part) => {
+        if (standard(part)) return [part]
+        const read = readPart(part)
+        if (!read) return []
+        const converted = toChatPart(read)
+        return [converted.file?.file_url ? { type: "text", text: attachmentAsText(read) } : converted]
+      })
+    }
+  }
+  if (failed === true && typeof out.content === "string" && !/^\W*error\b/i.test(out.content)) out.content = `Error: ${out.content}`
+  return out
+}
+
 export function buildOpenAIChatRequest(descriptor, body) {
   const url = normalizeOpenAIBase(descriptor.baseURL)
   const headers = mergeHeaderMaps(descriptor.headers, {
     "content-type": "application/json",
     accept: isStream(body) ? "text/event-stream" : "application/json",
-    "user-agent": "atool-opencode-gateway/0.5.7",
+    "user-agent": USER_AGENT,
   })
   applyAuthHeaders(headers, descriptor)
-  const merged = {
-    ...(descriptor.body && typeof descriptor.body === "object" ? descriptor.body : {}),
-    ...(body && typeof body === "object" ? body : {}),
-  }
+  const merged = { ...(isObject(descriptor.body) ? descriptor.body : {}), ...(isObject(body) ? body : {}) }
   merged.model = descriptor.upstreamId
+  if (Array.isArray(merged.messages)) merged.messages = merged.messages.map(standardChatMessage)
   const maxField = descriptor.compatibility?.maxTokensField
   if (maxField === "max_tokens" && merged.max_completion_tokens !== undefined) {
     merged.max_tokens = merged.max_completion_tokens
@@ -637,6 +724,41 @@ export async function* readSseFrames(body) {
   }
 }
 
+const CUT_OFF = "The provider closed the connection before the answer was complete"
+
+/**
+ * Chunks of a Chat Completions answer. Throws when the provider reports an error
+ * or stops before finishing, so a cut answer never looks complete.
+ */
+export async function* readChatStream(upstream) {
+  // Some providers ignore `stream` and send the whole answer as JSON.
+  if (String(upstream.headers.get("content-type") || "").includes("application/json")) {
+    const payload = await upstream.json().catch(() => undefined)
+    if (!isObject(payload)) throw new Error("The provider returned an invalid JSON answer")
+    if (payload.error) throw new Error(payload.error.message || String(payload.error))
+    const choice = payload.choices?.[0]
+    const message = isObject(choice?.message) ? choice.message : {}
+    const calls = Array.isArray(message.tool_calls) ? message.tool_calls.map((call, index) => ({ ...call, index })) : undefined
+    yield { ...payload, choices: [{ index: 0, delta: { ...message, ...(calls ? { tool_calls: calls } : {}) }, finish_reason: choice?.finish_reason || "stop" }] }
+    return
+  }
+  let finished = false
+  for await (const frame of readSseFrames(upstream.body)) {
+    const whole = parseJsonSafe(frame.data)
+    // Some providers separate events with a single line break.
+    for (const data of whole === undefined ? frame.data.split("\n") : [frame.data]) {
+      if (data.trim() === "[DONE]") return
+      const chunk = whole ?? parseJsonSafe(data)
+      if (!isObject(chunk)) continue
+      if (chunk.error) throw new Error(chunk.error.message || String(chunk.error))
+      const choices = (Array.isArray(chunk.choices) ? chunk.choices : []).filter(isObject)
+      if (choices.some((choice) => choice.finish_reason)) finished = true
+      yield { ...chunk, choices: choices.map((choice) => ({ ...choice, delta: isObject(choice.delta) ? choice.delta : {} })) }
+    }
+  }
+  if (!finished) throw new Error(CUT_OFF)
+}
+
 export function sendJson(res, status, payload) {
   if (res.writableEnded || res.destroyed) return
   if (!res.headersSent) res.writeHead(status, { "content-type": "application/json; charset=utf-8" })
@@ -648,450 +770,277 @@ export function writeChunk(res, payload) {
   return res.write(`data: ${typeof payload === "string" ? payload : JSON.stringify(payload)}\n\n`)
 }
 
-async function writeWithBackpressure(res, chunk) {
-  if (res.writableEnded || res.destroyed) return false
-  if (res.write(chunk)) return true
-  await new Promise((resolve) => {
-    const done = () => {
-      res.off("drain", done)
-      res.off("close", done)
-      res.off("error", done)
-      resolve()
-    }
-    res.once("drain", done)
-    res.once("close", done)
-    res.once("error", done)
-  })
-  return !res.writableEnded && !res.destroyed
-}
-
-function upstreamErrorMessage(text, protocol) {
+function upstreamErrorMessage(text) {
   const parsed = parseJsonSafe(text)
-  if (protocol === "anthropic-messages") {
-    const message = parsed?.error?.message || parsed?.message
-    if (typeof message === "string" && message) return message
-  }
-  if (protocol === "google-gemini") {
-    const message = parsed?.error?.message || parsed?.message
-    if (typeof message === "string" && message) return message
-  }
-  const openaiMessage = parsed?.error?.message || parsed?.message
-  if (typeof openaiMessage === "string" && openaiMessage) return openaiMessage
+  const message = parsed?.error?.message || parsed?.message
+  if (typeof message === "string" && message) return message
   return String(text || "").slice(0, 1000) || "Upstream provider returned an error"
 }
 
 function mapAnthropicStopReason(reason, hasToolCalls) {
-  if (hasToolCalls) return "tool_calls"
-  switch (reason) {
-    case "max_tokens":
-      return "length"
-    case "refusal":
-      return "content_filter"
-    case "tool_use":
-      return "tool_calls"
-    case "end_turn":
-    case "stop_sequence":
-    case "pause_turn":
-    default:
-      return "stop"
-  }
+  // A call cut by the output limit has incomplete arguments, so the limit wins.
+  if (reason === "max_tokens" || reason === "model_context_window_exceeded") return "length"
+  if (hasToolCalls || reason === "tool_use") return "tool_calls"
+  return reason === "refusal" ? "content_filter" : "stop"
 }
 
+const GEMINI_FILTER_REASONS = new Set(["SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII", "IMAGE_SAFETY"])
+
 function mapGeminiFinishReason(reason, hasToolCalls) {
+  if (reason === "MAX_TOKENS") return "length"
   if (hasToolCalls) return "tool_calls"
-  switch (String(reason || "").toUpperCase()) {
-    case "MAX_TOKENS":
-      return "length"
-    case "SAFETY":
-    case "RECITATION":
-    case "BLOCKLIST":
-    case "PROHIBITED_CONTENT":
-    case "SPII":
-    case "IMAGE_SAFETY":
-      return "content_filter"
-    case "STOP":
-    case "":
-    default:
-      return "stop"
+  return GEMINI_FILTER_REASONS.has(reason) ? "content_filter" : "stop"
+}
+
+/** Why Gemini produced nothing usable, or an empty string. */
+function geminiFailure(payload, reason, hasOutput) {
+  const blocked = payload?.promptFeedback?.blockReason
+  if (blocked) return `Gemini blocked this request (${blocked}).`
+  if (!hasOutput && reason && reason !== "STOP" && reason !== "MAX_TOKENS" && !GEMINI_FILTER_REASONS.has(reason)) {
+    return `Gemini stopped without an answer (${reason}).`
+  }
+  return ""
+}
+
+function chatUsage(prompt, completion, cached, reasoning) {
+  return {
+    prompt_tokens: prompt,
+    completion_tokens: completion,
+    total_tokens: prompt + completion,
+    ...(cached > 0 ? { prompt_tokens_details: { cached_tokens: cached } } : {}),
+    ...(reasoning > 0 ? { completion_tokens_details: { reasoning_tokens: reasoning } } : {}),
   }
 }
 
 function anthropicUsage(usage) {
-  const input =
-    Number(usage?.input_tokens || 0) +
-    Number(usage?.cache_creation_input_tokens || 0) +
-    Number(usage?.cache_read_input_tokens || 0)
-  const output = Number(usage?.output_tokens || 0)
-  return {
-    prompt_tokens: input,
-    completion_tokens: output,
-    total_tokens: input + output,
-  }
+  const cached = Number(usage?.cache_read_input_tokens || 0)
+  const input = Number(usage?.input_tokens || 0) + Number(usage?.cache_creation_input_tokens || 0) + cached
+  return chatUsage(input, Number(usage?.output_tokens || 0), cached, 0)
 }
 
 function geminiUsage(usage) {
   const prompt = Number(usage?.promptTokenCount || 0)
-  const candidates = Number(usage?.candidatesTokenCount || 0)
   const thoughts = Number(usage?.thoughtsTokenCount || 0)
-  const total = Number(usage?.totalTokenCount || prompt + candidates + thoughts)
-  return {
-    prompt_tokens: prompt,
-    completion_tokens: Math.max(0, total - prompt),
-    total_tokens: total,
-  }
+  const total = Number(usage?.totalTokenCount || prompt + Number(usage?.candidatesTokenCount || 0) + thoughts)
+  return chatUsage(prompt, Math.max(0, total - prompt), Number(usage?.cachedContentTokenCount || 0), thoughts)
 }
 
-function convertAnthropicResponse(payload, requestedModel) {
-  const blocks = Array.isArray(payload?.content) ? payload.content : []
-  let text = ""
-  let reasoning = ""
-  const toolCalls = []
-  for (const block of blocks) {
-    if (!block || typeof block !== "object") continue
-    if (block.type === "text" && typeof block.text === "string") text += block.text
-    else if (block.type === "thinking" && typeof block.thinking === "string") reasoning += block.thinking
-    else if (block.type === "tool_use") {
-      toolCalls.push({
-        id: String(block.id || randomCallId("call_")),
-        type: "function",
-        function: {
-          name: String(block.name || "tool"),
-          arguments: JSON.stringify(block.input ?? {}),
-        },
+/** Collects one answer, whether it arrives whole or in pieces. */
+class ChatAnswer {
+  constructor(res, model, stream) {
+    this.res = res
+    this.model = model
+    this.stream = stream
+    this.id = chatId()
+    this.created = Math.floor(Date.now() / 1000)
+    this.message = { role: "assistant", content: "" }
+    this.calls = 0
+    this.hasOutput = false
+    this.done = false
+  }
+
+  chunk(delta, finishReason = null, extra = {}) {
+    if (!this.res.headersSent) {
+      this.res.writeHead(200, {
+        "content-type": "text/event-stream; charset=utf-8",
+        "cache-control": "no-cache, no-transform",
+        connection: "keep-alive",
       })
+      delta = { role: "assistant", content: "", ...delta }
     }
-  }
-  const message = {
-    role: "assistant",
-    content: text.length > 0 ? text : toolCalls.length > 0 ? null : "",
-  }
-  if (reasoning) message.reasoning_content = reasoning
-  if (toolCalls.length > 0) message.tool_calls = toolCalls
-  return {
-    id: String(payload?.id || `chatcmpl-${crypto.randomUUID().replace(/-/g, "").slice(0, 24)}`),
-    object: "chat.completion",
-    created: Math.floor(Date.now() / 1000),
-    model: requestedModel,
-    choices: [
-      {
-        index: 0,
-        message,
-        finish_reason: mapAnthropicStopReason(payload?.stop_reason, toolCalls.length > 0),
-      },
-    ],
-    usage: anthropicUsage(payload?.usage),
-  }
-}
-
-async function relayAnthropicStream({ upstream, requestedModel, res, controller, debug }) {
-  let streamStarted = false
-  const startStream = () => {
-    if (streamStarted) return
-    streamStarted = true
-    res.writeHead(200, {
-      "content-type": "text/event-stream; charset=utf-8",
-      "cache-control": "no-cache, no-transform",
-      connection: "keep-alive",
-    })
-  }
-  let id = `chatcmpl-${crypto.randomUUID().replace(/-/g, "").slice(0, 24)}`
-  const created = Math.floor(Date.now() / 1000)
-  let started = false
-  let finished = false
-  let stopReason = null
-  let sawToolCall = false
-  let nextToolIndex = 0
-  const toolsByBlock = new Map()
-  const usage = { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 }
-  const sendDelta = (delta, finishReason = null, extra = {}) => {
-    startStream()
-    writeChunk(res, {
-      id,
+    writeChunk(this.res, {
+      id: this.id,
       object: "chat.completion.chunk",
-      created,
-      model: requestedModel,
+      created: this.created,
+      model: this.model,
       choices: [{ index: 0, delta, finish_reason: finishReason }],
       ...extra,
     })
   }
-  const ensureStarted = () => {
-    if (started) return
-    started = true
-    sendDelta({ role: "assistant", content: "" })
-  }
-  const finalize = () => {
-    if (finished) return
-    finished = true
-    ensureStarted()
-    const finishReason = mapAnthropicStopReason(stopReason, sawToolCall)
-    const usagePayload = {
-      prompt_tokens: usage.prompt_tokens,
-      completion_tokens: usage.completion_tokens,
-      total_tokens: usage.prompt_tokens + usage.completion_tokens,
-    }
-    writeChunk(res, {
-      id,
-      object: "chat.completion.chunk",
-      created,
-      model: requestedModel,
-      choices: [{ index: 0, delta: {}, finish_reason: finishReason }],
-      usage: usagePayload,
-    })
-    writeChunk(res, "[DONE]")
-    if (!res.writableEnded) res.end()
-  }
-  try {
-    for await (const frame of readSseFrames(upstream.body)) {
-      if (res.writableEnded || res.destroyed) break
-      const data = frame.data.trim()
-      if (!data || data === "[DONE]") continue
-      const event = parseJsonSafe(data)
-      debug?.("anthropic sse", { type: event?.type || frame.event })
-      if (!event || typeof event !== "object") continue
-      const type = event.type || frame.event
-      if (type === "message_start") {
-        if (typeof event.message?.id === "string" && event.message.id) id = event.message.id
-        const inputUsage = anthropicUsage(event.message?.usage)
-        usage.prompt_tokens = Math.max(usage.prompt_tokens, inputUsage.prompt_tokens)
-        if (inputUsage.completion_tokens > 0) usage.completion_tokens = inputUsage.completion_tokens
-        ensureStarted()
-      } else if (type === "content_block_start") {
-        ensureStarted()
-        const contentBlock = event.content_block || {}
-        if (contentBlock.type === "tool_use") {
-          const toolIndex = nextToolIndex++
-          const blockIndex = Number(event.index || 0)
-          const callId = String(contentBlock.id || randomCallId("call_"))
-          toolsByBlock.set(blockIndex, { index: toolIndex, id: callId })
-          sawToolCall = true
-          sendDelta({
-            tool_calls: [
-              {
-                index: toolIndex,
-                id: callId,
-                type: "function",
-                function: { name: String(contentBlock.name || "tool"), arguments: "" },
-              },
-            ],
-          })
-        }
-      } else if (type === "content_block_delta") {
-        const delta = event.delta || {}
-        if (delta.type === "text_delta" && typeof delta.text === "string") {
-          ensureStarted()
-          if (delta.text) sendDelta({ content: delta.text })
-        } else if (delta.type === "input_json_delta") {
-          const blockIndex = Number(event.index || 0)
-          const tool = toolsByBlock.get(blockIndex)
-          if (tool && typeof delta.partial_json === "string") {
-            sendDelta({
-              tool_calls: [{ index: tool.index, function: { arguments: delta.partial_json } }],
-            })
-          }
-        } else if (delta.type === "thinking_delta" && typeof delta.thinking === "string") {
-          ensureStarted()
-          if (delta.thinking) sendDelta({ reasoning_content: delta.thinking })
-        }
-      } else if (type === "message_delta") {
-        if (event.delta?.stop_reason) stopReason = event.delta.stop_reason
-        if (event.usage && typeof event.usage === "object") {
-          const input =
-            Number(event.usage.input_tokens || 0) +
-            Number(event.usage.cache_creation_input_tokens || 0) +
-            Number(event.usage.cache_read_input_tokens || 0)
-          const output = Number(event.usage.output_tokens || 0)
-          if (input > 0) usage.prompt_tokens = Math.max(usage.prompt_tokens, input)
-          if (output > 0) usage.completion_tokens = output
-        }
-      } else if (type === "message_stop") {
-        finalize()
-      } else if (type === "error") {
-        const message = event.error?.message || event.message || "Anthropic stream error"
-        startStream()
-        writeChunk(res, { error: { message: String(message), type: "upstream_error" } })
-        writeChunk(res, "[DONE]")
-        if (!res.writableEnded) res.end()
-        finished = true
-        break
-      }
-    }
-    finalize()
-  } catch (error) {
-    if (controller?.signal?.aborted) return
-    debug?.("anthropic stream error", error instanceof Error ? error.message : String(error))
-    if (!res.writableEnded) {
-      if (!res.headersSent) {
-        sendJson(res, 502, { error: { message: `Anthropic stream ended unexpectedly: ${error instanceof Error ? error.message : String(error)}`, type: "upstream_error" } })
-      } else {
-        writeChunk(res, { error: { message: error instanceof Error ? error.message : String(error), type: "upstream_error" } })
-        writeChunk(res, "[DONE]")
-        res.end()
-      }
-    }
-  }
-}
 
-function convertGeminiResponse(payload, requestedModel) {
-  const candidate = Array.isArray(payload?.candidates) ? payload.candidates[0] : undefined
-  const parts = Array.isArray(candidate?.content?.parts) ? candidate.content.parts : []
-  let text = ""
-  let reasoning = ""
-  const toolCalls = []
-  for (const part of parts) {
-    if (!part || typeof part !== "object") continue
-    if (typeof part.text === "string") {
-      if (part.thought === true) reasoning += part.text
-      else text += part.text
-    }
-    if (part.functionCall) {
-      toolCalls.push({
-        id: randomCallId("call_"),
-        type: "function",
-        function: {
-          name: String(part.functionCall.name || "tool"),
-          arguments: JSON.stringify(part.functionCall.args ?? {}),
-        },
-      })
-    }
+  text(text) {
+    if (!text) return
+    this.hasOutput = true
+    if (this.stream) this.chunk({ content: text })
+    else this.message.content += text
   }
-  const message = {
-    role: "assistant",
-    content: text.length > 0 ? text : toolCalls.length > 0 ? null : "",
-  }
-  if (reasoning) message.reasoning_content = reasoning
-  if (toolCalls.length > 0) message.tool_calls = toolCalls
-  return {
-    id: `chatcmpl-${crypto.randomUUID().replace(/-/g, "").slice(0, 24)}`,
-    object: "chat.completion",
-    created: Math.floor(Date.now() / 1000),
-    model: requestedModel,
-    choices: [
-      {
-        index: 0,
-        message,
-        finish_reason: mapGeminiFinishReason(candidate?.finishReason, toolCalls.length > 0),
-      },
-    ],
-    usage: geminiUsage(payload?.usageMetadata),
-  }
-}
 
-async function relayGeminiStream({ upstream, requestedModel, res, controller, debug }) {
-  let streamStarted = false
-  const startStream = () => {
-    if (streamStarted) return
-    streamStarted = true
-    res.writeHead(200, {
-      "content-type": "text/event-stream; charset=utf-8",
-      "cache-control": "no-cache, no-transform",
-      connection: "keep-alive",
-    })
+  reasoning(text) {
+    if (!text) return
+    if (this.stream) this.chunk({ reasoning_content: text })
+    else this.message.reasoning_content = (this.message.reasoning_content || "") + text
   }
-  const id = `chatcmpl-${crypto.randomUUID().replace(/-/g, "").slice(0, 24)}`
-  const created = Math.floor(Date.now() / 1000)
-  let started = false
-  let finished = false
-  let finishReasonRaw = ""
-  let sawToolCall = false
-  let nextToolIndex = 0
-  let usage = { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 }
-  const sendDelta = (delta, finishReason = null, extra = {}) => {
-    startStream()
-    writeChunk(res, {
-      id,
-      object: "chat.completion.chunk",
-      created,
-      model: requestedModel,
-      choices: [{ index: 0, delta, finish_reason: finishReason }],
-      ...extra,
-    })
+
+  /** Images written by the model, in the `images` field OpenRouter also uses. */
+  image(url) {
+    this.hasOutput = true
+    const image = { type: "image_url", image_url: { url } }
+    if (this.stream) this.chunk({ images: [image] })
+    else (this.message.images ??= []).push(image)
   }
-  const ensureStarted = () => {
-    if (started) return
-    started = true
-    sendDelta({ role: "assistant", content: "" })
+
+  call(id, name, args = "") {
+    this.hasOutput = true
+    const index = this.calls++
+    const call = { id, type: "function", function: { name, arguments: args } }
+    if (this.stream) this.chunk({ tool_calls: [{ index, ...call }] })
+    else (this.message.tool_calls ??= []).push(call)
+    return index
   }
-  const finalize = () => {
-    if (finished) return
-    finished = true
-    ensureStarted()
-    writeChunk(res, {
-      id,
-      object: "chat.completion.chunk",
-      created,
-      model: requestedModel,
-      choices: [
-        {
-          index: 0,
-          delta: {},
-          finish_reason: mapGeminiFinishReason(finishReasonRaw, sawToolCall),
-        },
-      ],
+
+  finish(finishReason, usage) {
+    if (this.done) return
+    this.done = true
+    if (this.stream) {
+      this.chunk({}, finishReason, { usage })
+      writeChunk(this.res, "[DONE]")
+      if (!this.res.writableEnded) this.res.end()
+      return
+    }
+    if (!this.message.content && this.message.tool_calls) this.message.content = null
+    sendJson(this.res, 200, {
+      id: this.id,
+      object: "chat.completion",
+      created: this.created,
+      model: this.model,
+      choices: [{ index: 0, message: this.message, finish_reason: finishReason }],
       usage,
     })
-    writeChunk(res, "[DONE]")
-    if (!res.writableEnded) res.end()
   }
+
+  fail(message, status = 502, type = "upstream_error") {
+    if (this.done || this.res.writableEnded || this.res.destroyed) return
+    this.done = true
+    const payload = { error: { message: String(message), type } }
+    if (!this.res.headersSent) return sendJson(this.res, status, payload)
+    writeChunk(this.res, payload)
+    writeChunk(this.res, "[DONE]")
+    this.res.end()
+  }
+}
+
+function writeAnthropicBlocks(answer, blocks) {
+  for (const block of Array.isArray(blocks) ? blocks : []) {
+    if (block?.type === "text") answer.text(block.text)
+    else if (block?.type === "thinking") answer.reasoning(block.thinking)
+    else if (block?.type === "tool_use") {
+      answer.call(String(block.id || randomCallId("call_")), String(block.name || "tool"), JSON.stringify(block.input ?? {}))
+    }
+  }
+}
+
+async function relayAnthropicStream(upstream, answer, res) {
+  let stopReason = ""
+  let stopped = false
+  const usage = {}
+  const calls = new Map()
+  for await (const frame of readSseFrames(upstream.body)) {
+    if (res.writableEnded || res.destroyed) return
+    const event = parseJsonSafe(frame.data)
+    if (!isObject(event)) continue
+    const type = event.type || frame.event
+    if (type === "message_start") {
+      if (typeof event.message?.id === "string" && event.message.id) answer.id = event.message.id
+      Object.assign(usage, event.message?.usage)
+      answer.chunk({})
+    } else if (type === "content_block_start" && event.content_block?.type === "tool_use") {
+      const block = event.content_block
+      // Some compatible providers send the whole input here instead of in deltas.
+      const whole = isObject(block.input) && Object.keys(block.input).length > 0
+      const index = answer.call(String(block.id || randomCallId("call_")), String(block.name || "tool"), whole ? JSON.stringify(block.input) : "")
+      if (!whole) calls.set(Number(event.index || 0), index)
+    } else if (type === "content_block_start" && event.content_block?.type === "text") {
+      answer.text(event.content_block.text)
+    } else if (type === "content_block_delta") {
+      const delta = isObject(event.delta) ? event.delta : {}
+      if (delta.type === "text_delta") answer.text(delta.text)
+      else if (delta.type === "thinking_delta") answer.reasoning(delta.thinking)
+      else if (delta.type === "input_json_delta" && typeof delta.partial_json === "string") {
+        const index = calls.get(Number(event.index || 0))
+        if (index !== undefined) answer.chunk({ tool_calls: [{ index, function: { arguments: delta.partial_json } }] })
+      }
+    } else if (type === "message_delta") {
+      if (event.delta?.stop_reason) stopReason = event.delta.stop_reason
+      for (const [name, value] of Object.entries(isObject(event.usage) ? event.usage : {})) if (Number(value) > 0) usage[name] = value
+    } else if (type === "message_stop") {
+      stopped = true
+      break
+    } else if (type === "error") {
+      return answer.fail(event.error?.message || event.message || "Anthropic stream error")
+    }
+    await drained(res)
+  }
+  if (!stopped && !stopReason) return answer.fail(CUT_OFF)
+  answer.finish(mapAnthropicStopReason(stopReason, answer.calls > 0), anthropicUsage(usage))
+}
+
+function writeGeminiParts(answer, payload) {
+  const candidate = isObject(payload.candidates?.[0]) ? payload.candidates[0] : {}
+  for (const part of Array.isArray(candidate.content?.parts) ? candidate.content.parts : []) {
+    if (!isObject(part)) continue
+    if (typeof part.text === "string") {
+      if (part.thought === true) answer.reasoning(part.text)
+      else answer.text(part.text)
+    }
+    if (part.inlineData?.data && part.thought !== true) answer.image(`data:${part.inlineData.mimeType || "image/png"};base64,${part.inlineData.data}`)
+    if (part.functionCall) answer.call(geminiCallId(part), String(part.functionCall.name || "tool"), JSON.stringify(part.functionCall.args ?? {}))
+  }
+  return String(candidate.finishReason || "").toUpperCase()
+}
+
+async function relayGeminiStream(upstream, answer, res) {
+  let reason = ""
+  let usage = geminiUsage()
+  for await (const frame of readSseFrames(upstream.body)) {
+    if (res.writableEnded || res.destroyed) return
+    const event = parseJsonSafe(frame.data)
+    if (!isObject(event)) continue
+    if (event.error) return answer.fail(event.error.message || "Gemini stream error")
+    if (event.usageMetadata) usage = geminiUsage(event.usageMetadata)
+    reason = writeGeminiParts(answer, event) || reason
+    const failure = geminiFailure(event, "", true)
+    if (failure) return answer.fail(failure, 400, "content_filter")
+    await drained(res)
+  }
+  if (!reason) return answer.fail(CUT_OFF)
+  const failure = geminiFailure(undefined, reason, answer.hasOutput)
+  if (failure) return answer.fail(failure)
+  answer.finish(mapGeminiFinishReason(reason, answer.calls > 0), usage)
+}
+
+/**
+ * Copies an upstream answer as it is, without letting a broken one look finished.
+ * `requiredEnd` is the event that closes a complete stream in that format.
+ */
+export async function relayRawResponse({ upstream, res, stream, controller, debug, errorFrame, requiredEnd = "" }) {
+  res.writeHead(upstream.status, {
+    "content-type": upstream.headers.get("content-type") || "application/json",
+    "cache-control": stream ? "no-cache, no-transform" : "no-store",
+  })
+  if (!upstream.body) {
+    res.end()
+    return
+  }
+  let tail = ""
+  let complete = !stream || !requiredEnd
   try {
-    for await (const frame of readSseFrames(upstream.body)) {
-      if (res.writableEnded || res.destroyed) break
-      const data = frame.data.trim()
-      if (!data || data === "[DONE]") continue
-      const event = parseJsonSafe(data)
-      if (!event || typeof event !== "object") continue
-      if (event.error) {
-        const message = event.error.message || "Gemini stream error"
-        startStream()
-        writeChunk(res, { error: { message: String(message), type: "upstream_error" } })
-        writeChunk(res, "[DONE]")
-        if (!res.writableEnded) res.end()
-        finished = true
-        break
+    for await (const value of upstream.body) {
+      if (res.writableEnded || res.destroyed) return
+      if (!complete) {
+        const text = tail + Buffer.from(value).toString("latin1")
+        complete = text.includes(requiredEnd)
+        tail = text.slice(-requiredEnd.length)
       }
-      if (event.usageMetadata) usage = geminiUsage(event.usageMetadata)
-      const candidate = Array.isArray(event.candidates) ? event.candidates[0] : undefined
-      if (candidate?.finishReason) finishReasonRaw = candidate.finishReason
-      const parts = Array.isArray(candidate?.content?.parts) ? candidate.content.parts : []
-      for (const part of parts) {
-        if (!part || typeof part !== "object") continue
-        if (typeof part.text === "string" && part.text) {
-          ensureStarted()
-          if (part.thought === true) sendDelta({ reasoning_content: part.text })
-          else sendDelta({ content: part.text })
-        }
-        if (part.functionCall) {
-          ensureStarted()
-          sawToolCall = true
-          const toolIndex = nextToolIndex++
-          sendDelta({
-            tool_calls: [
-              {
-                index: toolIndex,
-                id: randomCallId("call_"),
-                type: "function",
-                function: {
-                  name: String(part.functionCall.name || "tool"),
-                  arguments: JSON.stringify(part.functionCall.args ?? {}),
-                },
-              },
-            ],
-          })
-        }
-      }
+      res.write(value)
+      await drained(res)
     }
-    finalize()
+    res.end(complete ? undefined : `\n\n${errorFrame(CUT_OFF)}`)
   } catch (error) {
-    if (controller?.signal?.aborted) return
-    debug?.("gemini stream error", error instanceof Error ? error.message : String(error))
-    if (!res.writableEnded) {
-      if (!res.headersSent) {
-        sendJson(res, 502, { error: { message: `Gemini stream ended unexpectedly: ${error instanceof Error ? error.message : String(error)}`, type: "upstream_error" } })
-      } else {
-        writeChunk(res, { error: { message: error instanceof Error ? error.message : String(error), type: "upstream_error" } })
-        writeChunk(res, "[DONE]")
-        res.end()
-      }
-    }
+    if (controller?.signal?.aborted || res.destroyed) return
+    const message = error instanceof Error ? error.message : String(error)
+    debug?.("stream relay ended", message)
+    if (stream) res.end(`\n\n${errorFrame(`${CUT_OFF}: ${message}`)}`)
+    else res.destroy()
   }
 }
 
@@ -1108,69 +1057,39 @@ export async function relayUpstreamResponse({ descriptor, requestBody, upstream,
       res.end(text)
       return
     }
-    sendJson(res, upstream.status, {
-      error: {
-        message: upstreamErrorMessage(text, descriptor.protocol),
-        type: "upstream_error",
-      },
-    })
+    sendJson(res, upstream.status, { error: { message: upstreamErrorMessage(text), type: "upstream_error" } })
     return
   }
 
-  if (descriptor.protocol === "anthropic-messages") {
-    if (isStream(requestBody)) {
-      await relayAnthropicStream({ upstream, requestedModel: descriptor.id, res, controller, debug })
-      return
-    }
-    const payload = await upstream.json().catch(() => undefined)
-    if (!payload) {
-      sendJson(res, 502, { error: { message: "Anthropic provider returned an invalid JSON response", type: "upstream_error" } })
-      return
-    }
-    sendJson(res, 200, convertAnthropicResponse(payload, descriptor.id))
+  const stream = isStream(requestBody)
+  if (descriptor.protocol !== "anthropic-messages" && descriptor.protocol !== "google-gemini") {
+    const errorFrame = (message) => `data: ${JSON.stringify({ error: { message, type: "upstream_error" } })}\n\ndata: [DONE]\n\n`
+    await relayRawResponse({ upstream, res, stream, controller, debug, errorFrame })
     return
   }
 
-  if (descriptor.protocol === "google-gemini") {
-    if (isStream(requestBody)) {
-      await relayGeminiStream({ upstream, requestedModel: descriptor.id, res, controller, debug })
-      return
-    }
-    const payload = await upstream.json().catch(() => undefined)
-    if (!payload) {
-      sendJson(res, 502, { error: { message: "Gemini provider returned an invalid JSON response", type: "upstream_error" } })
-      return
-    }
-    sendJson(res, 200, convertGeminiResponse(payload, descriptor.id))
-    return
-  }
-
-  const contentType = upstream.headers.get("content-type") || "application/json"
-  res.writeHead(upstream.status, {
-    "content-type": contentType,
-    "cache-control": isStream(requestBody) ? "no-cache, no-transform" : "no-store",
-  })
-  if (!upstream.body) {
-    res.end()
-    return
-  }
-  const reader = upstream.body.getReader()
+  const anthropic = descriptor.protocol === "anthropic-messages"
+  const answer = new ChatAnswer(res, descriptor.id, stream)
   try {
-    while (true) {
-      if (res.writableEnded || res.destroyed) break
-      const { done, value } = await reader.read()
-      if (done) break
-      if (!value || value.byteLength === 0) continue
-      if (!(await writeWithBackpressure(res, value))) break
+    if (stream) {
+      await (anthropic ? relayAnthropicStream : relayGeminiStream)(upstream, answer, res)
+      return
     }
+    const payload = await upstream.json().catch(() => undefined)
+    if (!isObject(payload)) return answer.fail(`${anthropic ? "Anthropic" : "Gemini"} provider returned an invalid JSON response`)
+    if (anthropic) {
+      if (typeof payload.id === "string" && payload.id) answer.id = payload.id
+      writeAnthropicBlocks(answer, payload.content)
+      return answer.finish(mapAnthropicStopReason(payload.stop_reason, answer.calls > 0), anthropicUsage(payload.usage))
+    }
+    const reason = writeGeminiParts(answer, payload)
+    const failure = geminiFailure(payload, reason, answer.hasOutput)
+    if (failure) return answer.fail(failure, payload.promptFeedback?.blockReason ? 400 : 502, "content_filter")
+    answer.finish(mapGeminiFinishReason(reason, answer.calls > 0), geminiUsage(payload.usageMetadata))
   } catch (error) {
-    if (!controller?.signal?.aborted) {
-      debug?.("stream relay ended", error instanceof Error ? error.message : String(error))
-    }
-  } finally {
-    try {
-      await reader.cancel()
-    } catch {}
-    if (!res.writableEnded) res.end()
+    if (controller?.signal?.aborted) return
+    const message = error instanceof Error ? error.message : String(error)
+    debug?.(`${descriptor.protocol} stream error`, message)
+    answer.fail(`${anthropic ? "Anthropic" : "Gemini"} stream ended unexpectedly: ${message}`)
   }
 }

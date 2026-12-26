@@ -93,6 +93,9 @@ function parseShim(file, args, depth) {
   }
   for (const candidate of candidates) {
     if (!isFile(candidate)) continue
+    // npm shims mention a node.exe next to them before the script it runs.
+    // That is the interpreter, never the target.
+    if (/^node\.exe$/i.test(path.basename(candidate))) continue
     if (/\.(?:exe|com)$/i.test(candidate)) return { command: candidate, args }
     if (/\.(?:js|cjs|mjs)$/i.test(candidate)) return nodeTarget(candidate, args)
     if (/\.(?:cmd|bat)$/i.test(candidate) && depth < 4) {

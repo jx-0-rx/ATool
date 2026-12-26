@@ -12,8 +12,11 @@
 import crypto from "node:crypto"
 import path from "node:path"
 import { readSseFrames, sendJson, writeChunk } from "./opencode-gateway-adapters.mjs"
+import { drained, responseFormatNote } from "./content-parts.mjs"
 
-const DEFAULT_TIMEOUT_MS = 180_000
+// Time without any event from the session, not the length of the whole answer.
+const IDLE_TIMEOUT_MS = 180_000
+const SETUP_TIMEOUT_MS = 60_000
 const STEP_END_GRACE_MS = 2_000
 const EVENT_TYPES = [
   "session.text.delta",
@@ -108,10 +111,13 @@ function toOpenAIUsage(tokens) {
   const output = Number(tokens?.output ?? 0) || 0
   const reasoning = Number(tokens?.reasoning ?? 0) || 0
   const cacheRead = Number(tokens?.cache?.read ?? 0) || 0
+  // OpenCode counts cached input and reasoning apart; Chat Completions includes them.
+  const prompt = input + cacheRead + (Number(tokens?.cache?.write ?? 0) || 0)
+  const completion = output + reasoning
   return {
-    prompt_tokens: input,
-    completion_tokens: output,
-    total_tokens: input + output,
+    prompt_tokens: prompt,
+    completion_tokens: completion,
+    total_tokens: prompt + completion,
     prompt_tokens_details: { cached_tokens: cacheRead },
     completion_tokens_details: { reasoning_tokens: reasoning },
   }
@@ -151,8 +157,17 @@ export async function handleOpenCodeHarnessChat({ entry, body, res, service, sig
       ? env.ATOOL_OPENCODE_GATEWAY_WORKDIR.trim()
       : process.cwd()
 
-  const timeoutSignal = AbortSignal.timeout(DEFAULT_TIMEOUT_MS)
-  const combinedSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal
+  const work = new AbortController()
+  const stopWork = () => work.abort()
+  if (signal?.aborted) stopWork()
+  else signal?.addEventListener("abort", stopWork, { once: true })
+  let idleTimer = setTimeout(stopWork, SETUP_TIMEOUT_MS)
+  idleTimer.unref?.()
+  const combinedSignal = work.signal
+  const release = () => {
+    clearTimeout(idleTimer)
+    signal?.removeEventListener("abort", stopWork)
+  }
 
   const model = {
     id: entry.upstreamId,
@@ -160,61 +175,74 @@ export async function handleOpenCodeHarnessChat({ entry, body, res, service, sig
     ...(entry.variant ? { variant: entry.variant } : {}),
   }
 
-  const created = await serviceJson(
-    service,
-    "POST",
-    "/api/session",
-    {
-      title: `ATool gateway · ${entry.providerId}/${entry.upstreamId}`,
-      model,
-      location: { directory: workdir },
-    },
-    combinedSignal,
-  )
-  if (!created.ok) {
-    throw new Error(`POST /api/session failed (${created.status}): ${String(created.text || "").slice(0, 240)}`)
-  }
-  const createdBody = created.data?.data && typeof created.data.data === "object" ? created.data.data : created.data
-  const sessionID =
-    typeof createdBody?.id === "string"
-      ? createdBody.id
-      : typeof createdBody?.sessionID === "string"
-        ? createdBody.sessionID
-        : ""
-  if (!sessionID) throw new Error("OpenCode did not return a session id")
-
   const locationQuery = `location[directory]=${encodeURIComponent(workdir)}`
-  const { tools, extraSystem } = mapToolsForPlugin(body)
-  const options = mapOptionsForPlugin(body)
+  let sessionID = ""
+  const removeSession = async () => {
+    release()
+    if (!sessionID) return
+    const cleanupSignal = AbortSignal.timeout(3_000)
+    await Promise.allSettled([
+      serviceJson(
+        service,
+        "POST",
+        `/api/rpc/antigravity-local/gatewayClearContext?${locationQuery}`,
+        { input: { sessionID } },
+        cleanupSignal,
+      ),
+      serviceJson(service, "DELETE", `/api/session/${encodeURIComponent(sessionID)}`, undefined, cleanupSignal),
+    ])
+  }
 
-  const rpcSet = await serviceJson(
-    service,
-    "POST",
-    `/api/rpc/antigravity-local/gatewaySetContext?${locationQuery}`,
-    {
-      input: {
-        sessionID,
-        system: extraSystem,
-        messages,
-        tools,
-        options,
+  try {
+    // Not cancelled with the request: OpenCode could create the session anyway
+    // and nobody would know its ID to delete it.
+    const created = await serviceJson(
+      service,
+      "POST",
+      "/api/session",
+      {
+        title: `ATool gateway · ${entry.providerId}/${entry.upstreamId}`,
+        model,
+        location: { directory: workdir },
       },
-    },
-    combinedSignal,
-  )
+      AbortSignal.timeout(SETUP_TIMEOUT_MS),
+    )
+    if (!created.ok) {
+      throw new Error(`POST /api/session failed (${created.status}): ${String(created.text || "").slice(0, 240)}`)
+    }
+    const createdBody = created.data?.data && typeof created.data.data === "object" ? created.data.data : created.data
+    sessionID = [createdBody?.id, createdBody?.sessionID].find((value) => typeof value === "string") || ""
+    if (!sessionID) throw new Error("OpenCode did not return a session id")
 
-  if (!rpcSet.ok) {
-    // Clean up session before letting caller fall back if the plugin RPC is unavailable.
-    await serviceJson(service, "DELETE", `/api/session/${encodeURIComponent(sessionID)}`).catch(() => {})
-    if (rpcSet.status === 404 || rpcSet.status === 400 || rpcSet.status === 501) {
+    const { tools, extraSystem } = mapToolsForPlugin(body)
+    const formatNote = responseFormatNote(body?.response_format)
+    if (formatNote) extraSystem.push(formatNote)
+    const rpcSet = await serviceJson(
+      service,
+      "POST",
+      `/api/rpc/antigravity-local/gatewaySetContext?${locationQuery}`,
+      { input: { sessionID, system: extraSystem, messages, tools, options: mapOptionsForPlugin(body) } },
+      combinedSignal,
+    )
+    if (!rpcSet.ok) {
+      if (rpcSet.status !== 404 && rpcSet.status !== 400 && rpcSet.status !== 501) {
+        throw new Error(`gatewaySetContext failed (${rpcSet.status}): ${String(rpcSet.text || "").slice(0, 240)}`)
+      }
       debug?.("opencode-harness rpc unavailable, falling back", {
         status: rpcSet.status,
         detail: String(rpcSet.text || "").slice(0, 200),
       })
+      await removeSession()
       return { handled: false }
     }
-    throw new Error(`gatewaySetContext failed (${rpcSet.status}): ${String(rpcSet.text || "").slice(0, 240)}`)
+  } catch (error) {
+    await removeSession()
+    if (signal?.aborted) return { handled: true }
+    throw error
   }
+  clearTimeout(idleTimer)
+  idleTimer = setTimeout(stopWork, IDLE_TIMEOUT_MS)
+  idleTimer.unref?.()
 
   const id = `chatcmpl-${crypto.randomUUID().replace(/-/g, "").slice(0, 24)}`
   const createdAt = Math.floor(Date.now() / 1000)
@@ -250,7 +278,8 @@ export async function handleOpenCodeHarnessChat({ entry, body, res, service, sig
 
   const sseController = new AbortController()
   const onAbort = () => sseController.abort()
-  combinedSignal.addEventListener("abort", onAbort, { once: true })
+  if (combinedSignal.aborted) onAbort()
+  else combinedSignal.addEventListener("abort", onAbort, { once: true })
 
   const keepAlive = setInterval(() => {
     if (!streaming || res.writableEnded || res.destroyed) return
@@ -329,6 +358,8 @@ export async function handleOpenCodeHarnessChat({ entry, body, res, service, sig
         }
         const data = event?.data
         if (!data || String(data.sessionID || "") !== sessionID) continue
+        idleTimer.refresh?.()
+        await drained(res)
 
         switch (event.type) {
           case "session.text.delta":
@@ -400,6 +431,13 @@ export async function handleOpenCodeHarnessChat({ entry, body, res, service, sig
 
     if (stepFailure) {
       throw new Error(stepFailure)
+    }
+    if (!stepDone && !interrupted) {
+      throw new Error(
+        combinedSignal.aborted
+          ? `OpenCode sent nothing for ${IDLE_TIMEOUT_MS / 1000}s`
+          : "OpenCode closed the connection before the answer was complete",
+      )
     }
 
     // If any tool name was not seen in tool.input.started, resolve it from the assistant message.
@@ -500,16 +538,6 @@ export async function handleOpenCodeHarnessChat({ entry, body, res, service, sig
     clearInterval(keepAlive)
     combinedSignal.removeEventListener("abort", onAbort)
     sseController.abort()
-    const cleanupSignal = AbortSignal.timeout(3_000)
-    await Promise.allSettled([
-      serviceJson(
-        service,
-        "POST",
-        `/api/rpc/antigravity-local/gatewayClearContext?${locationQuery}`,
-        { input: { sessionID } },
-        cleanupSignal,
-      ),
-      serviceJson(service, "DELETE", `/api/session/${encodeURIComponent(sessionID)}`, undefined, cleanupSignal),
-    ])
+    await removeSession()
   }
 }

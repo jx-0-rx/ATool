@@ -620,6 +620,10 @@ export class SessionSyncWatcher {
     }
     const sessions = this.cachedSessions ?? []
     const sessionsByKey = new Map(sessions.map((session) => [sessionSyncLinkKey(session.store, session.id), session]))
+    // Deleted conversations would otherwise stay in memory while OpenCode runs.
+    for (const map of [this.lastFingerprints, this.lastAgyActivityAt, this.lastConflictToastAt, this.lastDeferredToastAt, this.pendingUpdates, this.newCandidates]) {
+      for (const key of map.keys()) if (!sessionsByKey.has(key)) map.delete(key)
+    }
     const now = this.now()
     const overwrite = state.overwrite === true
 

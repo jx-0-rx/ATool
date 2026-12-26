@@ -15,13 +15,14 @@ import crypto from "node:crypto"
 import { spawn } from "node:child_process"
 import { resolveCodexBinary, runCodexExecTurn, spawnCodexProcess } from "./codex-runtime.mjs"
 import { sendJson, writeChunk } from "./opencode-gateway-adapters.mjs"
+import { attachmentAsText, readParts, requestedSchema, responseFormatNote, textOf, toDataUrl, TOOL_ATTACHMENTS_TEXT } from "./content-parts.mjs"
 
 const DEFAULT_TIMEOUT_SEC = 180
 const SESSION_IDLE_TTL_MS = 10 * 60_000
-const MAX_SESSIONS = 16
+const MAX_SESSIONS = 32
+const MAX_IDLE_SESSIONS = 6
 const PARALLEL_TOOL_FLUSH_FALLBACK_MS = 250
 const DEFAULT_BASE_INSTRUCTIONS = "You are a helpful assistant."
-const TOOL_IMAGE_MARKER = "Images returned by the tool calls above:"
 
 function hashJson(value) {
   return crypto.createHash("sha256").update(JSON.stringify(value)).digest("hex").slice(0, 24)
@@ -38,71 +39,22 @@ function killProcess(child) {
   } catch {}
 }
 
-function textFromContent(content) {
-  if (typeof content === "string") return content
-  if (Array.isArray(content)) {
-    const parts = []
-    for (const part of content) {
-      if (typeof part === "string") parts.push(part)
-      else if (part && typeof part === "object") {
-        if ((part.type === "text" || part.type === "input_text") && typeof part.text === "string") {
-          parts.push(part.text)
-        } else if (part.type === "tool_result" && typeof part.content === "string") {
-          parts.push(part.content)
-        }
-      }
-    }
-    return parts.join("\n")
-  }
-  if (content && typeof content === "object") return JSON.stringify(content)
-  return ""
+function textInput(text) {
+  return { type: "text", text, text_elements: [] }
 }
 
-function imageUrlsFromContent(content) {
-  if (!Array.isArray(content)) return []
-  const urls = []
-  for (const part of content) {
-    if (!part || typeof part !== "object") continue
-    if (part.type === "image_url") {
-      const url = typeof part.image_url === "string" ? part.image_url : part.image_url?.url
-      if (typeof url === "string" && url.trim()) urls.push(url.trim())
-    } else if (part.type === "input_image" && typeof part.image_url === "string" && part.image_url.trim()) {
-      urls.push(part.image_url.trim())
-    }
+/** Codex takes text and images; audio only in models that declare it. */
+function toUserInput(part, audio) {
+  if (part.kind === "text") return textInput(part.text)
+  if (part.kind === "image" && toDataUrl(part)) {
+    return { type: "image", url: toDataUrl(part), ...(part.detail ? { detail: part.detail } : {}) }
   }
-  return urls
+  if (part.kind === "audio" && audio && toDataUrl(part)) return { type: "audio", url: toDataUrl(part) }
+  return textInput(attachmentAsText(part))
 }
 
-function toUserInputs(content) {
-  const inputs = []
-  if (typeof content === "string") {
-    if (content) inputs.push({ type: "text", text: content, text_elements: [] })
-    return inputs
-  }
-  if (!Array.isArray(content)) {
-    const text = textFromContent(content)
-    if (text) inputs.push({ type: "text", text, text_elements: [] })
-    return inputs
-  }
-  for (const part of content) {
-    if (typeof part === "string") {
-      if (part) inputs.push({ type: "text", text: part, text_elements: [] })
-      continue
-    }
-    if (!part || typeof part !== "object") continue
-    if ((part.type === "text" || part.type === "input_text") && typeof part.text === "string" && part.text) {
-      inputs.push({ type: "text", text: part.text, text_elements: [] })
-    } else if (part.type === "image_url") {
-      const url = typeof part.image_url === "string" ? part.image_url : part.image_url?.url
-      if (typeof url === "string" && url.trim()) {
-        const detail = typeof part.image_url === "object" && typeof part.image_url?.detail === "string" ? part.image_url.detail : undefined
-        inputs.push(detail ? { type: "image", url: url.trim(), detail } : { type: "image", url: url.trim() })
-      }
-    } else if (part.type === "input_image" && typeof part.image_url === "string" && part.image_url.trim()) {
-      inputs.push({ type: "image", url: part.image_url.trim() })
-    }
-  }
-  return inputs
+function toUserInputs(content, audio) {
+  return readParts(content).map((part) => toUserInput(part, audio))
 }
 
 function extractInstructions(messages, toolChoiceNote = "") {
@@ -111,10 +63,10 @@ function extractInstructions(messages, toolChoiceNote = "") {
   for (const message of Array.isArray(messages) ? messages : []) {
     if (!message || typeof message !== "object") continue
     if (message.role === "system") {
-      const text = textFromContent(message.content).trim()
+      const text = textOf(message.content).trim()
       if (text) systemParts.push(text)
     } else if (message.role === "developer") {
-      const text = textFromContent(message.content).trim()
+      const text = textOf(message.content).trim()
       if (text) developerParts.push(text)
     }
   }
@@ -158,12 +110,23 @@ function mapDynamicTools(body) {
   return { dynamicTools, toolChoiceNote }
 }
 
+/** Earlier turns as text, plus their attachments in the order they are mentioned. */
 function formatTranscriptHistory(messages) {
   const lines = []
+  const attachments = []
+  const textWithMarks = (content) =>
+    readParts(content)
+      .map((part) => {
+        if (part.kind !== "image" && part.kind !== "audio") return attachmentAsText(part)
+        attachments.push(part)
+        return `[${part.kind} ${attachments.length}, attached below]`
+      })
+      .join("\n")
+      .trim()
   for (const message of messages) {
     if (!message || typeof message !== "object") continue
     if (message.role === "system" || message.role === "developer") continue
-    const text = textFromContent(message.content).trim()
+    const text = textWithMarks(message.content)
     if (message.role === "assistant") {
       const calls = Array.isArray(message.tool_calls) ? message.tool_calls : []
       const parts = []
@@ -175,63 +138,57 @@ function formatTranscriptHistory(messages) {
       }
       if (parts.length > 0) lines.push(`Assistant: ${parts.join("\n")}`)
     } else if (message.role === "tool") {
-      const id = message.tool_call_id ? ` ${message.tool_call_id}` : ""
-      if (text) lines.push(`ToolResult(${id.trim() || "tool"}): ${text}`)
+      if (text) lines.push(`ToolResult(${message.tool_call_id || "tool"}): ${text}`)
     } else if (text) {
       lines.push(`User: ${text}`)
     }
   }
-  return lines.join("\n\n")
+  return { text: lines.join("\n\n"), attachments }
 }
 
-function buildInitialTurnInput(messages) {
-  const conversation = (Array.isArray(messages) ? messages : []).filter(
+function buildInitialTurnInput(messages, audio) {
+  const conversation = messages.filter(
     (message) => message && typeof message === "object" && message.role !== "system" && message.role !== "developer",
   )
-  if (conversation.length === 0) return []
-  if (conversation.length === 1 && conversation[0].role === "user") {
-    return toUserInputs(conversation[0].content)
-  }
-  const last = conversation.at(-1)
-  if (last?.role === "user") {
-    const priorText = formatTranscriptHistory(conversation.slice(0, -1))
-    const latestInputs = toUserInputs(last.content)
-    const inputs = []
-    if (priorText) {
-      inputs.push({
-        type: "text",
-        text: `Prior conversation history:\n\n${priorText}\n\nLatest user message:`,
-        text_elements: [],
-      })
-    }
-    inputs.push(...latestInputs)
-    return inputs
-  }
-  const transcript = formatTranscriptHistory(conversation)
-  return transcript ? [{ type: "text", text: transcript, text_elements: [] }] : []
+  const latest = conversation.at(-1)?.role === "user" ? conversation.pop() : undefined
+  const latestInputs = latest ? toUserInputs(latest.content, audio) : []
+  if (conversation.length === 0) return latestInputs
+  const prior = formatTranscriptHistory(conversation)
+  const attachments = prior.attachments.map((part) => toUserInput(part, audio))
+  if (!latest) return prior.text ? [textInput(prior.text), ...attachments] : []
+  if (!prior.text) return latestInputs
+  return [
+    textInput(`Prior conversation history:\n\n${prior.text}${attachments.length > 0 ? "" : "\n\nLatest user message:"}`),
+    ...attachments,
+    ...(attachments.length > 0 ? [textInput("Latest user message:")] : []),
+    ...latestInputs,
+  ]
 }
 
+/** Tool results at the end of the conversation, with anything the user sent after them. */
 function extractTrailingToolBatch(messages) {
-  const list = Array.isArray(messages) ? messages : []
-  if (list.length === 0) return null
-  let end = list.length - 1
-  let attachedImages = []
-  const last = list[end]
-  if (last?.role === "user" && Array.isArray(last.content)) {
-    const text = textFromContent(last.content)
-    const images = imageUrlsFromContent(last.content)
-    if (images.length > 0 && text.includes(TOOL_IMAGE_MARKER)) {
-      attachedImages = images
-      end -= 1
-    }
-  }
-  const toolMessages = []
-  while (end >= 0 && list[end]?.role === "tool") {
-    toolMessages.unshift(list[end])
+  let end = messages.length - 1
+  const extraParts = []
+  while (end >= 0 && messages[end]?.role === "user") {
+    extraParts.unshift(...readParts(messages[end].content).filter((part) => part.text !== TOOL_ATTACHMENTS_TEXT))
     end -= 1
   }
-  if (toolMessages.length === 0) return null
-  return { toolMessages, attachedImages }
+  const toolMessages = []
+  while (end >= 0 && messages[end]?.role === "tool") {
+    toolMessages.unshift(messages[end])
+    end -= 1
+  }
+  return toolMessages.length > 0 ? { toolMessages, extraParts } : null
+}
+
+/** Identifies the conversation a thread belongs to, not just its length. */
+function conversationMark(messages) {
+  const first = messages.find((message) => message?.role === "user")
+  return hashJson(readParts(first?.content).map(attachmentAsText))
+}
+
+function plainWords(text) {
+  return String(text || "").replace(/\s+/g, " ").trim()
 }
 
 function toOpenAIUsage(tokenUsage) {
@@ -252,8 +209,8 @@ function toOpenAIUsage(tokenUsage) {
 
 function normalizeEffort(value) {
   const raw = String(value || "").trim().toLowerCase()
-  if (["none", "minimal", "low", "medium", "high", "xhigh"].includes(raw)) return raw
-  return undefined
+  // Codex defines its own levels per model and rejects unknown ones by itself.
+  return /^[a-z]{2,12}$/.test(raw) ? raw : undefined
 }
 
 class CodexAppServerSession {
@@ -277,6 +234,8 @@ class CodexAppServerSession {
     this.busy = false
     this.closed = false
     this.messageCount = 0
+    this.conversation = ""
+    this.lastAnswer = ""
     this.lastUsedAt = Date.now()
   }
 
@@ -316,6 +275,7 @@ class CodexAppServerSession {
   }
 
   async start() {
+    if (this.closed) throw new Error("Codex session closed")
     const binary = resolveCodexBinary(this.env)
     this.child = spawnCodexProcess(binary, ["app-server", "--stdio"], {
       env: this.env,
@@ -434,6 +394,7 @@ class CodexAppServerSession {
   onServerNotification(msg) {
     const step = this.activeStep
     if (!step) return
+    step.timer?.refresh?.()
     const params = msg.params || {}
     switch (msg.method) {
       case "item/agentMessage/delta":
@@ -537,8 +498,9 @@ class CodexAppServerSession {
         onAbort: null,
         signal,
       }
+      // Long answers are fine; the limit is the time without any sign of life.
       step.timer = setTimeout(() => {
-        this.finishStepError(new Error(`Codex did not finish within ${timeoutSec}s`))
+        this.finishStepError(new Error(`Codex sent nothing for ${timeoutSec}s`))
         this.close()
       }, Math.max(10, Number(timeoutSec) || DEFAULT_TIMEOUT_SEC) * 1000)
       step.timer.unref?.()
@@ -677,18 +639,21 @@ class CodexHarnessPool {
     session.close()
   }
 
-  evictIfNeeded() {
-    if (this.sessionsByKey.size < MAX_SESSIONS) return
-    let oldestKey = ""
-    let oldest = null
-    for (const [key, session] of this.sessionsByKey) {
-      if (session.busy) continue
-      if (!oldest || session.lastUsedAt < oldest.lastUsedAt) {
-        oldest = session
-        oldestKey = key
-      }
+  /** Closes the oldest idle threads: every one is a whole Codex process. */
+  evictIdle(limit = MAX_IDLE_SESSIONS) {
+    // Threads waiting for their tool results only count when there is no room left.
+    const idle = [...this.sessionsByKey].filter(([, session]) => !session.busy && (limit === 0 || session.pendingToolCalls.size === 0))
+    idle.sort((a, b) => a[1].lastUsedAt - b[1].lastUsedAt)
+    for (const [key, session] of idle.slice(0, Math.max(0, idle.length - limit))) this.dropSession(key, session)
+  }
+
+  /** Registers the thread before it starts so it can always be found and closed. */
+  add(session) {
+    if (this.sessionsByKey.size >= MAX_SESSIONS) this.evictIdle(0)
+    if (this.sessionsByKey.size >= MAX_SESSIONS) {
+      throw Object.assign(new Error(`too many Codex answers at the same time (limit ${MAX_SESSIONS}); try again in a moment`), { status: 503 })
     }
-    if (oldest) this.dropSession(oldestKey, oldest)
+    this.sessionsByKey.set(session.sessionKey, session)
   }
 
   registerPendingCalls(session) {
@@ -728,15 +693,18 @@ export function closeAllCodexHarnessSessions() {
   pool.closeAll()
 }
 
-function buildToolCallContentItems(message, extraImages = []) {
-  const items = []
-  const text = textFromContent(message?.content)
-  if (text) items.push({ type: "inputText", text })
-  for (const url of [...imageUrlsFromContent(message?.content), ...extraImages]) {
-    items.push({ type: "inputImage", imageUrl: url })
+function buildToolCallContentItems(message, extraParts, audio) {
+  const parts = readParts(message?.content)
+  if (extraParts.some((part) => part.kind === "text")) {
+    parts.push({ kind: "text", text: "The user sent this together with the tool results:" })
   }
-  if (items.length === 0) items.push({ type: "inputText", text: "" })
-  return items
+  const items = [...parts, ...extraParts].map((part) => {
+    const input = toUserInput(part, audio)
+    if (input.type === "image") return { type: "inputImage", imageUrl: input.url }
+    if (input.type === "audio") return { type: "inputAudio", audioUrl: input.url }
+    return { type: "inputText", text: input.text }
+  })
+  return items.length > 0 ? items : [{ type: "inputText", text: "" }]
 }
 
 function isIsolatedUnsupportedError(error) {
@@ -746,14 +714,6 @@ function isIsolatedUnsupportedError(error) {
     code === -32601 ||
     (code === -32600 && (msg.includes("isolated") || msg.includes("unknown field") || msg.includes("experimental")))
   )
-}
-
-function extractResponseSchema(body) {
-  const format = body?.response_format
-  if (format?.type === "json_schema" && format.json_schema?.schema && typeof format.json_schema.schema === "object") {
-    return format.json_schema.schema
-  }
-  return undefined
 }
 
 /**
@@ -771,17 +731,21 @@ export async function handleCodexHarnessChat({ entry, body, res, sessionId, sign
   const timeoutSec =
     Number.isFinite(rawTimeout) && rawTimeout >= 10 && rawTimeout <= 600 ? Math.round(rawTimeout) : DEFAULT_TIMEOUT_SEC
   const effort = normalizeEffort(body?.reasoning_effort || env.ATOOL_CODEX_GATEWAY_REASONING_EFFORT)
-  const outputSchema = extractResponseSchema(body)
+  const outputSchema = requestedSchema(body?.response_format)
   const { dynamicTools, toolChoiceNote } = mapDynamicTools(body)
-  const { baseInstructions, developerInstructions } = extractInstructions(messages, toolChoiceNote)
+  const audio = entry.inputs?.includes("audio") === true
+  const notes = [toolChoiceNote, outputSchema ? "" : responseFormatNote(body?.response_format)].filter(Boolean).join("\n")
+  const { baseInstructions, developerInstructions } = extractInstructions(messages, notes)
   const configHash = hashJson({ model: entry.upstreamId, baseInstructions, developerInstructions, dynamicTools })
-  const sessionKey = `${sessionId || "default"}::${entry.upstreamId}`
+  let sessionKey = `${sessionId || "default"}::${entry.upstreamId}`
+  let answer = ""
 
   const id = `chatcmpl-${crypto.randomUUID().replace(/-/g, "").slice(0, 24)}`
   const created = Math.floor(Date.now() / 1000)
   const streaming = body?.stream === true
   const message = { role: "assistant", content: "" }
   const emitDelta = (delta) => {
+    if (delta.content) answer += delta.content
     if (streaming) {
       if (!res.headersSent) {
         res.writeHead(200, {
@@ -829,12 +793,12 @@ export async function handleCodexHarnessChat({ entry, body, res, sessionId, sign
           const pending = session.pendingToolCalls.get(callId)
           if (!pending) return null
           pool.callIdToSession.delete(callId)
-          const extraImages = index === trailingTools.toolMessages.length - 1 ? trailingTools.attachedImages : []
+          const extraParts = index === trailingTools.toolMessages.length - 1 ? trailingTools.extraParts : []
           return {
             callId,
             rpcId: pending.rpcId,
-            success: true,
-            contentItems: buildToolCallContentItems(toolMsg, extraImages),
+            success: toolMsg.is_error !== true,
+            contentItems: buildToolCallContentItems(toolMsg, extraParts, audio),
           }
         })
         .filter(Boolean)
@@ -855,11 +819,14 @@ export async function handleCodexHarnessChat({ entry, body, res, sessionId, sign
         existing.pendingToolCalls.size === 0 &&
         existing.configHash === configHash &&
         messages.length === existing.messageCount + 1 &&
-        messages.at(-1)?.role === "user"
+        messages.at(-1)?.role === "user" &&
+        // Same length is not enough: another conversation can share this session ID.
+        existing.conversation === conversationMark(messages) &&
+        existing.lastAnswer === plainWords(textOf(messages.at(-2)?.content))
 
       if (canContinue) {
         session = existing
-        const input = toUserInputs(messages.at(-1).content)
+        const input = toUserInputs(messages.at(-1).content, audio)
         if (input.length === 0) {
           sendJson(res, 400, { error: { message: "User message cannot be empty", type: "invalid_request_error" } })
           return
@@ -873,8 +840,10 @@ export async function handleCodexHarnessChat({ entry, body, res, sessionId, sign
         session.messageCount = messages.length + 1
         if (result.pausedForTools) pool.registerPendingCalls(session)
       } else {
-        if (existing) pool.dropSession(sessionKey, existing)
-        pool.evictIfNeeded()
+        // Apps run side requests (titles, summaries) while the main one is still
+        // working, so a busy thread is left alone and this one gets its own.
+        if (existing?.busy) sessionKey += `::${crypto.randomUUID()}`
+        else if (existing) pool.dropSession(sessionKey, existing)
         const fresh = new CodexAppServerSession({
           sessionKey,
           model: entry.upstreamId,
@@ -885,16 +854,19 @@ export async function handleCodexHarnessChat({ entry, body, res, sessionId, sign
           env,
           debug,
         })
+        fresh.busy = true
+        pool.add(fresh)
         try {
           await fresh.start()
+          if (signal?.aborted) throw Object.assign(new Error("Request cancelled"), { aborted: true })
         } catch (startError) {
-          fresh.close()
+          pool.dropSession(sessionKey, fresh)
           if (isIsolatedUnsupportedError(startError) && dynamicTools.length === 0) {
             debug?.("codex-app-server isolated fallback to codex exec", {
               model: entry.id,
               reason: startError.message,
             })
-            const prompt = formatTranscriptHistory(messages) || baseInstructions
+            const prompt = formatTranscriptHistory(messages).text || baseInstructions
             const configuredSandbox = String(env.ATOOL_CODEX_GATEWAY_SANDBOX || "read-only").trim()
             const sandbox = ["read-only", "workspace-write", "danger-full-access"].includes(configuredSandbox)
               ? configuredSandbox
@@ -925,8 +897,7 @@ export async function handleCodexHarnessChat({ entry, body, res, sessionId, sign
         }
         if (!result) {
           session = fresh
-          pool.sessionsByKey.set(sessionKey, session)
-          const input = buildInitialTurnInput(messages)
+          const input = buildInitialTurnInput(messages, audio)
           if (input.length === 0) {
             pool.dropSession(sessionKey, session)
             sendJson(res, 400, { error: { message: "At least one user message is required", type: "invalid_request_error" } })
@@ -945,6 +916,12 @@ export async function handleCodexHarnessChat({ entry, body, res, sessionId, sign
       }
     }
 
+    if (session) {
+      session.conversation = conversationMark(messages)
+      session.lastAnswer = plainWords(answer)
+      session.busy = false
+      pool.evictIdle()
+    }
     if (signal?.aborted || res.writableEnded || res.destroyed) return
     if (streaming) {
       if (!res.headersSent) {
@@ -976,7 +953,8 @@ export async function handleCodexHarnessChat({ entry, body, res, sessionId, sign
       usage: result.usage,
     })
   } catch (error) {
-    if (session && session.closed) pool.dropSession(sessionKey, session)
+    // A thread that failed is in an unknown state and must not be reused.
+    if (session) pool.dropSession(session.sessionKey, session)
     if (signal?.aborted || error?.aborted || res.writableEnded || res.destroyed) return
     const text = error instanceof Error ? error.message : String(error)
     debug?.("codex-app-server error", { model: entry.id, error: text })
@@ -987,7 +965,7 @@ export async function handleCodexHarnessChat({ entry, body, res, sessionId, sign
       },
     }
     if (!res.headersSent) {
-      sendJson(res, Number(error?.status) === 400 ? 400 : 502, payload)
+      sendJson(res, Number(error?.status) || 502, payload)
       return
     }
     writeChunk(res, payload)

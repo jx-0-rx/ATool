@@ -124,6 +124,23 @@ function dataToBase64(data: unknown): string | undefined {
   return undefined
 }
 
+/** agy opens embedded PDFs and texts by itself, so files are sent whole. */
+function fileBlock(part: { readonly data: unknown; readonly mediaType: string; readonly filename?: string }): AcpContentBlock {
+  const mimeType = part.mediaType
+  const name = part.filename || "file"
+  const address = part.data instanceof URL ? part.data.href : typeof part.data === "string" ? part.data : ""
+  if (/^https?:\/\//i.test(address)) return { type: "resource_link", uri: address, name, mimeType }
+  const data = dataToBase64(part.data)
+  if (!data) return { type: "text", text: `[Attached file: ${name} (${mimeType})]` }
+  if (mimeType.startsWith("image/")) return { type: "image", data, mimeType }
+  if (mimeType.startsWith("audio/")) return { type: "audio", data, mimeType }
+  const uri = `attachment:///${encodeURIComponent(name)}`
+  if (mimeType.startsWith("text/")) {
+    return { type: "resource", resource: { uri, mimeType, text: Buffer.from(data, "base64").toString("utf8") } }
+  }
+  return { type: "resource", resource: { uri, mimeType, blob: data } }
+}
+
 export function buildPromptBlocks(prompt: LanguageModelV3CallOptions["prompt"]): AcpContentBlock[] {
   const messages = prompt.filter((message) => message.role !== "system")
   let lastUserIndex = messages.length - 1
@@ -135,17 +152,7 @@ export function buildPromptBlocks(prompt: LanguageModelV3CallOptions["prompt"]):
       if (part.type === "text") {
         if (part.text.length > 0) blocks.push({ type: "text", text: part.text })
       } else if (part.type === "file") {
-        if (part.mediaType.startsWith("image/")) {
-          const b64 = dataToBase64(part.data)
-          if (b64) {
-            blocks.push({ type: "image", data: b64, mimeType: part.mediaType })
-            continue
-          }
-        }
-        blocks.push({
-          type: "text",
-          text: `[Attached file: ${part.filename ?? "file"} (${part.mediaType})]`,
-        })
+        blocks.push(fileBlock(part))
       }
     }
   }
@@ -1142,6 +1149,11 @@ export class AntigravityBridge {
       if (session.attachedProc === proc) {
         session.attachedProc = undefined
         session.lastModelKey = undefined
+      }
+      // Idle sessions resume from storage, so they do not have to stay in memory.
+      if (session.acpSessionId && (!session.activeTurn || session.activeTurn.closed)) {
+        this.acpToSession.delete(session.acpSessionId)
+        this.sessions.delete(session.sessionID)
       }
     }
     await proc.dispose()

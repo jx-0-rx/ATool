@@ -13,12 +13,12 @@ const work = fs.mkdtempSync(path.join(os.tmpdir(), "atool-smoke-"))
 const fakeHome = path.join(work, "home")
 fs.mkdirSync(fakeHome, { recursive: true })
 
-function run(args) {
+function run(args, env = {}) {
   const result = spawnSync(process.execPath, [INSTALLER, ...args], {
     cwd: ROOT,
     encoding: "utf8",
     windowsHide: true,
-    env: { ...process.env, HOME: fakeHome, USERPROFILE: fakeHome, APPDATA: path.join(fakeHome, "AppData", "Roaming"), ATOOL_NO_CLI_LINK: "1" },
+    env: { ...process.env, HOME: fakeHome, USERPROFILE: fakeHome, APPDATA: path.join(fakeHome, "AppData", "Roaming"), ATOOL_NO_CLI_LINK: "1", ...env },
   })
   if (result.status !== 0) {
     throw new Error(`install.mjs ${args.join(" ")} failed (${result.status}):\n${result.stdout}\n${result.stderr}`)
@@ -392,6 +392,62 @@ assert.ok(!fs.readFileSync(path.join(providersPanel, "sidecar.json"), "utf8").in
     { KEEP_ME: "1", ANTHROPIC_MODEL: "old-model" },
     "Claude Code direct settings restored on uninstall",
   )
+  // Folders chosen with environment variables may hold the user's files: uninstall
+  // removes only what ATool made there, and nothing from a home or a real .gemini.
+  const put = (file, content = "") => {
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    fs.writeFileSync(file, content, "utf8")
+    return file
+  }
+  const shared = path.join(work, "shared")
+  const kept = [
+    put(path.join(shared, "notes.txt"), "mine"),
+    put(path.join(shared, "claude", "mine.txt"), "mine"),
+    put(path.join(work, "google", "notes.txt"), "mine"),
+    put(path.join(fakeHome, "documents", "mine.txt"), "mine"),
+    put(path.join(fakeHome, ".gemini", "antigravity-cli", "conversation.db"), "mine"),
+    put(path.join(fakeHome, ".gemini", "GEMINI.md"), "mine"),
+  ]
+  const gone = [
+    put(path.join(shared, "links.json"), '{"links":[]}'),
+    put(path.join(shared, "claude", "listening", "abc")),
+    put(path.join(work, "google", "config", "config.json"), "{}"),
+    put(path.join(work, "state", "atool-codex-turns", "turn.json"), "{}"),
+    path.join(work, "google", "antigravity-cli"),
+  ]
+  fs.symlinkSync(path.join(fakeHome, ".gemini", "antigravity-cli"), gone.at(-1), process.platform === "win32" ? "junction" : "dir")
+  const gatewayState = put(path.join(work, "state", "gateway.json"), JSON.stringify({ token: "atool-oc-custom" }))
+  const agyConfig = put(path.join(work, "agy", "config", "config.json"), JSON.stringify({
+    keep: "yes", gateway: { enabled: true, url: "http://127.0.0.1:8788", apiKey: "atool-oc-custom" }, models: {},
+  }))
+  const customEnv = { ATOOL_OPENCODE_GATEWAY_STATE: gatewayState, ATOOL_ANTIGRAVITY_CONFIG: agyConfig }
+  const customConfig = path.join(work, "config-custom")
+  fs.mkdirSync(customConfig, { recursive: true })
+  run(["uninstall", "--config-dir", customConfig, "--no-reload"], {
+    ...customEnv, ATOOL_CONVERSATIONS_DIR: shared, ATOOL_ANTIGRAVITY_GOOGLE_DIR: path.join(work, "google"),
+  })
+  for (const file of gone) assert.ok(!fs.lstatSync(file, { throwIfNoEntry: false }), `removed on uninstall: ${file}`)
+  assert.ok(!fs.existsSync(gatewayState), "custom gateway state removed on uninstall")
+  assert.deepEqual(JSON.parse(fs.readFileSync(agyConfig, "utf8")), { keep: "yes" }, "custom Antigravity config restored on uninstall")
+  for (const dir of [fakeHome, path.dirname(fakeHome), path.parse(fakeHome).root, path.join(fakeHome, ".gemini"), customConfig]) {
+    const guarded = run(["uninstall", "--config-dir", customConfig, "--no-reload"], { ATOOL_CONVERSATIONS_DIR: dir, ATOOL_ANTIGRAVITY_GOOGLE_DIR: dir })
+    assert.match(guarded.stdout, /also holds other files/, dir)
+  }
+  for (const file of kept) assert.equal(fs.readFileSync(file, "utf8"), "mine", `kept on uninstall: ${file}`)
+
+  // Bridge files stay valid JSON, and the hook runs, when the home folder has unusual characters.
+  if (process.platform !== "win32") {
+    const oddHome = path.join(work, 'odd "home" $HOME `id`')
+    const oddConfig = path.join(oddHome, "config")
+    fs.mkdirSync(oddConfig, { recursive: true })
+    run(["install", "--config-dir", oddConfig, "--no-reload"], { HOME: oddHome, USERPROFILE: oddHome, CODEX_HOME: path.join(oddHome, ".codex") })
+    const oddBridge = path.join(oddHome, ".gemini", "config", "plugins", "atool-opencode-bridge")
+    const sidecar = JSON.parse(fs.readFileSync(path.join(oddBridge, "sidecars", "atool_providers", "sidecar.json"), "utf8"))
+    assert.ok(fs.existsSync(sidecar.env.ATOOL_GATEWAY_SCRIPT), sidecar.env.ATOOL_GATEWAY_SCRIPT)
+    const hook = JSON.parse(fs.readFileSync(path.join(oddBridge, "hooks.json"), "utf8"))["atool-conversations"].PreInvocation[0].command
+    const hookRun = spawnSync("/bin/sh", ["-c", hook], { input: "{}", encoding: "utf8", env: { ...process.env, PATH: `${path.dirname(process.execPath)}:${process.env.PATH}` } })
+    assert.equal(hookRun.stdout, "{}", hookRun.stderr)
+  }
   console.log("SMOKE OK", process.platform)
 } finally {
   fs.rmSync(work, { recursive: true, force: true })

@@ -117,6 +117,29 @@ function isGitHubHost(hostname) {
   return hostname === "github.com" || hostname === "api.github.com" || hostname.endsWith(".githubusercontent.com")
 }
 
+/** Reads a response body, stopping as soon as it exceeds maxBytes. */
+export async function readLimitedBody(response, maxBytes, label = "Release response") {
+  const reader = response.body?.getReader?.()
+  if (!reader) {
+    // No body, or a custom fetch without streams.
+    const buffer = Buffer.from(await response.arrayBuffer())
+    if (buffer.length > maxBytes) throw new Error(`${label} exceeds ${maxBytes} bytes`)
+    return buffer
+  }
+  const chunks = []
+  let size = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) return Buffer.concat(chunks, size)
+    size += value.byteLength
+    if (size > maxBytes) {
+      await reader.cancel().catch(() => {})
+      throw new Error(`${label} exceeds ${maxBytes} bytes`)
+    }
+    chunks.push(value)
+  }
+}
+
 async function fetchLimited(url, { env = process.env, maxBytes = MAX_METADATA_BYTES, headers = {}, timeoutMs = 60_000 } = {}) {
   if (typeof fetch !== "function") throw new Error("Node.js 18+ with fetch is required to download releases")
   let current = assertSecureUrl(url)
@@ -151,22 +174,20 @@ async function fetchLimited(url, { env = process.env, maxBytes = MAX_METADATA_BY
       throw new Error(`Release response exceeds ${maxBytes} bytes`)
     }
     if (!response.ok) {
-      const text = await response.text().catch(() => "")
+      const text = await readLimitedBody(response, MAX_CHECKSUM_BYTES).then(String, () => "")
       throw new Error(`Release request failed with HTTP ${response.status}${text ? `: ${text.slice(0, 200)}` : ""}`)
     }
-    const buffer = Buffer.from(await response.arrayBuffer())
-    if (buffer.length > maxBytes) throw new Error(`Release response exceeds ${maxBytes} bytes`)
-    return buffer
+    return await readLimitedBody(response, maxBytes)
   }
 }
 
 export async function fetchRelease({ env = process.env, tag = "", releaseApiUrl = "" } = {}) {
-  const requestedTag = String(tag || "").trim()
-  const configured = String(releaseApiUrl || env.ATOOL_RELEASE_API_URL?.trim() || "").trim()
-  const apiUrl =
-    requestedTag && !releaseApiUrl
-      ? `https://api.github.com/repos/${REPO}/releases/tags/${encodeURIComponent(requestedTag.startsWith("v") ? requestedTag : `v${requestedTag}`)}`
-      : configured || DEFAULT_RELEASE_API_URL
+  const rawTag = String(tag || "").trim()
+  const requestedTag = rawTag && !/^v/i.test(rawTag) ? `v${rawTag}` : rawTag
+  const feed = String(releaseApiUrl || env.ATOOL_RELEASE_API_URL?.trim() || DEFAULT_RELEASE_API_URL).trim()
+  // A ".../latest" feed, GitHub's or a custom one, has its tags next to it. Any
+  // other feed serves one release, which must be the requested one (see below).
+  const apiUrl = requestedTag ? feed.replace(/\/latest\/?$/, `/tags/${encodeURIComponent(requestedTag)}`) : feed
   const url = assertSecureUrl(apiUrl)
   const headers = { Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" }
   const token = env.GITHUB_TOKEN?.trim() || env.GH_TOKEN?.trim()
@@ -183,6 +204,9 @@ export async function fetchRelease({ env = process.env, tag = "", releaseApiUrl 
   const releaseTag = String(parsed.tag_name || "").trim()
   const version = releaseTag.replace(/^v/i, "")
   if (!releaseTag || !parseSemver(version)) throw new Error(`Release tag is not a valid version: ${releaseTag || "(missing)"}`)
+  if (requestedTag && releaseTag.toLowerCase() !== requestedTag.toLowerCase()) {
+    throw new Error(`The release feed returned ${releaseTag} instead of the requested ${requestedTag}`)
+  }
   const assets = []
   for (const asset of Array.isArray(parsed.assets) ? parsed.assets : []) {
     const name = typeof asset?.name === "string" ? asset.name.trim() : ""

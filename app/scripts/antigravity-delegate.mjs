@@ -397,6 +397,7 @@ function createAcpClient({ binary, args, workdir, allowCommands }) {
     } catch {
       return
     }
+    if (!message || typeof message !== "object") return
     if (message.id !== undefined && message.method === undefined) {
       const entry = pending.get(Number(message.id))
       if (!entry) return

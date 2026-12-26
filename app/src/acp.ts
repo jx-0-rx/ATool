@@ -9,7 +9,12 @@ import { spawnPortable } from "../scripts/windows-shim.mjs"
 
 export type AcpContentBlock =
   | { readonly type: "text"; readonly text: string }
-  | { readonly type: "image"; readonly data: string; readonly mimeType: string }
+  | { readonly type: "image" | "audio"; readonly data: string; readonly mimeType: string }
+  | { readonly type: "resource_link"; readonly uri: string; readonly name: string; readonly mimeType?: string }
+  | {
+      readonly type: "resource"
+      readonly resource: { readonly uri: string; readonly mimeType: string; readonly text?: string; readonly blob?: string }
+    }
 
 export interface AcpPermissionOption {
   readonly optionId: string
@@ -333,6 +338,9 @@ export class AcpProcess {
       this.options.onLog?.("warn", "Invalid JSON line from agy acp", { line: line.slice(0, 300) })
       return
     }
+
+    // `null` or a bare number is valid JSON but not a message.
+    if (!msg || typeof msg !== "object") return
 
     // Response to one of our requests
     if (msg.id !== undefined && msg.method === undefined) {

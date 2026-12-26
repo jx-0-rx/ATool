@@ -100,16 +100,20 @@ function extractZip(buffer, destination) {
     const localExtraLength = buffer.readUInt16LE(localOffset + 28);
     const dataStart = localOffset + 30 + localNameLength + localExtraLength;
     if (dataStart + compressedSize > buffer.length) throw new Error(`The ZIP entry is truncated: ${rawName}`);
+    total += uncompressedSize;
+    if (total > MAX_ARCHIVE_TOTAL_BYTES) throw new Error("The archive expands beyond the allowed size");
     const compressed = buffer.subarray(dataStart, dataStart + compressedSize);
     let data;
     if (method === 0) data = compressed;
-    else if (method === 8) data = zlib.inflateRawSync(compressed, { maxOutputLength: MAX_ENTRY_BYTES });
-    else throw new Error(`Unsupported ZIP compression method ${method} for ${rawName}`);
-    if (uncompressedSize > 0 && data.length !== uncompressedSize) {
-      throw new Error(`The ZIP entry has an unexpected size: ${rawName}`);
-    }
-    total += data.length;
-    if (total > MAX_ARCHIVE_TOTAL_BYTES) throw new Error("The archive expands beyond the allowed size");
+    else if (method === 8) {
+      try {
+        data = zlib.inflateRawSync(compressed, { maxOutputLength: uncompressedSize + 1 });
+      } catch (error) {
+        if (error?.code === "ERR_BUFFER_TOO_LARGE") throw new Error(`The ZIP entry has an unexpected size: ${rawName}`);
+        throw error;
+      }
+    } else throw new Error(`Unsupported ZIP compression method ${method} for ${rawName}`);
+    if (data.length !== uncompressedSize) throw new Error(`The ZIP entry has an unexpected size: ${rawName}`);
     writeExtractedFile(entry.target, data, unixMode ? unixMode & 511 : 420);
     count += 1;
   }
@@ -192,10 +196,10 @@ function extractTar(buffer, destination) {
   return count;
 }
 function extractArchive(archivePath, destination) {
-  const buffer = fs.readFileSync(archivePath);
-  if (buffer.length > MAX_ARCHIVE_BYTES && !/\.(tar\.gz|tgz)$/i.test(archivePath)) {
+  if (fs.statSync(archivePath).size > MAX_ARCHIVE_BYTES) {
     throw new Error(`Archive is larger than ${MAX_ARCHIVE_BYTES} bytes`);
   }
+  const buffer = fs.readFileSync(archivePath);
   fs.mkdirSync(destination, { recursive: true });
   const lower = archivePath.toLowerCase();
   if (lower.endsWith(".zip") || buffer.length >= 4 && buffer.readUInt32LE(0) === 67324752) {
@@ -308,6 +312,27 @@ function assertSecureUrl(raw) {
 function isGitHubHost(hostname) {
   return hostname === "github.com" || hostname === "api.github.com" || hostname.endsWith(".githubusercontent.com");
 }
+async function readLimitedBody(response, maxBytes, label = "Release response") {
+  const reader = response.body?.getReader?.();
+  if (!reader) {
+    const buffer = Buffer.from(await response.arrayBuffer());
+    if (buffer.length > maxBytes) throw new Error(`${label} exceeds ${maxBytes} bytes`);
+    return buffer;
+  }
+  const chunks = [];
+  let size = 0;
+  for (; ; ) {
+    const { done, value } = await reader.read();
+    if (done) return Buffer.concat(chunks, size);
+    size += value.byteLength;
+    if (size > maxBytes) {
+      await reader.cancel().catch(() => {
+      });
+      throw new Error(`${label} exceeds ${maxBytes} bytes`);
+    }
+    chunks.push(value);
+  }
+}
 async function fetchLimited(url, { env = process.env, maxBytes = MAX_METADATA_BYTES, headers = {}, timeoutMs = 6e4 } = {}) {
   if (typeof fetch !== "function") throw new Error("Node.js 18+ with fetch is required to download releases");
   let current = assertSecureUrl(url);
@@ -344,18 +369,17 @@ async function fetchLimited(url, { env = process.env, maxBytes = MAX_METADATA_BY
       throw new Error(`Release response exceeds ${maxBytes} bytes`);
     }
     if (!response.ok) {
-      const text = await response.text().catch(() => "");
+      const text = await readLimitedBody(response, MAX_CHECKSUM_BYTES).then(String, () => "");
       throw new Error(`Release request failed with HTTP ${response.status}${text ? `: ${text.slice(0, 200)}` : ""}`);
     }
-    const buffer = Buffer.from(await response.arrayBuffer());
-    if (buffer.length > maxBytes) throw new Error(`Release response exceeds ${maxBytes} bytes`);
-    return buffer;
+    return await readLimitedBody(response, maxBytes);
   }
 }
 async function fetchRelease({ env = process.env, tag = "", releaseApiUrl = "" } = {}) {
-  const requestedTag = String(tag || "").trim();
-  const configured = String(releaseApiUrl || env.ATOOL_RELEASE_API_URL?.trim() || "").trim();
-  const apiUrl = requestedTag && !releaseApiUrl ? `https://api.github.com/repos/${REPO}/releases/tags/${encodeURIComponent(requestedTag.startsWith("v") ? requestedTag : `v${requestedTag}`)}` : configured || DEFAULT_RELEASE_API_URL;
+  const rawTag = String(tag || "").trim();
+  const requestedTag = rawTag && !/^v/i.test(rawTag) ? `v${rawTag}` : rawTag;
+  const feed = String(releaseApiUrl || env.ATOOL_RELEASE_API_URL?.trim() || DEFAULT_RELEASE_API_URL).trim();
+  const apiUrl = requestedTag ? feed.replace(/\/latest\/?$/, `/tags/${encodeURIComponent(requestedTag)}`) : feed;
   const url = assertSecureUrl(apiUrl);
   const headers = { Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" };
   const token = env.GITHUB_TOKEN?.trim() || env.GH_TOKEN?.trim();
@@ -372,6 +396,9 @@ async function fetchRelease({ env = process.env, tag = "", releaseApiUrl = "" } 
   const releaseTag = String(parsed.tag_name || "").trim();
   const version = releaseTag.replace(/^v/i, "");
   if (!releaseTag || !parseSemver(version)) throw new Error(`Release tag is not a valid version: ${releaseTag || "(missing)"}`);
+  if (requestedTag && releaseTag.toLowerCase() !== requestedTag.toLowerCase()) {
+    throw new Error(`The release feed returned ${releaseTag} instead of the requested ${requestedTag}`);
+  }
   const assets = [];
   for (const asset of Array.isArray(parsed.assets) ? parsed.assets : []) {
     const name = typeof asset?.name === "string" ? asset.name.trim() : "";
@@ -605,6 +632,7 @@ async function main(argv = process.argv.slice(2)) {
     const arg = argv[index];
     if (arg === "--config-dir") {
       configDir = argv[index + 1];
+      if (!configDir || configDir.startsWith("--")) throw new Error("--config-dir requires a path");
       index += 1;
     } else if (arg.startsWith("--config-dir=")) {
       configDir = arg.slice("--config-dir=".length);

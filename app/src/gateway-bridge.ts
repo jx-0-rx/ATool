@@ -5,8 +5,11 @@
 // tool schemas via `ctx.session.hook("context")`, without modifying normal
 // OpenCode user sessions.
 
+import { attachmentAsText, readParts, textOf } from "../scripts/content-parts.mjs"
+
 const OVERRIDE_TTL_MS = 5 * 60_000
 const MAX_OVERRIDES = 64
+const MAX_DYNAMIC_TOOLS = 512
 
 export interface GatewayContextPayload {
   readonly sessionID: string
@@ -29,87 +32,36 @@ function isRecord(value: unknown): value is Record<string, any> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value)
 }
 
-function parseDataUrl(url: string): { mediaType: string; data: string } | undefined {
-  const match = /^data:([^;,]+);base64,([\s\S]+)$/i.exec(url.trim())
-  if (!match) return undefined
-  return { mediaType: match[1].trim() || "image/png", data: match[2].trim() }
+/** OpenCode media keeps any file type and lowers it to what each provider takes. */
+function toMedia(part: any): Record<string, any> {
+  const source = part.data
+    ? { type: "base64", data: part.data, mediaType: part.mime }
+    : /^https?:/i.test(part.url || "")
+      ? { type: "url", url: part.url, mediaType: part.mime }
+      : undefined
+  const media = ["image", "pdf", "audio", "video"].includes(part.kind)
+  if (!source || !media) return { type: "text", text: attachmentAsText(part) }
+  return { type: "media", media: { source }, ...(part.name ? { filename: part.name } : {}) }
 }
 
-function imagePartToMedia(url: string): Record<string, any> | undefined {
-  const trimmed = String(url || "").trim()
-  if (!trimmed) return undefined
-  const parsed = parseDataUrl(trimmed)
-  if (parsed) {
-    return {
-      type: "media",
-      media: {
-        source: {
-          type: "base64",
-          data: parsed.data,
-          mediaType: parsed.mediaType,
-        },
-      },
-    }
-  }
-  if (/^https?:\/\//i.test(trimmed)) {
-    return {
-      type: "media",
-      media: {
-        source: {
-          type: "url",
-          url: trimmed,
-        },
-      },
-    }
-  }
-  return undefined
+function partsFromOpenAI(content: unknown): Array<Record<string, any>> {
+  return readParts(content).map((part: any) => (part.kind === "text" ? { type: "text", text: part.text } : toMedia(part)))
 }
 
-function textFromOpenAIContent(content: unknown): string {
-  if (typeof content === "string") return content
-  if (Array.isArray(content)) {
-    const parts: string[] = []
-    for (const item of content) {
-      if (typeof item === "string") parts.push(item)
-      else if (isRecord(item)) {
-        if ((item.type === "text" || item.type === "input_text") && typeof item.text === "string") {
-          parts.push(item.text)
-        }
-      }
-    }
-    return parts.join("\n")
+function toolResultFromOpenAI(raw: Record<string, any>): { type: string; value: unknown } {
+  const parts = partsFromOpenAI(raw.content)
+  const text = parts.filter((part) => part.type === "text").map((part) => part.text).join("\n")
+  if (raw.is_error === true) return { type: "error", value: text }
+  if (parts.every((part) => part.type === "text")) return { type: "text", value: text }
+  return {
+    type: "content",
+    value: parts.map((part) => {
+      if (part.type === "text") return part
+      const { source } = part.media
+      const uri = source.type === "url" ? source.url : `data:${source.mediaType};base64,${source.data}`
+      return { type: "file", uri, mime: source.mediaType, ...(part.filename ? { name: part.filename } : {}) }
+    }),
   }
-  if (isRecord(content)) return JSON.stringify(content)
-  return ""
-}
-
-function userPartsFromOpenAI(content: unknown): Array<Record<string, any>> {
-  if (typeof content === "string") {
-    return content ? [{ type: "text", text: content }] : []
-  }
-  if (!Array.isArray(content)) {
-    const text = textFromOpenAIContent(content)
-    return text ? [{ type: "text", text }] : []
-  }
-  const parts: Array<Record<string, any>> = []
-  for (const item of content) {
-    if (typeof item === "string") {
-      if (item) parts.push({ type: "text", text: item })
-      continue
-    }
-    if (!isRecord(item)) continue
-    if ((item.type === "text" || item.type === "input_text") && typeof item.text === "string") {
-      if (item.text) parts.push({ type: "text", text: item.text })
-    } else if (item.type === "image_url") {
-      const url = typeof item.image_url === "string" ? item.image_url : item.image_url?.url
-      const media = typeof url === "string" ? imagePartToMedia(url) : undefined
-      if (media) parts.push(media)
-    } else if (item.type === "input_image" && typeof item.image_url === "string") {
-      const media = imagePartToMedia(item.image_url)
-      if (media) parts.push(media)
-    }
-  }
-  return parts
 }
 
 function parseJsonArgs(raw: unknown): unknown {
@@ -137,14 +89,12 @@ function convertOpenAIMessages(rawMessages: readonly Record<string, any>[]): {
     if (!isRecord(raw)) continue
     const role = String(raw.role || "").trim().toLowerCase()
     if (role === "system" || role === "developer") {
-      const text = textFromOpenAIContent(raw.content).trim()
+      const text = textOf(raw.content).trim()
       if (text) system.push({ type: "text", text })
       continue
     }
     if (role === "assistant") {
-      const parts: Array<Record<string, any>> = []
-      const text = textFromOpenAIContent(raw.content)
-      if (text) parts.push({ type: "text", text })
+      const parts = partsFromOpenAI(raw.content)
       const calls = Array.isArray(raw.tool_calls) ? raw.tool_calls : []
       for (const call of calls) {
         if (!isRecord(call)) continue
@@ -166,12 +116,11 @@ function convertOpenAIMessages(rawMessages: readonly Record<string, any>[]): {
     if (role === "tool") {
       const id = String(raw.tool_call_id || raw.id || "").trim()
       const name = String(raw.name || toolNameByCallId.get(id) || "tool").trim()
-      const text = textFromOpenAIContent(raw.content)
       const part = {
         type: "tool-result",
         id: id || `call_${Math.random().toString(36).slice(2, 12)}`,
         name,
-        result: { type: "text", value: text },
+        result: toolResultFromOpenAI(raw),
       }
       const prev = messages.at(-1)
       if (prev && prev.role === "tool" && Array.isArray(prev.content)) {
@@ -181,7 +130,7 @@ function convertOpenAIMessages(rawMessages: readonly Record<string, any>[]): {
       }
       continue
     }
-    const parts = userPartsFromOpenAI(raw.content)
+    const parts = partsFromOpenAI(raw.content)
     if (parts.length > 0) {
       messages.push({ role: "user", content: parts })
     }
@@ -243,10 +192,17 @@ export class GatewayContextBridge {
         if (!this.hostToolNames.has(key)) {
           const prev = this.dynamicTools.get(key)
           if (!prev || prev.description !== normalized.description || JSON.stringify(prev.input) !== JSON.stringify(normalized.input)) {
+            this.dynamicTools.delete(key)
             this.dynamicTools.set(key, normalized)
             needsToolReload = true
           }
         }
+      }
+      // Every app and MCP server adds its own tools, so forget the oldest ones.
+      for (const name of this.dynamicTools.keys()) {
+        if (this.dynamicTools.size <= MAX_DYNAMIC_TOOLS) break
+        const inUse = name in tools || [...this.overrides.values()].some((entry) => name in entry.tools)
+        if (!inUse) this.dynamicTools.delete(name)
       }
     }
     const options: Record<string, unknown> = {}

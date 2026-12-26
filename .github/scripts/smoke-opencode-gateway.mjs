@@ -1675,6 +1675,7 @@ process.exit(1)
       prompt_tokens: 12,
       completion_tokens: 5,
       total_tokens: 17,
+      prompt_tokens_details: { cached_tokens: 2 },
     })
     const anthropicRequest = adapterRequests.filter((entry) => entry.kind === "anthropic").at(-1)
     assert.equal(anthropicRequest.headers["api-key"], undefined)

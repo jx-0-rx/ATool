@@ -8,6 +8,7 @@ import type {
   LanguageModelV3StreamPart,
   LanguageModelV3Usage,
 } from "@ai-sdk/provider"
+import { readPart, toChatPart, TOOL_ATTACHMENTS_TEXT } from "../scripts/content-parts.mjs"
 
 export interface InProcessChatHandlerArgs {
   readonly entry: {
@@ -28,52 +29,61 @@ function isRecord(value: unknown): value is Record<string, any> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value)
 }
 
-function dataToUrl(data: unknown, mediaType: string): string | undefined {
-  if (typeof data === "string") {
-    const trimmed = data.trim()
-    if (!trimmed) return undefined
-    if (/^(https?:|data:)/i.test(trimmed)) return trimmed
-    return `data:${mediaType || "image/png"};base64,${trimmed}`
-  }
-  if (data instanceof URL) return data.href
-  if (data instanceof Uint8Array) {
-    return `data:${mediaType || "image/png"};base64,${Buffer.from(data).toString("base64")}`
-  }
-  if (data instanceof ArrayBuffer) {
-    return `data:${mediaType || "image/png"};base64,${Buffer.from(new Uint8Array(data)).toString("base64")}`
-  }
-  return undefined
+/** An AI SDK file of any shape as a Chat Completions part. */
+function fileToChatPart(data: unknown, mediaType: string, filename?: string): Record<string, any> {
+  const mime = mediaType && !mediaType.endsWith("/*") ? mediaType : "image/png"
+  let value = ""
+  if (data instanceof URL) value = data.href
+  else if (data instanceof ArrayBuffer) value = Buffer.from(new Uint8Array(data)).toString("base64")
+  else if (data instanceof Uint8Array) value = Buffer.from(data).toString("base64")
+  else if (typeof data === "string") value = data.trim()
+  if (value && !/^(https?:|data:)/i.test(value)) value = `data:${mime};base64,${value}`
+  if (mime.startsWith("image/")) return toChatPart(readPart({ type: "image_url", image_url: { url: value } }))
+  const read: any = readPart({ type: "file", file: { filename: filename || "", file_data: value } })
+  if (read.kind === "unknown") return { type: "text", text: `[Attachment omitted: ${filename || "file"} (${mime}) has no readable content]` }
+  return toChatPart({ ...read, mime })
 }
 
-function stringifyToolOutput(output: any): string {
-  if (typeof output === "string") return output
-  if (!isRecord(output)) return String(output ?? "")
-  const type = String(output.type ?? "")
-  if (type === "text" || type === "error-text") return String(output.value ?? "")
-  if (type === "json" || type === "error-json") {
-    try {
-      return JSON.stringify(output.value ?? null)
-    } catch {
-      return String(output.value ?? "")
-    }
-  }
-  if (type === "execution-denied") return String(output.reason ?? "Tool execution denied")
-  if (type === "content" && Array.isArray(output.value)) {
-    const texts: string[] = []
-    for (const part of output.value) {
-      if (!isRecord(part)) continue
-      if (part.type === "text" && typeof part.text === "string") texts.push(part.text)
-      else if (part.type === "media" || part.type === "file-data") {
-        texts.push(`[Attached ${String(part.mediaType ?? "media")}]`)
-      }
-    }
-    return texts.join("\n")
-  }
+function jsonText(value: unknown): string {
   try {
-    return JSON.stringify(output)
+    return JSON.stringify(value ?? null)
   } catch {
-    return String(output)
+    return String(value ?? "")
   }
+}
+
+/** The text a tool returned and the files that came with it. */
+function readToolOutput(output: any): { text: string; files: Record<string, any>[]; failed: boolean } {
+  if (typeof output === "string") return { text: output, files: [], failed: false }
+  if (!isRecord(output)) return { text: String(output ?? ""), files: [], failed: false }
+  const type = String(output.type ?? "")
+  const failed = type === "error-text" || type === "error-json" || type === "execution-denied"
+  if (type === "text" || type === "error-text") return { text: String(output.value ?? ""), files: [], failed }
+  if (type === "json" || type === "error-json") return { text: jsonText(output.value), files: [], failed }
+  if (type === "execution-denied") return { text: String(output.reason ?? "Tool execution denied"), files: [], failed }
+  if (type !== "content" || !Array.isArray(output.value)) return { text: jsonText(output), files: [], failed: false }
+  const texts: string[] = []
+  const files: Record<string, any>[] = []
+  for (const item of output.value) {
+    if (!isRecord(item)) continue
+    if (item.type === "text") {
+      texts.push(String(item.text ?? ""))
+      continue
+    }
+    const source = item.data ?? item.url
+    if (source === undefined) {
+      texts.push(jsonText(item))
+      continue
+    }
+    const mime = String(item.mediaType ?? (String(item.type).startsWith("image") ? "image/png" : "application/octet-stream"))
+    const part = fileToChatPart(source, mime, item.filename)
+    if (part.type === "text") texts.push(part.text)
+    else {
+      files.push(part)
+      texts.push(`[${item.filename || mime} attached in the next message]`)
+    }
+  }
+  return { text: texts.join("\n"), files, failed: false }
 }
 
 export function v3CallOptionsToOpenAIBody(args: {
@@ -84,7 +94,15 @@ export function v3CallOptionsToOpenAIBody(args: {
   const { modelID, variant, options } = args
   const messages: Record<string, any>[] = []
 
+  // Files returned by tools go after the last result, never between two of them.
+  let toolFiles: Record<string, any>[] = []
+  const flushToolFiles = () => {
+    if (toolFiles.length > 0) messages.push({ role: "user", content: [{ type: "text", text: TOOL_ATTACHMENTS_TEXT }, ...toolFiles] })
+    toolFiles = []
+  }
+
   for (const msg of options.prompt) {
+    if (msg.role !== "tool") flushToolFiles()
     if (msg.role === "system") {
       if (typeof msg.content === "string" && msg.content.trim()) {
         messages.push({ role: "system", content: msg.content })
@@ -97,15 +115,7 @@ export function v3CallOptionsToOpenAIBody(args: {
         if (part.type === "text" && part.text) {
           parts.push({ type: "text", text: part.text })
         } else if (part.type === "file") {
-          const mediaType = String(part.mediaType || "application/octet-stream")
-          if (mediaType.startsWith("image/")) {
-            const url = dataToUrl(part.data, mediaType)
-            if (url) {
-              parts.push({ type: "image_url", image_url: { url } })
-              continue
-            }
-          }
-          parts.push({ type: "text", text: `[Attached file: ${part.filename ?? "file"} (${mediaType})]` })
+          parts.push(fileToChatPart(part.data, String(part.mediaType || "application/octet-stream"), part.filename))
         }
       }
       if (parts.length === 1 && parts[0].type === "text") {
@@ -149,35 +159,19 @@ export function v3CallOptionsToOpenAIBody(args: {
     if (msg.role === "tool") {
       for (const part of msg.content) {
         if (part.type !== "tool-result") continue
-        const text = stringifyToolOutput(part.output)
-        const images: string[] = []
-        if (isRecord(part.output) && part.output.type === "content" && Array.isArray(part.output.value)) {
-          for (const item of part.output.value) {
-            if (!isRecord(item)) continue
-            if ((item.type === "media" || item.type === "file-data") && String(item.mediaType ?? "").startsWith("image/")) {
-              const url = dataToUrl(item.data, String(item.mediaType))
-              if (url) images.push(url)
-            }
-          }
-        }
+        const { text, files, failed } = readToolOutput(part.output)
+        toolFiles.push(...files)
         messages.push({
           role: "tool",
           tool_call_id: String(part.toolCallId),
           name: String(part.toolName),
           content: text,
+          ...(failed ? { is_error: true } : {}),
         })
-        if (images.length > 0) {
-          messages.push({
-            role: "user",
-            content: [
-              { type: "text", text: "Images returned by the tool calls above:" },
-              ...images.map((url) => ({ type: "image_url", image_url: { url } })),
-            ],
-          })
-        }
       }
     }
   }
+  flushToolFiles()
 
   const tools: Record<string, any>[] = []
   for (const tool of Array.isArray(options.tools) ? options.tools : []) {
@@ -204,6 +198,13 @@ export function v3CallOptionsToOpenAIBody(args: {
   const headers = options.headers ?? {}
   const headerVariant = String(headers["x-opencode-variant"] ?? headers["x-antigravity-variant"] ?? "").trim()
   const effort = headerVariant || variant || ""
+  const format = options.responseFormat
+  const responseFormat =
+    format?.type !== "json"
+      ? undefined
+      : isRecord(format.schema)
+        ? { type: "json_schema", json_schema: { name: format.name || "answer", schema: format.schema } }
+        : { type: "json_object" }
 
   return {
     model: modelID,
@@ -219,6 +220,7 @@ export function v3CallOptionsToOpenAIBody(args: {
     ...(typeof options.topP === "number" && Number.isFinite(options.topP) ? { top_p: options.topP } : {}),
     ...(Array.isArray(options.stopSequences) && options.stopSequences.length > 0 ? { stop: options.stopSequences } : {}),
     ...(effort ? { reasoning_effort: effort } : {}),
+    ...(responseFormat ? { response_format: responseFormat } : {}),
   }
 }
 
@@ -505,7 +507,11 @@ export function createInProcessChatLanguageModel(args: {
   const doStream = async (options: LanguageModelV3CallOptions) => {
     const body = v3CallOptionsToOpenAIBody({ modelID: entry.id, variant, options })
     const headers = options.headers ?? {}
-    const sessionId = String(headers["x-opencode-session-id"] ?? headers["x-antigravity-session-id"] ?? "")
+    const sessionId = String(
+      ["x-opencode-session-id", "x-opencode-session", "x-antigravity-session-id", "x-session-affinity"]
+        .map((name) => headers[name])
+        .find(Boolean) ?? "",
+    )
     const abortController = new AbortController()
     const upstreamSignal = options.abortSignal
     const onAbort = () => abortController.abort(upstreamSignal?.reason)

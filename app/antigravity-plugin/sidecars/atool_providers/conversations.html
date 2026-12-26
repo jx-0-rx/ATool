@@ -20,10 +20,14 @@
     try {
       const root = document.documentElement.style
       for (const [name, value] of Object.entries(JSON.parse(sessionStorage.getItem("atool-theme") || "{}"))) root.setProperty(name, value)
-      addEventListener("message", (event) => {
-        if (event.source === parent && event.data?.type === "theme-change") sessionStorage.setItem("atool-theme", JSON.stringify(event.data.payload.cssVariables))
-      })
     } catch {}
+    addEventListener("message", (event) => {
+      const variables = event.source === parent && event.data?.type === "theme-change" && event.data.payload?.cssVariables
+      if (!variables) return
+      try {
+        sessionStorage.setItem("atool-theme", JSON.stringify(variables))
+      } catch {}
+    })
   </script>
   <style>
     * { box-sizing: border-box; }

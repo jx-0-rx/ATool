@@ -7,9 +7,9 @@ import { fileURLToPath } from "node:url"
 import { defaultConfigPath, readConfigFile } from "./mode.ts"
 import { resolveNodeBinary } from "./runtime.ts"
 import { extractArchive } from "../scripts/atool-archive.mjs"
+import { readLimitedBody } from "../scripts/atool-update.mjs"
 
 export const DEFAULT_RELEASE_API_URL = "https://api.github.com/repos/jx-0-rx/ATool/releases/latest"
-export const DEFAULT_RELEASE_TAG_API_URL = "https://api.github.com/repos/jx-0-rx/ATool/releases/tags"
 export const DEFAULT_RELEASES_API_URL = "https://api.github.com/repos/jx-0-rx/ATool/releases"
 export const UPDATE_CHECK_CACHE_FILE = "antigravity-update-check.json"
 export const UPDATE_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000
@@ -82,7 +82,7 @@ export interface InstallUpdateResult {
 export interface UpdateOptions {
   readonly currentVersion?: string
   readonly releaseApiUrl?: string
-  /** When set (and no explicit releaseApiUrl is given), resolve this tag via the GitHub releases/tags endpoint. */
+  /** Resolve this tag instead of the latest release; a ".../latest" feed is asked for ".../tags/TAG". */
   readonly releaseTag?: string
   /** Allow installing a release older than the current version (downgrade / rollback). */
   readonly allowDowngrade?: boolean
@@ -496,8 +496,7 @@ async function fetchCheckedBuffer(
         void response.body?.cancel().catch(() => {})
         throw new Error(`Update response exceeds ${maxBytes} bytes`)
       }
-      const body = Buffer.from(await response.arrayBuffer())
-      if (body.byteLength > maxBytes) throw new Error(`Update response exceeds ${maxBytes} bytes`)
+      const body: Buffer = await readLimitedBody(response, maxBytes, "Update response")
       return { status: response.status, ok: response.ok, headers: response.headers, body }
     }
   } catch (error) {
@@ -521,11 +520,11 @@ function responseErrorDetail(status: number, text: string): string {
 
 async function releaseRequest(options: UpdateOptions): Promise<{ release: ResolvedRelease; platform: NodeJS.Platform }> {
   const env = envFor(options)
-  const configuredUrl = options.releaseApiUrl ?? env.ATOOL_RELEASE_API_URL?.trim()
+  const feed = options.releaseApiUrl || env.ATOOL_RELEASE_API_URL?.trim() || DEFAULT_RELEASE_API_URL
   const rawTag = typeof options.releaseTag === "string" ? options.releaseTag.trim() : ""
   const requestedTag = rawTag ? (/^v/i.test(rawTag) ? rawTag : `v${rawTag}`) : ""
   const apiUrl = assertUpdateUrl(
-    configuredUrl ?? (requestedTag ? `${DEFAULT_RELEASE_TAG_API_URL}/${encodeURIComponent(requestedTag)}` : DEFAULT_RELEASE_API_URL),
+    requestedTag ? feed.replace(/\/latest\/?$/, `/tags/${encodeURIComponent(requestedTag)}`) : feed,
   )
   const platform = options.platform ?? process.platform
   const response = await fetchCheckedBuffer(apiUrl, options, UPDATE_MAX_METADATA_BYTES)
@@ -553,6 +552,9 @@ async function releaseRequest(options: UpdateOptions): Promise<{ release: Resolv
   const version = tag.replace(/^v/i, "")
   if (!tag || !parseVersion(version)) {
     throw new Error(`ATool release tag is not a valid version: ${tag || "(missing)"}`)
+  }
+  if (requestedTag && tag.toLowerCase() !== requestedTag.toLowerCase()) {
+    throw new Error(`The ATool update feed returned ${tag} instead of the requested ${requestedTag}`)
   }
   const assets: ReleaseAsset[] = Array.isArray(parsed.assets)
     ? parsed.assets.flatMap((asset: any) => {

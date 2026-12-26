@@ -2,6 +2,39 @@
 
 All notable changes to ATool are documented in this file.
 
+## [0.6.3] - 2026-12-26
+
+### Added
+
+- **Full input and output formats in every harness** (`app/scripts/content-parts.mjs`). Images, PDFs, audio, text files and links sent from OpenCode, Claude Code, Codex or Antigravity, in messages or in tool results, reach every backend in its own format. What a model does not accept is named in the text it receives; before, many attachments disappeared silently.
+  - Claude Code gets thinking blocks, `refusal` and `max_tokens` stop reasons, cached usage and pings during long pauses. Providers that already speak Anthropic Messages receive its request unchanged, so prompt caching, thinking and server tools work.
+  - Codex gets reasoning summaries, incomplete answers and cached usage. An answer cut by the output limit ends with a note, because Codex would otherwise repeat the request.
+  - JSON answers, sampling options, reasoning effort, failed tools and single tool calls are converted for each provider. Reasoning goes back only to the model that wrote it.
+  - Gemini gets tool schemas it accepts (`$ref`, `allOf`, `const`, several types) and its thought signatures, and can return images.
+  - `agy` receives PDFs and text files whole, in the gateway and in OpenCode's ACP mode.
+- **Isolated break tests**: `smoke-formats.mjs` and `smoke-stress.mjs` run the real gateway against fake providers, `codex` and `agy`, without accounts, windows or outside network.
+
+### Fixed
+
+- **The gateway, `antigravity-delegate` and the ACP mode inside OpenCode could crash** when `agy` wrote a line such as `null`. The same line from `codex app-server` could end `--launch-codex`.
+- **Cut answers looked complete**: a provider that closed the connection, or a prompt blocked by Gemini, now reports an error on every route.
+- **Codex conversations could mix**: two conversations with the same session ID and length shared a thread, and a title request could cancel the main answer. Cancelled or failed threads could leave a `codex` process running.
+- **Memory**: a client that stopped reading could make the gateway hold a whole answer (51 MB in the test, now under 2 MB). Idle `codex` processes, ACP sessions, dynamic tools and synced conversations that no longer exist are released. Temporary OpenCode sessions are always deleted.
+- **Long answers** from Codex and OpenCode models were stopped at a fixed time; the limit is now the time without activity.
+- **Bad requests**: a body over the limit gets 413 instead of a closed connection, and malformed ones get 400 instead of 500. `previous_response_id` is refused instead of answering without the history.
+- An `agy` turn that never confirms its cancellation no longer blocks the conversation, and title requests no longer enter its history.
+- **Windows user PATH could be damaged when the installer added the `atool` folder** (only when `%APPDATA%\npm` does not exist). A failed read counted as an empty PATH, and entries with characters outside the console code page came back changed (`C:\Ωmega` as `C:\Omega`). The PATH is now read with `reg.exe export` (UTF-16), entries and value type are kept as they are, and nothing is written when it cannot be read.
+- **`atool` command on Windows with accents in the user folder**: `atool.cmd` no longer spells out paths such as `C:\Users\Example`, which `cmd.exe` misread. On Linux and macOS the command quotes paths with `$` or backticks.
+- **npm shims next to a `node.exe`** (nvm-windows, fnm, Volta, portable Node.js) started `node.exe` without the CLI's script.
+- **`atool launch claude|codex|agy`** always exited with code 0.
+- **`atool` options**: `install --transport MODE` works from an installed copy, `status` accepts `--config-dir=PATH`, an option without its value is an error instead of taking the next one, and `--tag` honors `ATOOL_RELEASE_API_URL` and refuses a different release.
+- **Download and extraction limits**: the CLI and the plugin updater stop reading a response at its size limit instead of after it, archives are checked before they are read, and ZIP entries cannot expand past their declared size.
+- **Uninstall**: `ATOOL_CONVERSATIONS_DIR` and `ATOOL_ANTIGRAVITY_GOOGLE_DIR` folders lose only the files ATool created, never the home, configuration or `.gemini` folder. `ATOOL_OPENCODE_GATEWAY_STATE` and `ATOOL_ANTIGRAVITY_CONFIG` are honored.
+- **Antigravity bridge**: `hooks.json` and `sidecar.json` stay valid when the path has quotes or other special characters. The panel keeps following the theme after a storage error, and its buttons stay disabled until the state loads.
+- **Claude Code hook**: an unreadable delivery no longer leaves a temporary file behind, and an empty one is ignored.
+- **Desktop GUI plugin** reports the right version; a test now compares every manifest.
+- **Website**: the Windows commands quote the configuration folder for both `cmd.exe` and PowerShell, and the simulated terminal no longer shows HTML entities.
+
 ## [0.6.2] - 2026-12-26
 
 ### Fixed

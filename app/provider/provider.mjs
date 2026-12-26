@@ -38808,6 +38808,7 @@ function parseShim(file2, args2, depth) {
   }
   for (const candidate of candidates) {
     if (!isFile(candidate)) continue;
+    if (/^node\.exe$/i.test(path4.basename(candidate))) continue;
     if (/\.(?:exe|com)$/i.test(candidate)) return { command: candidate, args: args2 };
     if (/\.(?:js|cjs|mjs)$/i.test(candidate)) return nodeTarget(candidate, args2);
     if (/\.(?:cmd|bat)$/i.test(candidate) && depth < 4) {
@@ -40646,7 +40647,7 @@ async function* parseSseJson(body) {
     dataLines = [];
     if (!raw2 || raw2 === "[DONE]") return void 0;
     try {
-      return JSON.parse(raw2);
+      return JSON.parse(raw2) ?? void 0;
     } catch (error) {
       throw new PromiseAIError({
         reason: new PromiseAIError.Provider({
@@ -40684,6 +40685,8 @@ async function* parseSseJson(body) {
     const tail = decodeBlock();
     if (tail !== void 0) yield tail;
   } finally {
+    void reader.cancel().catch(() => {
+    });
     try {
       reader.releaseLock();
     } catch {

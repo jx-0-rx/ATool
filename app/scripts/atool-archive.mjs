@@ -100,16 +100,21 @@ function extractZip(buffer, destination) {
     const localExtraLength = buffer.readUInt16LE(localOffset + 28)
     const dataStart = localOffset + 30 + localNameLength + localExtraLength
     if (dataStart + compressedSize > buffer.length) throw new Error(`The ZIP entry is truncated: ${rawName}`)
+    total += uncompressedSize
+    if (total > MAX_ARCHIVE_TOTAL_BYTES) throw new Error("The archive expands beyond the allowed size")
     const compressed = buffer.subarray(dataStart, dataStart + compressedSize)
     let data
     if (method === 0) data = compressed
-    else if (method === 8) data = zlib.inflateRawSync(compressed, { maxOutputLength: MAX_ENTRY_BYTES })
-    else throw new Error(`Unsupported ZIP compression method ${method} for ${rawName}`)
-    if (uncompressedSize > 0 && data.length !== uncompressedSize) {
-      throw new Error(`The ZIP entry has an unexpected size: ${rawName}`)
-    }
-    total += data.length
-    if (total > MAX_ARCHIVE_TOTAL_BYTES) throw new Error("The archive expands beyond the allowed size")
+    else if (method === 8) {
+      try {
+        // Never inflate more than the entry declares (plus one byte to notice it).
+        data = zlib.inflateRawSync(compressed, { maxOutputLength: uncompressedSize + 1 })
+      } catch (error) {
+        if (error?.code === "ERR_BUFFER_TOO_LARGE") throw new Error(`The ZIP entry has an unexpected size: ${rawName}`)
+        throw error
+      }
+    } else throw new Error(`Unsupported ZIP compression method ${method} for ${rawName}`)
+    if (data.length !== uncompressedSize) throw new Error(`The ZIP entry has an unexpected size: ${rawName}`)
     writeExtractedFile(entry.target, data, unixMode ? unixMode & 0o777 : 0o644)
     count += 1
   }
@@ -205,10 +210,10 @@ function extractTar(buffer, destination) {
  * Returns the number of regular files written.
  */
 export function extractArchive(archivePath, destination) {
-  const buffer = fs.readFileSync(archivePath)
-  if (buffer.length > MAX_ARCHIVE_BYTES && !/\.(tar\.gz|tgz)$/i.test(archivePath)) {
+  if (fs.statSync(archivePath).size > MAX_ARCHIVE_BYTES) {
     throw new Error(`Archive is larger than ${MAX_ARCHIVE_BYTES} bytes`)
   }
+  const buffer = fs.readFileSync(archivePath)
   fs.mkdirSync(destination, { recursive: true })
   const lower = archivePath.toLowerCase()
   if (lower.endsWith(".zip") || (buffer.length >= 4 && buffer.readUInt32LE(0) === 0x04034b50)) {

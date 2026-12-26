@@ -18,6 +18,7 @@ const update = await import(src("app/src/update.ts"))
 const adapters = await import(src("app/scripts/opencode-gateway-adapters.mjs"))
 const { InProcessSseResponse } = await import(src("app/src/inprocess-chat-model.ts"))
 const { readProviderStats } = await import(src("app/src/usage.ts"))
+const { AcpProcess } = await import(src("app/src/acp.ts"))
 const codexRuntime = await import(src("app/scripts/codex-runtime.mjs"))
 
 const pending = []
@@ -229,6 +230,14 @@ rl.on("line",(line)=>{const m=JSON.parse(line);
   }))
 })
 
+test("lines from agy that are JSON but not messages do not stop OpenCode", () => {
+  const updates = []
+  const target = { pending: new Map(), options: { onUpdate: (id, update) => updates.push([id, update]) } }
+  for (const line of ["null", "5", '"text"', "[1]", "{}", "{nope", '{"method":"session/update"}']) AcpProcess.prototype.handleLine.call(target, line)
+  AcpProcess.prototype.handleLine.call(target, '{"method":"session/update","params":{"sessionId":"s","update":{"a":1}}}')
+  assert.deepEqual(updates, [["s", { a: 1 }]])
+})
+
 test("Windows command shims are resolved without a shell", () => {
   if (process.platform !== "win32") return
   const shim = path.join(work, "fake-shim.cmd")
@@ -242,6 +251,61 @@ test("Windows command shims are resolved without a shell", () => {
   ], { encoding: "utf8" })
   assert.equal(result.status, 0, result.stderr)
   assert.deepEqual(JSON.parse(result.stdout), ["a b", "%PATH% & calc"])
+})
+
+test("npm shims with a node.exe next to them still run their script", async () => {
+  if (process.platform !== "win32") return
+  const { resolveSpawnTarget } = await import(src("app/scripts/windows-shim.mjs"))
+  const dir = path.join(work, "npm shim")
+  const cli = path.join(dir, "node_modules", "tool", "cli.js")
+  fs.mkdirSync(path.dirname(cli), { recursive: true })
+  fs.writeFileSync(path.join(dir, "node.exe"), "")
+  fs.writeFileSync(cli, "")
+  const shim = path.join(dir, "tool.cmd")
+  // What npm's cmd-shim writes.
+  fs.writeFileSync(shim, [
+    "@ECHO off", "GOTO start", ":find_dp0", "SET dp0=%~dp0", "EXIT /b", ":start", "SETLOCAL", "CALL :find_dp0", "",
+    'IF EXIST "%dp0%\\node.exe" (', '  SET "_prog=%dp0%\\node.exe"', ") ELSE (", '  SET "_prog=node"', "  SET PATHEXT=%PATHEXT:;.JS;=;%", ")", "",
+    'endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\node_modules\\tool\\cli.js" %*', "",
+  ].join("\r\n"))
+  assert.deepEqual(resolveSpawnTarget(shim, ["--version"]), { command: process.execPath, args: [cli, "--version"] })
+})
+
+test("updates stop reading oversized chunked responses and honor the requested tag", async () => {
+  let sent = 0
+  const urls = []
+  const endless = async () => new Response(new ReadableStream({
+    pull(controller) {
+      sent += 1024 * 1024
+      controller.enqueue(new Uint8Array(1024 * 1024))
+    },
+  }))
+  await assert.rejects(() => update.checkForUpdate({ fetch: endless, env: {}, currentVersion: "0.1.0" }), /exceeds \d+ bytes/)
+  assert.ok(sent < 64 * 1024 * 1024, `read ${sent} bytes`)
+  const other = async (url) => {
+    urls.push(String(url))
+    return Response.json({ tag_name: "v0.2.0", assets: [] })
+  }
+  await assert.rejects(
+    () => update.checkForUpdate({ fetch: other, env: { ATOOL_RELEASE_API_URL: "https://mirror.test/releases/latest" }, currentVersion: "0.1.0", releaseTag: "0.1.5" }),
+    /returned v0\.2\.0 instead of the requested v0\.1\.5/,
+  )
+  assert.deepEqual(urls, ["https://mirror.test/releases/tags/v0.1.5"])
+})
+
+test("the Claude Code hook leaves no claimed file behind and ignores empty notices", () => {
+  const state = path.join(work, "hook-state")
+  const synced = path.join(state, "claude", "synced")
+  fs.mkdirSync(synced, { recursive: true })
+  const run = (action, input) => spawnSync(process.execPath, [path.join(repo, "app/claude-code-plugin/hooks/conversations-hook.mjs"), action], {
+    input: JSON.stringify(input), encoding: "utf8", env: { ...process.env, ATOOL_CONVERSATIONS_DIR: state },
+  })
+  const file = path.join(synced, "abc.json")
+  fs.writeFileSync(file, '{"turns":[]}')
+  assert.equal(run("notice", { session_id: "abc", file_path: file }).stdout, "")
+  fs.writeFileSync(file, "{broken")
+  assert.equal(run("prompt", { session_id: "abc" }).stdout, "")
+  assert.deepEqual(fs.readdirSync(synced), [])
 })
 
 try {

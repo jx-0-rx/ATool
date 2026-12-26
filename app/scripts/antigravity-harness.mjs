@@ -17,11 +17,13 @@ import readline from "node:readline"
 import { googleAgyArgs, withoutAtoolGatewayEnv } from "./agy-google-dir.mjs"
 import { spawnPortable } from "./windows-shim.mjs"
 import { sendJson, writeChunk } from "./opencode-gateway-adapters.mjs"
+import { attachmentAsText, attachmentText, readParts, textOf } from "./content-parts.mjs"
 
 export const ANTIGRAVITY_PROVIDER_ID = "antigravity"
 export const ANTIGRAVITY_ACP_MODES = new Set(["plan", "accept-edits", "auto"])
 
 const MAX_ACP_SESSIONS = 64
+const CANCEL_GRACE_MS = 10_000
 const OAUTH_COLLIDING_ENV_KEYS = ["GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_APPLICATION_CREDENTIALS"]
 
 let activeAcpRuntime = null
@@ -104,27 +106,6 @@ export function discoverAntigravityModels({ env = process.env, catalogFile } = {
 
 function isRecord(value) {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value)
-}
-
-function parseDataUrl(url) {
-  const match = /^data:([^;,]+);base64,([\s\S]+)$/i.exec(String(url || "").trim())
-  if (!match) return undefined
-  return { mediaType: match[1].trim() || "image/png", data: match[2].trim() }
-}
-
-function textFromContent(content) {
-  if (typeof content === "string") return content
-  if (Array.isArray(content)) {
-    const parts = []
-    for (const part of content) {
-      if (typeof part === "string") parts.push(part)
-      else if (isRecord(part) && (part.type === "text" || part.type === "input_text") && typeof part.text === "string") {
-        parts.push(part.text)
-      }
-    }
-    return parts.join("\n")
-  }
-  return ""
 }
 
 // ---------------------------------------------------------------------------
@@ -241,7 +222,7 @@ function extractWorkingDirFromMessages(messages, fallbackCwd = process.cwd()) {
     /Working directory:\s*([^\r\n]+)/i,
   ]
   for (const msg of Array.isArray(messages) ? messages : []) {
-    const text = textFromContent(msg?.content)
+    const text = textOf(msg?.content)
     if (!text) continue
     for (const pattern of patterns) {
       const match = pattern.exec(text)
@@ -256,92 +237,85 @@ function extractWorkingDirFromMessages(messages, fallbackCwd = process.cwd()) {
   return path.resolve(fallbackCwd)
 }
 
-function extractUserMessageBlocks(raw, rawFallbackOut) {
-  const blocks = []
-  const pushText = (value) => {
-    const original = String(value || "").trim()
-    if (!original) return
-    if (Array.isArray(rawFallbackOut)) rawFallbackOut.push(original)
-    const cleaned = stripHarnessBoilerplate(original)
-    if (cleaned) blocks.push({ type: "text", text: cleaned })
-  }
-
-  if (typeof raw?.content === "string") {
-    pushText(raw.content)
-  } else if (Array.isArray(raw?.content)) {
-    for (const part of raw.content) {
-      if (typeof part === "string") {
-        pushText(part)
-      } else if (isRecord(part)) {
-        if ((part.type === "text" || part.type === "input_text") && typeof part.text === "string") {
-          pushText(part.text)
-        } else if (part.type === "image_url" || part.type === "input_image") {
-          const url = typeof part.image_url === "string" ? part.image_url : part.image_url?.url
-          const parsed = parseDataUrl(url)
-          if (parsed) {
-            blocks.push({ type: "image", data: parsed.data, mimeType: parsed.mediaType })
-          }
-        }
-      }
+/** An attachment as the ACP block agy reads: it opens PDFs and texts by itself. */
+function attachmentBlock(part, capabilities) {
+  const name = part.name || { pdf: "document.pdf", image: "image" }[part.kind] || "file"
+  if (part.data) {
+    if (part.kind === "image") return { type: "image", data: part.data, mimeType: part.mime }
+    if (part.kind === "audio" && capabilities.audio) return { type: "audio", data: part.data, mimeType: part.mime }
+    if (part.kind !== "audio" && part.kind !== "video" && capabilities.embeddedContext) {
+      const uri = `attachment:///${encodeURIComponent(name)}`
+      const text = attachmentText(part)
+      return { type: "resource", resource: { uri, mimeType: part.mime, ...(text === undefined ? { blob: part.data } : { text }) } }
     }
   }
+  // Every ACP agent accepts links; the model sees the address, not the content.
+  if (/^https?:/i.test(part.url || "")) return { type: "resource_link", uri: part.url, name: part.name || part.url.split("/").pop() || part.url, mimeType: part.mime }
+  return { type: "text", text: attachmentAsText(part) }
+}
+
+function promptBlocks(messages, capabilities) {
+  const blocks = []
+  const onlyBoilerplate = []
+  for (const message of messages) {
+    for (const part of readParts(message?.content)) {
+      if (part.kind !== "text") {
+        blocks.push(attachmentBlock(part, capabilities))
+        continue
+      }
+      const cleaned = stripHarnessBoilerplate(part.text)
+      if (cleaned) blocks.push({ type: "text", text: cleaned })
+      else if (part.text.trim()) onlyBoilerplate.push(part.text.trim())
+    }
+  }
+  if (blocks.length === 0 && onlyBoilerplate.length > 0) blocks.push({ type: "text", text: onlyBoilerplate.join("\n\n") })
   return blocks
 }
 
-function buildAcpPromptBlocks(messages, isContinuation) {
-  const nonSystem = (Array.isArray(messages) ? messages : []).filter((msg) => {
-    const role = String(msg?.role || "").toLowerCase()
-    return role !== "system" && role !== "developer"
-  })
-  let lastUserIndex = nonSystem.length - 1
-  while (lastUserIndex >= 0 && String(nonSystem[lastUserIndex]?.role || "").toLowerCase() !== "user") {
-    lastUserIndex -= 1
-  }
-  // Collect the trailing contiguous user messages (Codex sends environment_context
-  // as one user message followed by the real prompt in the next user message).
-  let firstTrailingUserIndex = lastUserIndex
-  while (
-    firstTrailingUserIndex > 0 &&
-    String(nonSystem[firstTrailingUserIndex - 1]?.role || "").toLowerCase() === "user"
-  ) {
-    firstTrailingUserIndex -= 1
-  }
-
-  const latestBlocks = []
-  const rawFallbackTexts = []
-  if (lastUserIndex >= 0) {
-    for (let i = firstTrailingUserIndex; i <= lastUserIndex; i += 1) {
-      latestBlocks.push(...extractUserMessageBlocks(nonSystem[i], rawFallbackTexts))
-    }
-  }
-  if (latestBlocks.length === 0 && rawFallbackTexts.length > 0) {
-    latestBlocks.push({ type: "text", text: rawFallbackTexts.join("\n\n") })
-  }
-
-  // If this is a brand-new ACP session receiving a multi-turn history (e.g.
-  // after a gateway restart), prepend compact prior turns so context isn't lost.
-  if (!isContinuation && firstTrailingUserIndex > 0) {
-    const historyLines = []
-    for (let i = 0; i < firstTrailingUserIndex; i += 1) {
-      const msg = nonSystem[i]
-      const role = String(msg?.role || "user").toLowerCase()
-      const cleaned = stripHarnessBoilerplate(textFromContent(msg?.content))
-      if (!cleaned) continue
-      const label = role === "assistant" ? "Assistant" : role === "tool" ? "Tool" : "User"
-      historyLines.push(`${label}: ${cleaned}`)
-    }
-    if (historyLines.length > 0) {
-      latestBlocks.unshift({
-        type: "text",
-        text: `[Prior conversation context]\n${historyLines.join("\n\n")}\n\n[Current user message]`,
+/** Turns as text, with their attachments in the order they are mentioned. */
+function historyBlocks(messages, title, capabilities) {
+  const lines = []
+  const attachments = []
+  for (const message of messages) {
+    const text = readParts(message?.content)
+      .map((part) => {
+        if (part.kind === "text") return stripHarnessBoilerplate(part.text)
+        const block = attachmentBlock(part, capabilities)
+        if (block.type === "text") return block.text
+        attachments.push(block)
+        return `[${part.name || part.kind}, attached below]`
       })
-    }
+      .filter(Boolean)
+      .join("\n")
+    const calls = (Array.isArray(message?.tool_calls) ? message.tool_calls : [])
+      .map((call) => `[called tool ${call?.function?.name || "tool"}(${call?.function?.arguments ?? ""})]`)
+      .join("\n")
+    const line = [text, calls].filter(Boolean).join("\n")
+    const role = String(message?.role || "user").toLowerCase()
+    if (line) lines.push(`${role === "assistant" ? "Assistant" : role === "tool" ? "Tool" : "User"}: ${line}`)
   }
+  return lines.length > 0 ? [{ type: "text", text: `${title}\n${lines.join("\n\n")}` }, ...attachments] : []
+}
 
-  if (latestBlocks.length === 0) {
-    latestBlocks.push({ type: "text", text: "Continue." })
-  }
-  return latestBlocks
+function buildAcpPromptBlocks(messages, isContinuation, capabilities = {}) {
+  const conversation = (Array.isArray(messages) ? messages : []).filter(
+    (message) => isRecord(message) && !["system", "developer"].includes(String(message.role || "").toLowerCase()),
+  )
+  const isUser = (message) => String(message?.role || "").toLowerCase() === "user"
+  // Codex sends environment_context as one user message followed by the real
+  // prompt in the next one, so the last run of user messages goes together.
+  let end = conversation.length
+  while (end > 0 && !isUser(conversation[end - 1])) end -= 1
+  let start = end
+  while (start > 0 && isUser(conversation[start - 1])) start -= 1
+
+  const blocks = promptBlocks(conversation.slice(start, end), capabilities)
+  // A new agy session receiving an older conversation needs its earlier turns.
+  const history = isContinuation ? [] : historyBlocks(conversation.slice(0, start), "[Prior conversation context]", capabilities)
+  if (history.length > 0) blocks.unshift(...history, { type: "text", text: "[Current user message]" })
+  // Work another model already did for this message, such as its tool results.
+  blocks.push(...historyBlocks(conversation.slice(end), "[Work already done for this message; continue from here]", capabilities))
+  return blocks.length > 0 ? blocks : [{ type: "text", text: "Continue." }]
 }
 
 function asFiniteNumber(value) {
@@ -418,6 +392,7 @@ class AcpGatewayRuntime {
     this.closed = false
     this.stderrTail = ""
     this.startPromise = null
+    this.promptCapabilities = {}
   }
 
   async ensureStarted(cwd) {
@@ -472,7 +447,7 @@ class AcpGatewayRuntime {
     })
 
     try {
-      await this.request(
+      const initialized = await this.request(
         "initialize",
         {
           protocolVersion: 1,
@@ -481,6 +456,8 @@ class AcpGatewayRuntime {
         },
         { timeoutMs: 30_000 },
       )
+      const declared = initialized?.agentCapabilities?.promptCapabilities
+      this.promptCapabilities = isRecord(declared) ? declared : {}
       try {
         await this.request("authenticate", { methodId: "oauth-personal" }, { timeoutMs: 30_000 })
       } catch (error) {
@@ -531,6 +508,8 @@ class AcpGatewayRuntime {
     } catch {
       return
     }
+    // `null` or a bare number is valid JSON but not a message.
+    if (!isRecord(message)) return
     if (message.id !== undefined && message.method === undefined) {
       const entry = this.pending.get(Number(message.id))
       if (!entry) return
@@ -551,7 +530,7 @@ class AcpGatewayRuntime {
       this.#handleServerRequest(message.id, message.method, message.params)
       return
     }
-    if (message.method === "session/update" && message.params?.update) {
+    if (message.method === "session/update" && isRecord(message.params?.update)) {
       const acpSessionId = String(message.params.sessionId ?? "")
       const listener = this.activeTurns.get(acpSessionId)
       if (listener) listener(message.params.update)
@@ -659,17 +638,16 @@ class AcpGatewayRuntime {
       queue: Promise.resolve(),
     }
     if (this.sessions.size >= MAX_ACP_SESSIONS) {
-      const oldestKey = this.sessions.keys().next().value
-      if (oldestKey) {
-        const oldest = this.sessions.get(oldestKey)
-        this.sessions.delete(oldestKey)
-        if (oldest?.acpSessionId) {
-          void this.request("session/close", { sessionId: oldest.acpSessionId }, { timeoutMs: 5_000 }).catch(() => {})
-        }
-      }
+      const oldest = [...this.sessions.values()].find((item) => !this.activeTurns.has(item.acpSessionId))
+      if (oldest) this.closeSession(oldest)
     }
     this.sessions.set(sessionKey, session)
     return { session, isContinuation: false }
+  }
+
+  closeSession(session) {
+    if (this.sessions.get(session.sessionKey) === session) this.sessions.delete(session.sessionKey)
+    void this.request("session/close", { sessionId: session.acpSessionId }, { timeoutMs: 5_000 }).catch(() => {})
   }
 
   dispose() {
@@ -738,6 +716,7 @@ export async function runAntigravityTurn({
   await previousTurn
 
   let abortCleanup
+  let cancelTimer
   try {
     // Per-turn callbacks and mode must not be overwritten while the previous turn is running.
     session.acpMode = mode
@@ -776,8 +755,8 @@ export async function runAntigravityTurn({
 
     const prompt =
       typeof messages === "function"
-        ? buildAcpPromptBlocks(messages(isContinuation), false)
-        : buildAcpPromptBlocks(messages, isContinuation)
+        ? buildAcpPromptBlocks(messages(isContinuation), false, runtime.promptCapabilities)
+        : buildAcpPromptBlocks(messages, isContinuation, runtime.promptCapabilities)
     let lastContextUsed
     runtime.activeTurns.set(session.acpSessionId, (update) => {
       if (isCancelled()) return
@@ -786,8 +765,19 @@ export async function runAntigravityTurn({
       onUpdate(update)
     })
 
+    // agy confirms a cancelled turn. If it never does, its session is given up so
+    // the next message does not wait forever behind it.
+    let giveUp
+    const cancelled = new Promise((resolve) => (giveUp = resolve))
     if (signal) {
-      const onAbort = () => runtime.notify("session/cancel", { sessionId: session.acpSessionId })
+      const onAbort = () => {
+        runtime.notify("session/cancel", { sessionId: session.acpSessionId })
+        cancelTimer = setTimeout(() => {
+          runtime.closeSession(session)
+          giveUp()
+        }, CANCEL_GRACE_MS)
+        cancelTimer.unref?.()
+      }
       if (signal.aborted) onAbort()
       else {
         signal.addEventListener("abort", onAbort, { once: true })
@@ -795,15 +785,25 @@ export async function runAntigravityTurn({
       }
     }
 
-    const result = await runtime.request("session/prompt", { sessionId: session.acpSessionId, prompt }, { timeoutMs: 0 })
+    const turn = runtime.request("session/prompt", { sessionId: session.acpSessionId, prompt }, { timeoutMs: 0 })
+    turn.catch(() => {})
+    const result = await Promise.race([turn, cancelled])
     session.turns += 1
     if (isCancelled()) return
     return { usage: acpUsageToOpenAI(result?.usage, lastContextUsed), finishReason: mapAcpStopReason(result?.stopReason) }
   } finally {
     abortCleanup?.()
+    clearTimeout(cancelTimer)
     runtime.activeTurns.delete(session.acpSessionId)
     releaseQueue()
   }
+}
+
+/** Side requests (titles, summaries) share the app's session ID but not its history. */
+function conversationKey(sessionId, messages) {
+  const users = messages.filter((message) => message?.role === "user")
+  const first = users.map((message) => stripHarnessBoilerplate(textOf(message.content))).find(Boolean) || ""
+  return `${sessionId || "__default__"}::${crypto.createHash("sha256").update(first).digest("hex").slice(0, 16)}`
 }
 
 /**
@@ -856,7 +856,7 @@ export async function handleAntigravityAcpChat({ entry, body, res, sessionId, si
       entry,
       messages,
       cwd: extractWorkingDirFromMessages(messages, process.cwd()),
-      sessionKey: sessionId || "__default__",
+      sessionKey: conversationKey(sessionId, messages),
       mode: resolveAntigravityAcpMode(entry?.acpMode, env),
       effort: body?.reasoning_effort,
       signal,

@@ -16,11 +16,11 @@ function take(file) {
   const claimed = `${file}.${process.pid}`
   try {
     fs.renameSync(file, claimed)
-    const value = JSON.parse(fs.readFileSync(claimed, "utf8"))
-    fs.rmSync(claimed, { force: true })
-    return value
+    return JSON.parse(fs.readFileSync(claimed, "utf8"))
   } catch {
     return undefined
+  } finally {
+    fs.rmSync(claimed, { force: true })
   }
 }
 
@@ -57,6 +57,7 @@ function run(action, input) {
     if (path.resolve(String(input.file_path || "")) !== path.resolve(synced) || !fs.existsSync(synced)) return
     const { turns } = JSON.parse(fs.readFileSync(synced, "utf8"))
     const last = turns.at(-1)
+    if (!last) return
     print({ systemMessage: `ATool added ${turns.length === 1 ? "a turn" : `${turns.length} turns`} from ${last.app}: ${last.preview}` })
   } else if (action === "prompt") {
     const value = take(synced)

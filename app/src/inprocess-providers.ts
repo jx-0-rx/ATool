@@ -16,6 +16,7 @@ interface DiscoveredEntry {
   readonly output: number
   readonly reasoning: boolean
   readonly supportsImages: boolean
+  readonly inputs?: readonly string[]
   readonly variants: readonly string[]
   readonly defaultVariant?: string
 }
@@ -80,6 +81,7 @@ function normalizeCodexEntries(raw: readonly any[]): DiscoveredEntry[] {
       output: Number(model?.maxOutputTokens ?? model?.output) || 32768,
       reasoning: efforts.length > 0,
       supportsImages: modalities.includes("image"),
+      inputs: modalities,
       variants: efforts,
       ...(defaultVariant ? { defaultVariant } : {}),
     })
@@ -147,7 +149,8 @@ export async function setupInProcessProviders(ctx: any): Promise<InProcessProvid
         protocol: "codex-app-server",
       },
       handler: async ({ entry, body, res, sessionId, signal }) => {
-        await handleCodexHarnessChat({ entry, body, res, sessionId, signal })
+        const inputs = codexEntries.find((item) => item.id === modelID)?.inputs ?? []
+        await handleCodexHarnessChat({ entry: { ...entry, inputs }, body, res, sessionId, signal })
       },
     })
   }

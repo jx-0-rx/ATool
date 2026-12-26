@@ -159,7 +159,9 @@ function fillBridgeSkill(skillPath, replacements) {
   if (!fs.existsSync(skillPath)) return
   let text = fs.readFileSync(skillPath, "utf8")
   for (const [placeholder, value] of Object.entries(replacements)) {
-    text = text.replace(new RegExp(`\\{\\{${placeholder}\\}\\}`, "g"), () => value)
+    // A value inside a JSON string must not end or break that string.
+    const safe = skillPath.endsWith(".json") ? JSON.stringify(value).slice(1, -1) : value
+    text = text.replace(new RegExp(`\\{\\{${placeholder}\\}\\}`, "g"), () => safe)
   }
   text = text.replace(/\{\{DEPTH\}\}/g, "1")
   fs.writeFileSync(skillPath, text, "utf8")
@@ -213,7 +215,10 @@ function installAgyBridgePlugin(target) {
     CONVERSATIONS_SCRIPT: displayPath(path.join(target, "scripts", "conversations.mjs")),
   })
   fillBridgeSkill(path.join(dest, "hooks.json"), {
-    CONVERSATIONS_HOOK: displayPath(path.join(dest, "hooks", "conversations-hook.mjs")),
+    // Runs through a shell, inside double quotes.
+    CONVERSATIONS_HOOK: IS_WIN
+      ? displayPath(path.join(dest, "hooks", "conversations-hook.mjs"))
+      : path.join(dest, "hooks", "conversations-hook.mjs").replace(/[\\"$`]/g, "\\$&"),
   })
   const sidecarScriptPath = path.join(dest, "sidecars", "atool_providers", "main.mjs")
   fillBridgeSkill(path.join(dest, "skills", "opencode-providers", "SKILL.md"), {
@@ -223,7 +228,7 @@ function installAgyBridgePlugin(target) {
   const sidecarJsonPath = path.join(dest, "sidecars", "atool_providers", "sidecar.json")
   if (fs.existsSync(sidecarJsonPath)) {
     fillBridgeSkill(sidecarJsonPath, {
-      OPENCODE_GATEWAY_WRAPPER: displayPath(gatewayWrapper).replace(/\\/g, "\\\\"),
+      OPENCODE_GATEWAY_WRAPPER: displayPath(gatewayWrapper),
     })
   }
   // Registering through `agy plugin enable` is not needed when the plugin sits
@@ -429,6 +434,18 @@ function isLoopbackGatewayUrl(rawUrl) {
   }
 }
 
+// The gateway keeps one state file per user, not per --config-dir. These are the
+// same overrides app/scripts/opencode-gateway.mjs reads.
+function gatewayStatePath() {
+  const override = process.env.ATOOL_OPENCODE_GATEWAY_STATE?.trim()
+  return override ? path.resolve(override) : path.join(os.homedir(), ".config", "opencode", "atool-opencode-gateway.json")
+}
+
+function antigravityConfigPath() {
+  const override = process.env.ATOOL_ANTIGRAVITY_CONFIG?.trim()
+  return override ? path.resolve(override) : path.join(os.homedir(), ".gemini", "config", "config.json")
+}
+
 function removeAtoolHeaderEnv() {
   const name = "AGY_LLM_GATEWAY_HEADERS"
   try {
@@ -444,7 +461,7 @@ function removeAtoolHeaderEnv() {
 
 // Restore Claude Code settings modified by --direct-claude before removing ATool.
 function removeAtoolClaudeDirectSettings() {
-  const statePath = path.join(os.homedir(), ".config", "opencode", "atool-opencode-gateway.json")
+  const statePath = gatewayStatePath()
   let state
   try {
     state = JSON.parse(fs.readFileSync(statePath, "utf8"))
@@ -495,7 +512,7 @@ function removeAtoolClaudeDirectSettings() {
 // local OpenCode gateway or ATool's direct remote config (verified by the token
 // saved in gateway state), so uninstalling does not leave Antigravity stuck.
 function removeAtoolAntigravityGatewayConfig() {
-  const configPath = path.join(os.homedir(), ".gemini", "config", "config.json")
+  const configPath = antigravityConfigPath()
   if (!fs.existsSync(configPath)) return false
   let config
   try {
@@ -515,7 +532,7 @@ function removeAtoolAntigravityGatewayConfig() {
   ) {
     return false
   }
-  const statePath = path.join(os.homedir(), ".config", "opencode", "atool-opencode-gateway.json")
+  const statePath = gatewayStatePath()
   let state = {}
   try {
     const parsed = JSON.parse(fs.readFileSync(statePath, "utf8"))
@@ -907,42 +924,78 @@ function isDirOnPath(dir, env = process.env) {
     .some((entry) => normalize(entry) === wanted)
 }
 
-// Appends a directory to the user PATH on Windows (HKCU\Environment) with reg.exe.
-function addWindowsUserPath(dir, env = process.env) {
+/**
+ * Reads the user PATH from a `reg.exe export` of HKCU\Environment. Unlike
+ * `reg.exe query`, whose output loses characters outside the console code page,
+ * the export is UTF-16. Returns { type, value }, with an empty value when the
+ * user has no PATH, or undefined when it cannot be read with certainty.
+ */
+export function parseUserPathExport(text) {
+  if (!/^\uFEFF?Windows Registry Editor Version 5\.00\r?\n/.test(text)) return undefined
+  // Long hex values continue on the next line after a backslash.
+  const lines = text.replace(/,\\\r?\n\s*/g, ",").split(/\r?\n/)
+  const start = lines.findIndex((line) => line.startsWith("["))
+  if (start < 0) return undefined
+  const length = lines.slice(start + 1).findIndex((line) => line.startsWith("["))
+  const line = lines
+    .slice(start + 1, length < 0 ? undefined : start + 1 + length)
+    .find((item) => /^"path"=/i.test(item))
+  if (!line) return { type: "REG_EXPAND_SZ", value: "" }
+  const data = line.slice(line.indexOf("=") + 1).trim()
+  const quoted = /^"((?:[^"\\]|\\["\\])*)"$/.exec(data)
+  if (quoted) return { type: "REG_SZ", value: quoted[1].replace(/\\(["\\])/g, "$1") }
+  const hex = /^hex\(2\):((?:[0-9a-f]{2}(?:,|$))*)$/i.exec(data)
+  if (!hex) return undefined
+  const bytes = Buffer.from(hex[1].replace(/,/g, ""), "hex")
+  if (bytes.length % 2) return undefined
+  return { type: "REG_EXPAND_SZ", value: bytes.toString("utf16le").replace(/\0+$/, "") }
+}
+
+// Appends a directory to the user PATH on Windows. Existing entries are kept as
+// they are; if they cannot be read, nothing is written.
+export function addWindowsUserPath(dir, env = process.env, key = "HKCU\\Environment") {
   if (process.platform !== "win32" || env.ATOOL_NO_PATH_UPDATE === "1") return false
+  let work
   try {
-    const query = spawnSync("reg.exe", ["query", "HKCU\\Environment", "/v", "Path"], {
+    work = fs.mkdtempSync(path.join(os.tmpdir(), "atool-path-"))
+    const file = path.join(work, "environment.reg")
+    const exported = spawnSync("reg.exe", ["export", key, file, "/y"], { windowsHide: true, timeout: 5000, env })
+    if (exported.status !== 0) return false
+    const current = parseUserPathExport(fs.readFileSync(file, "utf16le"))
+    if (!current) return false
+    const normalize = (entry) => entry.trim().replace(/^"|"$/g, "").replace(/\\+$/, "").toLowerCase()
+    const target = path.resolve(dir)
+    if (current.value.split(";").some((entry) => normalize(entry) === normalize(target))) return true
+    const kept = current.value.replace(/[;\s]+$/, "")
+    const next = kept ? `${kept};${target}` : target
+    if (next.length > 30000) return false
+    const add = spawnSync("reg.exe", ["add", key, "/v", "Path", "/t", current.type, "/d", next, "/f"], {
       windowsHide: true,
       timeout: 5000,
       env,
     })
-    let current = ""
-    if (query.status === 0 && query.stdout) {
-      const text = query.stdout.toString("utf8")
-      if (text.includes("\uFFFD")) return false
-      const line = text.split(/\r?\n/).find((item) => /^\s*Path\s+REG_/i.test(item))
-      if (line) {
-        const match = /^\s*Path\s+REG_[A-Z_]+\s+(.*)$/.exec(line.trim())
-        current = match ? match[1].trim() : ""
-      }
-    }
-    const parts = current
-      .split(";")
-      .map((entry) => entry.trim().replace(/^"|"$/g, ""))
-      .filter(Boolean)
-    const target = path.resolve(dir)
-    if (parts.some((entry) => entry.toLowerCase() === target.toLowerCase())) return true
-    const next = [...parts, target].join(";")
-    if (next.length > 30000) return false
-    const add = spawnSync(
-      "reg.exe",
-      ["add", "HKCU\\Environment", "/v", "Path", "/t", "REG_EXPAND_SZ", "/d", next, "/f"],
-      { windowsHide: true, timeout: 5000, env },
-    )
     return add.status === 0
   } catch {
     return false
+  } finally {
+    if (work) fs.rmSync(work, { recursive: true, force: true })
   }
+}
+
+/** Contents of the "atool" command that starts `script` with `node`. */
+export function cliShimContent(shimDir, node, script, win = process.platform === "win32") {
+  if (!win) {
+    const quote = (value) => `'${value.replace(/'/g, "'\\''")}'`
+    return `#!/bin/sh\nexec ${quote(node)} ${quote(script)} "$@"\n`
+  }
+  // cmd.exe reads batch files in the console code page, so a user folder such as
+  // C:\Users\Example breaks when written out. %~dp0 is that folder without spelling it.
+  const reference = (file) => {
+    const relative = path.win32.relative(shimDir, file)
+    const useRelative = /[^\x20-\x7e]/.test(file) && !path.win32.isAbsolute(relative)
+    return `"${useRelative ? "%~dp0" : ""}${(useRelative ? relative : file).replace(/%/g, "%%")}"`
+  }
+  return `@echo off\r\n${reference(node)} ${reference(script)} %*\r\n`
 }
 
 function installCliLink(target, configDir, options = {}) {
@@ -956,9 +1009,7 @@ function installCliLink(target, configDir, options = {}) {
     const shim = path.join(dir, win ? "atool.cmd" : "atool")
     const scriptPath = path.resolve(script)
     const nodePath = path.resolve(process.execPath)
-    const content = win
-      ? `@echo off\r\n"${nodePath.replace(/%/g, "%%")}" "${scriptPath.replace(/%/g, "%%")}" %*\r\n`
-      : `#!/bin/sh\nexec "${nodePath.replace(/"/g, '\\"')}" "${scriptPath.replace(/"/g, '\\"')}" "$@"\n`
+    const content = cliShimContent(dir, nodePath, scriptPath, win)
     fs.writeFileSync(shim, content, { encoding: "utf8", mode: win ? undefined : 0o755 })
     if (!win) {
       try {
@@ -1267,6 +1318,69 @@ function conversationsStateDir() {
   return process.env.ATOOL_CONVERSATIONS_DIR?.trim() || path.join(os.homedir(), ".config", "opencode", "atool-conversations")
 }
 
+const realPath = (file) => {
+  try {
+    return fs.realpathSync(file)
+  } catch {
+    return path.resolve(file)
+  }
+}
+
+/** True when `dir` is `child` or one of the folders that contain it. */
+function containsPath(dir, child) {
+  const relative = path.relative(realPath(dir), realPath(child))
+  return relative === "" || (relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative))
+}
+
+// ATool's own folders are removed whole. A folder chosen with an environment
+// variable may hold the user's files, so only what ATool creates there goes.
+function removeStateFolder(override, defaultDir, configDir, removeOwned) {
+  const dir = path.resolve(override?.trim() || defaultDir)
+  if (!fs.existsSync(dir)) return false
+  if (!override?.trim() || realPath(dir) === realPath(defaultDir)) {
+    fs.rmSync(dir, { recursive: true, force: true })
+    return true
+  }
+  const geminiDir = path.dirname(path.dirname(antigravityConfigPath()))
+  if ([os.homedir(), configDir, geminiDir].some((item) => containsPath(dir, item))) {
+    console.log(`[!] ${dir} also holds other files, so ATool's data there was not removed.`)
+    return false
+  }
+  const removed = removeOwned(dir)
+  removeEmptyDir(dir)
+  return removed
+}
+
+function removeOwnedConversationsState(dir) {
+  const files = fs.readdirSync(dir).filter((name) => ["links.json", "messages.json"].includes(name) || name.endsWith(".lock"))
+  if (!files.some((name) => name.endsWith(".json")) && !fs.existsSync(path.join(dir, "claude", "listening"))) return false
+  for (const name of files) fs.rmSync(path.join(dir, name), { force: true })
+  for (const [app, names] of [
+    ["claude", ["messages", "synced", "listening"]],
+    ["antigravity", ["requests", "answers", "steps", "panel.json"]],
+  ]) {
+    for (const name of names) fs.rmSync(path.join(dir, app, name), { recursive: true, force: true })
+    removeEmptyDir(path.join(dir, app))
+  }
+  return true
+}
+
+function removeOwnedGoogleDir(dir) {
+  const isLink = (file) => fs.lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink() ?? false
+  // ATool links this folder; a real one is Antigravity's own data.
+  if (!isLink(path.join(dir, "antigravity-cli"))) return false
+  fs.unlinkSync(path.join(dir, "antigravity-cli"))
+  const config = path.join(dir, "config")
+  for (const name of fs.existsSync(config) ? fs.readdirSync(config) : []) {
+    if (isLink(path.join(config, name))) fs.unlinkSync(path.join(config, name))
+  }
+  for (const file of [path.join(config, "config.json"), path.join(config, "mcp_config.json"), path.join(dir, "GEMINI.md"), path.join(dir, "AGENTS.md")]) {
+    fs.rmSync(file, { force: true })
+  }
+  removeEmptyDir(config)
+  return true
+}
+
 function uninstall(options) {
   const configDir = resolveConfigDir(options.configDir)
   const configPath = detectConfigPath(configDir)
@@ -1385,16 +1499,22 @@ function uninstall(options) {
     console.log(`[OK] Installed folder removed: ${target}`)
   }
   // Links to the user's Antigravity data plus a config copy; only the links go.
-  fs.rmSync(
-    process.env.ATOOL_ANTIGRAVITY_GOOGLE_DIR?.trim() ||
-      path.join(os.homedir(), ".local", "share", "atool", "antigravity-google"),
-    { recursive: true, force: true },
+  removeStateFolder(
+    process.env.ATOOL_ANTIGRAVITY_GOOGLE_DIR,
+    path.join(os.homedir(), ".local", "share", "atool", "antigravity-google"),
+    configDir,
+    removeOwnedGoogleDir,
   )
-  fs.rmSync(path.join(os.homedir(), ".config", "opencode", "atool-codex-turns"), { recursive: true, force: true })
+  fs.rmSync(path.join(path.dirname(gatewayStatePath()), "atool-codex-turns"), { recursive: true, force: true })
   // Which copies belong together and what is synced. The conversations stay in their apps.
-  const conversations = conversationsStateDir()
-  if (fs.existsSync(conversations)) {
-    fs.rmSync(conversations, { recursive: true, force: true })
+  if (
+    removeStateFolder(
+      process.env.ATOOL_CONVERSATIONS_DIR,
+      path.join(os.homedir(), ".config", "opencode", "atool-conversations"),
+      configDir,
+      removeOwnedConversationsState,
+    )
+  ) {
     console.log("[OK] Conversation sync stopped. Your conversations and their copies stay in each app.")
   }
   if (process.platform === "win32" && process.env.APPDATA) {
@@ -1541,6 +1661,7 @@ function check(options) {
   if (
     fs.existsSync(openCodeGatewayScript) &&
     fs.existsSync(openCodeGatewayAdapters) &&
+    fs.existsSync(path.join(target, "scripts", "content-parts.mjs")) &&
     fs.existsSync(openCodeHarnessScript) &&
     fs.existsSync(antigravityHarnessScript)
   ) {

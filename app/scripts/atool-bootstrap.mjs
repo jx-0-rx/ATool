@@ -37,6 +37,7 @@ async function main(argv = process.argv.slice(2)) {
     const arg = argv[index]
     if (arg === "--config-dir") {
       configDir = argv[index + 1]
+      if (!configDir || configDir.startsWith("--")) throw new Error("--config-dir requires a path")
       index += 1
     } else if (arg.startsWith("--config-dir=")) {
       configDir = arg.slice("--config-dir=".length)

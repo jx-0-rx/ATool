@@ -282,6 +282,7 @@ export class CodexAntigravityProxy {
     } catch {
       return
     }
+    if (!message || typeof message !== "object") return
     if (this.settleOwn(message)) return
     if (message.id !== undefined && !message.method) {
       const wait = this.waiting.get(message.id)

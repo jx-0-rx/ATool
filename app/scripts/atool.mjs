@@ -291,9 +291,8 @@ function printStatus(status) {
 }
 
 function status(options, rest) {
-  const configDirIndex = rest.findIndex((arg) => arg === "--config-dir")
-  const configDir = configDirIndex >= 0 ? rest.splice(configDirIndex, 2)[1] : undefined
-  const json = rest.includes("--json")
+  const { flags, configDir } = parseForwarded(rest, ["--config-dir"])
+  const json = flags.includes("--json")
   const statusData = buildStatus({ env: process.env, configDir })
   if (json) console.log(JSON.stringify(statusData, null, 2))
   else printStatus(statusData)
@@ -308,7 +307,7 @@ function parseForwarded(args, valueFlags = ["--config-dir", "--tag"]) {
     const arg = args[index]
     if (valueFlags.includes(arg)) {
       const value = args[index + 1]
-      if (value === undefined) throw new Error(`${arg} requires a value`)
+      if (!value || value.startsWith("--")) throw new Error(`${arg} requires a value`)
       if (arg === "--config-dir") configDir = value
       else flags.push(arg, value)
       index += 1
@@ -331,7 +330,7 @@ async function commandInstall(args) {
     return runNode(installer, ["install", ...args]).code
   }
   // Installed CLI without a local source tree: reinstall from the latest release.
-  const { flags, configDir } = parseForwarded(args, ["--config-dir"])
+  const { flags, configDir } = parseForwarded(args, ["--config-dir", "--transport"])
   const result = await installRelease({
     env: process.env,
     configDir,
@@ -447,17 +446,17 @@ function commandLaunch(args) {
   }
   if (app === "claude") {
     if (!apps.claude.cli && !apps.claude.desktop) return fail("Claude Code was not found. Install Claude Code or Claude Desktop.")
-    return runGateway(["--launch-claude", "--", ...rest], env)
+    return runGateway(["--launch-claude", "--", ...rest], env).code
   }
   if (app === "codex") {
     if (!apps.codex.cli && !apps.codex.desktop) return fail("Codex was not found. Install Codex CLI or the Codex App.")
-    return runGateway(["--launch-codex", "--", ...rest], env)
+    return runGateway(["--launch-codex", "--", ...rest], env).code
   }
   if (app === "agy") {
     if (!apps.antigravity.cli) {
       return fail("The Antigravity CLI (agy) was not found. Antigravity 2.0/IDE can still use the panel and OpenCode models; Antigravity models in other apps need agy.")
     }
-    return runGateway(["--direct-antigravity", "--launch-agy", "--", ...rest], env)
+    return runGateway(["--direct-antigravity", "--launch-agy", "--", ...rest], env).code
   }
   return fail(`Unknown app "${app}". Use opencode, antigravity, ide, claude, codex or agy.`)
 }

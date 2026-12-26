@@ -2107,7 +2107,7 @@ export async function* parseSseJson(body: ReadableStream<Uint8Array>): AsyncGene
     dataLines = []
     if (!raw || raw === "[DONE]") return undefined
     try {
-      return JSON.parse(raw)
+      return JSON.parse(raw) ?? undefined
     } catch (error) {
       throw new AIError({
         reason: new AIError.Provider({
@@ -2146,6 +2146,8 @@ export async function* parseSseJson(body: ReadableStream<Uint8Array>): AsyncGene
     const tail = decodeBlock()
     if (tail !== undefined) yield tail
   } finally {
+    // Stopping early must also close the connection.
+    void reader.cancel().catch(() => {})
     try {
       reader.releaseLock()
     } catch {}
