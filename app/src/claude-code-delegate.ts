@@ -2,6 +2,7 @@ import { spawn } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
+import { spawnPortable } from "../scripts/windows-shim.mjs"
 
 export const CLAUDE_CODE_DELEGATE_TOOL = "claude_code_delegate"
 export const CLAUDE_DELEGATE_PERMISSION_MODES = ["acceptEdits", "auto", "plan", "manual", "dontAsk", "default"] as const
@@ -175,10 +176,7 @@ function parseClaudeJson(stdout: string): Record<string, any> | undefined {
 }
 
 function spawnClaude(binary: string, args: string[], options: any): ReturnType<typeof spawn> {
-  if (process.platform === "win32" && /\.(cmd|bat)$/i.test(binary)) {
-    return spawn(binary, args, { ...options, shell: true })
-  }
-  return spawn(binary, args, options)
+  return spawnPortable(binary, args, options) as ReturnType<typeof spawn>
 }
 
 /**

@@ -11,6 +11,12 @@ $nodeCmd = Get-Command node -ErrorAction SilentlyContinue
 if (-not $nodeCmd) {
   throw "ATool requires Node.js 18 or newer. Install Node.js from https://nodejs.org/ and re-run this command."
 }
+$nodeVersion = & $nodeCmd.Source -p "process.versions.node" 2>$null
+$nodeMajor = 0
+[void][int]::TryParse((($nodeVersion -as [string]) -split '\.')[0], [ref]$nodeMajor)
+if ($nodeMajor -lt 18) {
+  throw "ATool requires Node.js 18 or newer (found $(if ($nodeVersion) { "v$nodeVersion" } else { 'unknown' })). Install Node.js from https://nodejs.org/ and re-run this command."
+}
 
 $work = Join-Path ([System.IO.Path]::GetTempPath()) ("ATool-install-" + [Guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory -Path $work -Force | Out-Null

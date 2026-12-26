@@ -22,6 +22,7 @@ import { Readable } from "node:stream"
 import { fileURLToPath } from "node:url"
 import { buildUpstreamRequest, listenOnSafePort, relayUpstreamResponse } from "./opencode-gateway-adapters.mjs"
 import { discoverCodexModels, readBundledCodexCatalog, runCodexExecTurn } from "./codex-runtime.mjs"
+import { spawnPortable } from "./windows-shim.mjs"
 import {
   claudeSessionEnv,
   createPrivateSocket,
@@ -625,16 +626,17 @@ function antigravityConfigFile() {
 }
 
 function writePrivateText(file, data) {
-  fs.mkdirSync(path.dirname(file), { recursive: true })
-  const temp = `${file}.tmp-${process.pid}-${Date.now()}`
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
+  const temp = `${file}.tmp-${process.pid}-${Date.now()}-${crypto.randomBytes(4).toString("hex")}`
   try {
-    fs.writeFileSync(temp, data, "utf8")
+    // Create the temporary file with owner-only permissions before writing anything.
+    fs.writeFileSync(temp, data, { encoding: "utf8", mode: 0o600 })
     fs.renameSync(temp, file)
   } catch {
     try {
       fs.rmSync(temp, { force: true })
     } catch {}
-    fs.writeFileSync(file, data, "utf8")
+    fs.writeFileSync(file, data, { encoding: "utf8", mode: 0o600 })
   }
   if (process.platform !== "win32") {
     try {
@@ -1974,12 +1976,18 @@ function readJsonBody(req) {
   })
 }
 
+function tokenMatches(value, token) {
+  const actual = Buffer.from(String(value ?? ""))
+  const expected = Buffer.from(String(token ?? ""))
+  return actual.length === expected.length && actual.length > 0 && crypto.timingSafeEqual(actual, expected)
+}
+
 function authorized(req, token) {
-  if (!token) return true
+  // Fail closed: a gateway with no configured token is not open to everyone.
+  if (typeof token !== "string" || token.length === 0) return false
   const authorization = String(req.headers.authorization ?? "")
-  if (authorization === `Bearer ${token}`) return true
-  const apiKey = String(req.headers["x-api-key"] ?? "")
-  return apiKey === token
+  if (authorization.startsWith("Bearer ") && tokenMatches(authorization.slice(7), token)) return true
+  return tokenMatches(req.headers["x-api-key"], token)
 }
 
 function fallbackSessionId(body) {
@@ -2503,6 +2511,8 @@ function openAIResponseToAnthropic(responseBody, requestedModel) {
   }
 }
 
+const MAX_OPENAI_STREAM_BUFFER_CHARS = 8 * 1024 * 1024
+
 async function relayOpenAIToAnthropicStream({ upstream, res, requestedModel }) {
   if (!upstream.ok) {
     const text = await upstream.text().catch(() => "")
@@ -2522,9 +2532,28 @@ async function relayOpenAIToAnthropicStream({ upstream, res, requestedModel }) {
     "cache-control": "no-cache",
     connection: "keep-alive",
   })
+  let needsDrain = false
   const send = (event, payload) => {
     if (res.writableEnded || res.destroyed) return
-    res.write(`event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`)
+    if (!res.write(`event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`)) needsDrain = true
+  }
+  const drain = async () => {
+    if (!needsDrain || res.writableEnded || res.destroyed) {
+      needsDrain = false
+      return
+    }
+    needsDrain = false
+    await new Promise((resolve) => {
+      const done = () => {
+        res.off("drain", done)
+        res.off("close", done)
+        res.off("error", done)
+        resolve()
+      }
+      res.once("drain", done)
+      res.once("close", done)
+      res.once("error", done)
+    })
   }
   const messageId = `msg_${crypto.randomUUID().replace(/-/g, "")}`
   send("message_start", {
@@ -2557,8 +2586,9 @@ async function relayOpenAIToAnthropicStream({ upstream, res, requestedModel }) {
       content_block: { type: "text", text: "" },
     })
   }
+  let reader
   try {
-    const reader = upstream.body.getReader()
+    reader = upstream.body.getReader()
     const decoder = new TextDecoder()
     let buffer = ""
     const processLine = (line) => {
@@ -2601,20 +2631,22 @@ async function relayOpenAIToAnthropicStream({ upstream, res, requestedModel }) {
           const fn = toolDelta.function && typeof toolDelta.function === "object" ? toolDelta.function : {}
           if (typeof toolDelta.id === "string" && toolDelta.id) state.id = toolDelta.id
           if (typeof fn.name === "string" && fn.name) state.name += fn.name
-          if (!state.started) {
-            state.started = true
-            send("content_block_start", {
-              type: "content_block_start",
-              index: state.index,
-              content_block: {
-                type: "tool_use",
-                id: state.id,
-                name: state.name || "tool",
-                input: {},
-              },
-            })
-          }
+          // The function name can arrive in several deltas: wait for the arguments
+          // (or the end of the stream) before announcing the tool_use block.
           if (typeof fn.arguments === "string" && fn.arguments) {
+            if (!state.started) {
+              state.started = true
+              send("content_block_start", {
+                type: "content_block_start",
+                index: state.index,
+                content_block: {
+                  type: "tool_use",
+                  id: state.id,
+                  name: state.name || "tool",
+                  input: {},
+                },
+              })
+            }
             state.argumentsBuffer += fn.arguments
             send("content_block_delta", {
               type: "content_block_delta",
@@ -2629,14 +2661,17 @@ async function relayOpenAIToAnthropicStream({ upstream, res, requestedModel }) {
       const { done, value } = await reader.read()
       if (done) break
       buffer += decoder.decode(value, { stream: true })
+      if (buffer.length > MAX_OPENAI_STREAM_BUFFER_CHARS) throw new Error("Upstream stream line exceeded the buffer limit")
       let newlineIndex
       while ((newlineIndex = buffer.indexOf("\n")) >= 0) {
         const line = buffer.slice(0, newlineIndex)
         buffer = buffer.slice(newlineIndex + 1)
         processLine(line)
       }
+      await drain()
     }
     buffer += decoder.decode()
+    if (buffer.length > MAX_OPENAI_STREAM_BUFFER_CHARS) throw new Error("Upstream stream line exceeded the buffer limit")
     if (buffer.trim()) processLine(buffer)
   } catch (error) {
     if (!res.writableEnded && !res.destroyed) {
@@ -2647,12 +2682,28 @@ async function relayOpenAIToAnthropicStream({ upstream, res, requestedModel }) {
       res.end()
     }
   } finally {
+    try {
+      await reader?.cancel()
+    } catch {}
     if (textBlockStarted && !textBlockClosed) {
       textBlockClosed = true
       send("content_block_stop", { type: "content_block_stop", index: textBlockIndex })
     }
     for (const state of toolBlocks.values()) {
-      if (state.started) send("content_block_stop", { type: "content_block_stop", index: state.index })
+      if (!state.started) {
+        state.started = true
+        send("content_block_start", {
+          type: "content_block_start",
+          index: state.index,
+          content_block: {
+            type: "tool_use",
+            id: state.id,
+            name: state.name || "tool",
+            input: {},
+          },
+        })
+      }
+      send("content_block_stop", { type: "content_block_stop", index: state.index })
     }
     send("message_delta", {
       type: "message_delta",
@@ -2679,10 +2730,17 @@ function clientAbortSignal(res) {
 // Set when this gateway serves one app over a private socket instead of a port.
 let privateSocket = ""
 
+function ownChatHost(req) {
+  const raw = String(req.socket.localAddress || "127.0.0.1").replace(/^::ffff:/, "")
+  if (raw === "0.0.0.0") return "127.0.0.1"
+  if (raw === "::") return "[::1]"
+  return raw.includes(":") ? `[${raw}]` : raw
+}
+
 /** Calls this gateway's own Chat Completions route over the transport it is listening on. */
 function fetchOwnChatRoute(req, init) {
   const route = "/v1/chat/completions"
-  if (!privateSocket) return fetch(`http://127.0.0.1:${req.socket.localPort}${route}`, init)
+  if (!privateSocket) return fetch(`http://${ownChatHost(req)}:${req.socket.localPort}${route}`, init)
   if (process.versions.bun) return fetch(`http://atool.invalid${route}`, { ...init, unix: privateSocket })
   return new Promise((resolve, reject) => {
     const request = http.request(
@@ -3095,9 +3153,28 @@ async function relayChatStreamToResponses(upstream, res, requestedModel, toolMap
     "cache-control": "no-cache, no-transform",
     connection: "keep-alive",
   })
+  let needsDrain = false
   const send = (event, payload) => {
     if (res.writableEnded || res.destroyed) return
-    res.write(`event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`)
+    if (!res.write(`event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`)) needsDrain = true
+  }
+  const drain = async () => {
+    if (!needsDrain || res.writableEnded || res.destroyed) {
+      needsDrain = false
+      return
+    }
+    needsDrain = false
+    await new Promise((resolve) => {
+      const done = () => {
+        res.off("drain", done)
+        res.off("close", done)
+        res.off("error", done)
+        resolve()
+      }
+      res.once("drain", done)
+      res.once("close", done)
+      res.once("error", done)
+    })
   }
   const responseId = `resp_${crypto.randomUUID().replace(/-/g, "")}`
   const messageItemId = `msg_${crypto.randomUUID().replace(/-/g, "")}`
@@ -3139,8 +3216,9 @@ async function relayChatStreamToResponses(upstream, res, requestedModel, toolMap
     })
   }
 
+  let reader
   try {
-    const reader = upstream.body.getReader()
+    reader = upstream.body.getReader()
     const decoder = new TextDecoder()
     let buffer = ""
     const processLine = (line) => {
@@ -3191,14 +3269,17 @@ async function relayChatStreamToResponses(upstream, res, requestedModel, toolMap
       const { done, value } = await reader.read()
       if (done) break
       buffer += decoder.decode(value, { stream: true })
+      if (buffer.length > MAX_OPENAI_STREAM_BUFFER_CHARS) throw new Error("Upstream stream line exceeded the buffer limit")
       let newlineIndex
       while ((newlineIndex = buffer.indexOf("\n")) >= 0) {
         const line = buffer.slice(0, newlineIndex)
         buffer = buffer.slice(newlineIndex + 1)
         processLine(line)
       }
+      await drain()
     }
     buffer += decoder.decode()
+    if (buffer.length > MAX_OPENAI_STREAM_BUFFER_CHARS) throw new Error("Upstream stream line exceeded the buffer limit")
     if (buffer.trim()) processLine(buffer)
   } catch (error) {
     if (!res.writableEnded && !res.destroyed) {
@@ -3218,6 +3299,10 @@ async function relayChatStreamToResponses(upstream, res, requestedModel, toolMap
       res.end()
     }
     return
+  } finally {
+    try {
+      await reader?.cancel()
+    } catch {}
   }
 
   const output = []
@@ -5286,8 +5371,7 @@ function directAgyEnv({ credentials, models }) {
 
 function runAgy(env, args) {
   const binary = resolveAgyBinary(process.env)
-  const shell = process.platform === "win32" && /\.(cmd|bat)$/i.test(binary)
-  const child = spawn(binary, args, { stdio: "inherit", env, windowsHide: true, ...(shell ? { shell: true } : {}) })
+  const child = spawnPortable(binary, args, { stdio: "inherit", env, windowsHide: true })
   return new Promise((resolve) => {
     child.on("error", (error) => {
       process.stderr.write(`opencode-gateway: could not start agy (${binary}): ${error.message}\n`)
@@ -5473,7 +5557,12 @@ function openAgyWindow(env) {
   if (process.platform !== "win32") {
     throw new Error("--new-window works on Windows only. Run this in a terminal instead: node opencode-gateway.mjs --direct-antigravity --launch-agy")
   }
-  const child = spawn("cmd.exe", ["/d", "/c", "start", "OpenCode in Antigravity CLI", resolveAgyBinary(process.env)], {
+  const binary = resolveAgyBinary(process.env)
+  // cmd.exe parses &, |, <, >, ^, %, ! and newlines even inside arguments.
+  if (/["&|<>^%!\r\n]/.test(binary)) {
+    throw new Error("AGY_BIN contains characters cmd.exe cannot open safely in a new window.")
+  }
+  const child = spawn("cmd.exe", ["/d", "/c", "start", "OpenCode in Antigravity CLI", binary], {
     cwd: homeDir(),
     env,
     stdio: "ignore",

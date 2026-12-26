@@ -149,7 +149,7 @@ function fillBridgeSkill(skillPath, replacements) {
   if (!fs.existsSync(skillPath)) return
   let text = fs.readFileSync(skillPath, "utf8")
   for (const [placeholder, value] of Object.entries(replacements)) {
-    text = text.replace(new RegExp(`\\{\\{${placeholder}\\}\\}`, "g"), value)
+    text = text.replace(new RegExp(`\\{\\{${placeholder}\\}\\}`, "g"), () => value)
   }
   text = text.replace(/\{\{DEPTH\}\}/g, "1")
   fs.writeFileSync(skillPath, text, "utf8")

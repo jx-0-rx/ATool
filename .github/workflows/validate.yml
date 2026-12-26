@@ -51,6 +51,7 @@ jobs:
           node --check app/claude-code-plugin/hooks/conversations-hook.mjs
           node --check app/antigravity-plugin/sidecars/atool_providers/main.mjs
           node --check .github/scripts/smoke-conversations.mjs
+          node --check .github/scripts/smoke-hardening.mjs
           node --check docs/site.js
           node --check docs/demo/opencode/sw.js
           node --check docs/demo/opencode/mock-api.js
@@ -293,3 +294,6 @@ jobs:
 
       - name: Conversations across the four apps
         run: node .github/scripts/smoke-conversations.mjs
+
+      - name: Security and protocol hardening
+        run: node .github/scripts/smoke-hardening.mjs

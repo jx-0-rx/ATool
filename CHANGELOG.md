@@ -2,6 +2,24 @@
 
 All notable changes to ATool are documented in this file.
 
+## [Unreleased]
+
+### Fixed
+
+- **Security hardening from the v0.6.0 review**:
+  - Windows `.cmd`/`.bat` launchers for Codex, Claude Code, Antigravity, OpenCode delegation, `--launch-claude`, `codex-atool`, `agy --version` and the gateway are resolved to their real `.exe` or Node script by `app/scripts/windows-shim.mjs`; model- and environment-controlled arguments no longer pass through `shell: true` or `cmd.exe`. The update log opens through `explorer.exe` instead of `cmd /c start`, `ATOOL_OPENCODE_BIN` must be an executable file, and `--new-window` rejects cmd metacharacters in `AGY_BIN`.
+  - Remote media blocks IPv4-compatible (`::127.0.0.1`) and IPv4-mapped (`::ffff:127.0.0.1`, including uncompressed forms) IPv6 targets, and the default download path pins the validated DNS address for the actual HTTP(S) connection.
+  - Updater: redirects are followed manually with `assertUpdateUrl` at every hop, a five-hop limit and no `Authorization` header across origins; staged archives must stay inside the stage directory; rollback backups must stay strictly inside the backup directory; prerelease identifiers compare per SemVer 2.0.0; state files use unique temporary names.
+  - Gateway: token comparison uses `crypto.timingSafeEqual` and fails closed with an empty token; malformed percent-escapes in data URLs no longer throw; OpenCode Go usage never sends its bearer token over plain HTTP to a non-loopback host; private files are created with mode 0600; self-requests use the actual IPv4/IPv6 local address.
+  - The Antigravity OAuth client id and secret can be overridden with `ATOOL_ANTIGRAVITY_OAUTH_CLIENT_ID` and `ATOOL_ANTIGRAVITY_OAUTH_CLIENT_SECRET`; the defaults remain the public installed-app client required to refresh `agy` sessions.
+- **Streams and protocols**:
+  - Anthropic and Gemini SSE relays send the 200 headers only when the first event is ready; an upstream failure before that returns a real JSON 502, and an error after streaming starts is sent as a valid SSE error event plus `[DONE]`.
+  - SSE frame buffers are bounded, `relayUpstreamResponse` and both OpenAI stream translators honor backpressure, cancel the upstream reader on exit, and `tool_use` names split across deltas are no longer truncated.
+- **Windows processes and Windows files**: Codex app-server writes no longer crash the process with an unhandled stdin EPIPE; `discoverCodexModels` waits for the `initialize` response before sending `initialized`/`model/list` (no blind 350 ms timer); Codex app-server children are killed as a process tree on Windows; `codex-launch` moves its cleanup into `finally`; ID formats are validated before opening terminals.
+- **Antigravity ACP**: per-turn permission callbacks, mode and continuation state are set inside the serialized turn queue; `authenticate` tolerates `-32601` and "already authenticated" responses; ACP launches use the safe Windows shim launcher.
+- **Conversations and credentials**: IDs reject `.`, `..` and `..` segments in `parseReference`, `openConversation` and Antigravity path resolution; JSONL appends use `O_APPEND`; stale lock takeover renames the old lock atomically; temporary files use random suffixes and atomic renames; ChatGPT credential writes run under the credential lock; usage stats, session-sync state, gateway private files and new JSONL files are written with mode 0600; malformed or truncated JSONL/data URLs are handled without aborting a listing or request.
+- **Other fixes**: declared the missing `disposers` array so the gateway tool registration is disposed on shutdown; aborted ACP turns no longer send `proc.prompt`; in-process SSE uses `StringDecoder` so multibyte UTF-8 split across chunks is intact; legacy cumulative session costs no longer apply the single-turn long-context threshold; ACP reports a closed input pipe instead of "agy not found"; the online PowerShell installer checks Node.js >= 18; the sidecar handles an empty language-server address, uses a unique import temp file and clears its send timer; installer template replacement is literal for paths containing `$`; the Claude Code plugin manifest version is corrected to 0.6.0; the ChatGPT callback page escapes HTML; conversation path comparison is case-insensitive only on Windows/macOS; session-sync always removes its temporary file.
+
 ## [0.6.0] - 2026-12-26
 
 ### Added

@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process"
+import crypto from "node:crypto"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
@@ -480,7 +481,9 @@ function ensureSessionCost(session: ProviderSessionStats): ProviderSessionStats 
     finiteOrUndefined(session.costUsd) !== undefined || session.pricingModel ? session : applyTurnCost(session)
   const cumulative = normalizeCumulative(withTurnCost.cumulative)
   if (finiteOrUndefined(cumulative.costUsd) === undefined) {
-    const cost = calculateApiCost(withTurnCost.modelID, cumulative, { at: withTurnCost.updatedAt })
+    // cumulative.inputTokens sums all turns: it is not the input size of one call,
+    // so the single-turn long-context threshold must not be applied here.
+    const cost = calculateApiCost(withTurnCost.modelID, cumulative, { at: withTurnCost.updatedAt, longContext: false })
     cumulative.costUsd = cost?.costUsd ?? 0
   }
   const recentTurns = Array.isArray(withTurnCost.recentTurns)
@@ -572,7 +575,19 @@ export function recordProviderTurn(turn: ProviderTurnStats): ProviderSessionStat
       .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
       .slice(0, 50)
     fs.mkdirSync(path.dirname(PROVIDER_STATS_FILE), { recursive: true })
-    fs.writeFileSync(PROVIDER_STATS_FILE, JSON.stringify({ sessions }, null, 2), "utf8")
+    const temp = `${PROVIDER_STATS_FILE}.tmp-${process.pid}-${Date.now()}-${crypto.randomBytes(4).toString("hex")}`
+    try {
+      fs.writeFileSync(temp, JSON.stringify({ sessions }, null, 2), { encoding: "utf8", mode: 0o600 })
+      try {
+        fs.renameSync(temp, PROVIDER_STATS_FILE)
+      } catch {
+        fs.copyFileSync(temp, PROVIDER_STATS_FILE)
+      }
+    } finally {
+      try {
+        fs.rmSync(temp, { force: true })
+      } catch {}
+    }
     return merged
   } catch {
     return undefined

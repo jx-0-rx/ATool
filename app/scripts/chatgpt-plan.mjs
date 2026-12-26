@@ -82,7 +82,7 @@ function readRecord() {
 function writeRecord(record) {
   const file = chatGptCredentialsFile()
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
-  const temp = `${file}.tmp-${process.pid}-${Date.now()}`
+  const temp = `${file}.tmp-${process.pid}-${Date.now()}-${crypto.randomBytes(4).toString("hex")}`
   try {
     fs.writeFileSync(temp, `${JSON.stringify(record, null, 2)}\n`, { encoding: "utf8", mode: 0o600 })
     fs.renameSync(temp, file)
@@ -111,7 +111,24 @@ async function withCredentialLock(action) {
     } catch (error) {
       if (error?.code !== "EEXIST" && error?.code !== "EPERM") throw error
       try {
-        if (Date.now() - fs.statSync(lock).mtimeMs > LOCK_STALE_MS) fs.rmSync(lock, { force: true })
+        const info = fs.statSync(lock)
+        if (Date.now() - info.mtimeMs > LOCK_STALE_MS) {
+          // Rename the stale lock before deleting it, so a fresh lock created
+          // concurrently is never removed by mistake.
+          const stale = `${lock}.stale-${process.pid}-${crypto.randomBytes(4).toString("hex")}`
+          try {
+            fs.renameSync(lock, stale)
+            const moved = fs.statSync(stale)
+            if (moved.mtimeMs === info.mtimeMs && moved.ino === info.ino) {
+              fs.rmSync(stale, { force: true })
+            } else {
+              try {
+                fs.linkSync(stale, lock)
+              } catch {}
+              fs.rmSync(stale, { force: true })
+            }
+          } catch {}
+        }
       } catch {}
       if (Date.now() > deadline) throw new Error("Timed out waiting for another ATool process to update ChatGPT credentials.")
       await delay(100)
@@ -209,6 +226,10 @@ function openBrowser(url) {
   child.unref()
 }
 
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character])
+}
+
 function callbackPage(res, status, title, detail) {
   res.writeHead(status, {
     "content-type": "text/html; charset=utf-8",
@@ -217,7 +238,7 @@ function callbackPage(res, status, title, detail) {
     connection: "close",
   })
   res.end(
-    `<!doctype html><meta charset="utf-8"><title>ATool</title><body style="font-family:system-ui;max-width:34rem;margin:15vh auto;padding:0 1rem"><h1>${title}</h1><p>${detail}</p></body>`,
+    `<!doctype html><meta charset="utf-8"><title>ATool</title><body style="font-family:system-ui;max-width:34rem;margin:15vh auto;padding:0 1rem"><h1>${escapeHtml(title)}</h1><p>${escapeHtml(detail)}</p></body>`,
   )
 }
 
@@ -228,7 +249,13 @@ function startCallbackListener(state) {
   })
   result.catch(() => {})
   const server = http.createServer((req, res) => {
-    const url = new URL(req.url ?? "/", "http://127.0.0.1")
+    let url
+    try {
+      url = new URL(req.url ?? "/", "http://127.0.0.1")
+    } catch {
+      callbackPage(res, 400, "Bad request", "This address only handles ATool sign-in.")
+      return
+    }
     if (req.method !== "GET" || url.pathname !== CALLBACK_PATH) {
       callbackPage(res, 404, "Not found", "This address only handles ATool sign-in.")
       return
@@ -273,8 +300,14 @@ export async function signInWithChatGpt({ log = console.log, timeoutMs = 10 * 60
 
 async function attemptSignIn({ log, timeoutMs }) {
   const saved = readRecord()
-  const hostId = saved.ext_agent_host_id || `urn:uuid:${crypto.randomUUID()}`
-  if (!saved.ext_agent_host_id) writeRecord({ ...saved, ext_agent_host_id: hostId })
+  let hostId = saved.ext_agent_host_id || `urn:uuid:${crypto.randomUUID()}`
+  if (!saved.ext_agent_host_id) {
+    await withCredentialLock(() => {
+      const current = readRecord()
+      if (current.ext_agent_host_id) hostId = current.ext_agent_host_id
+      else writeRecord({ ...current, ext_agent_host_id: hostId })
+    })
+  }
 
   const state = crypto.randomBytes(24).toString("base64url")
   const nonce = crypto.randomBytes(24).toString("base64url")
@@ -324,7 +357,12 @@ async function attemptSignIn({ log, timeoutMs }) {
     })
     if (!exchange.ok || !exchange.body.access_token) {
       const code = oauthErrorCode(exchange.body)
-      if (code === "invalid_grant" && !saved.client_id) writeRecord({ ext_agent_host_id: hostId, client_id: clientId })
+      if (code === "invalid_grant" && !saved.client_id) {
+        await withCredentialLock(() => {
+          const current = readRecord()
+          if (!current.client_id) writeRecord({ ext_agent_host_id: current.ext_agent_host_id || hostId, client_id: clientId })
+        })
+      }
       const detail = [exchange.body.error_description, exchange.body.error?.message].find((value) => typeof value === "string")
       throw planError(
         `ChatGPT sign-in could not be completed (${code || `HTTP ${exchange.status}`}${detail ? `: ${detail.slice(0, 200)}` : ""}).`,

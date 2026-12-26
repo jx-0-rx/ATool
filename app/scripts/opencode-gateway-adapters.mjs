@@ -177,7 +177,13 @@ function parseDataUrl(url) {
   const meta = match[2] || ""
   const payload = match[3] || ""
   if (/;base64/i.test(`;${meta}`)) return { mime, data: payload }
-  return { mime, data: Buffer.from(decodeURIComponent(payload), "utf8").toString("base64") }
+  let decoded
+  try {
+    decoded = decodeURIComponent(payload)
+  } catch {
+    return undefined
+  }
+  return { mime, data: Buffer.from(decoded, "utf8").toString("base64") }
 }
 
 function anthropicImageBlock(url) {
@@ -595,6 +601,8 @@ export function buildUpstreamRequest(descriptor, body, sessionId) {
   return withOpenCodeSession(descriptor, buildOpenAIChatRequest(descriptor, body), sessionId)
 }
 
+const MAX_SSE_BUFFER_CHARS = 8 * 1024 * 1024
+
 export async function* readSseFrames(body) {
   if (!body) return
   const decoder = new TextDecoder()
@@ -611,6 +619,7 @@ export async function* readSseFrames(body) {
   }
   for await (const chunk of body) {
     buffer = (buffer + decoder.decode(chunk, { stream: true })).replace(/\r\n/g, "\n")
+    if (buffer.length > MAX_SSE_BUFFER_CHARS) throw new Error("Upstream SSE frame exceeded the buffer limit")
     let index
     while ((index = buffer.indexOf("\n\n")) >= 0) {
       const raw = buffer.slice(0, index)
@@ -621,6 +630,7 @@ export async function* readSseFrames(body) {
     }
   }
   buffer = (buffer + decoder.decode()).replace(/\r\n/g, "\n")
+  if (buffer.length > MAX_SSE_BUFFER_CHARS) throw new Error("Upstream SSE frame exceeded the buffer limit")
   if (buffer.trim()) {
     const frame = parseFrame(buffer)
     if (frame) yield frame
@@ -634,8 +644,25 @@ export function sendJson(res, status, payload) {
 }
 
 export function writeChunk(res, payload) {
-  if (res.writableEnded || res.destroyed) return
-  res.write(`data: ${typeof payload === "string" ? payload : JSON.stringify(payload)}\n\n`)
+  if (res.writableEnded || res.destroyed) return false
+  return res.write(`data: ${typeof payload === "string" ? payload : JSON.stringify(payload)}\n\n`)
+}
+
+async function writeWithBackpressure(res, chunk) {
+  if (res.writableEnded || res.destroyed) return false
+  if (res.write(chunk)) return true
+  await new Promise((resolve) => {
+    const done = () => {
+      res.off("drain", done)
+      res.off("close", done)
+      res.off("error", done)
+      resolve()
+    }
+    res.once("drain", done)
+    res.once("close", done)
+    res.once("error", done)
+  })
+  return !res.writableEnded && !res.destroyed
 }
 
 function upstreamErrorMessage(text, protocol) {
@@ -757,11 +784,16 @@ function convertAnthropicResponse(payload, requestedModel) {
 }
 
 async function relayAnthropicStream({ upstream, requestedModel, res, controller, debug }) {
-  res.writeHead(200, {
-    "content-type": "text/event-stream; charset=utf-8",
-    "cache-control": "no-cache, no-transform",
-    connection: "keep-alive",
-  })
+  let streamStarted = false
+  const startStream = () => {
+    if (streamStarted) return
+    streamStarted = true
+    res.writeHead(200, {
+      "content-type": "text/event-stream; charset=utf-8",
+      "cache-control": "no-cache, no-transform",
+      connection: "keep-alive",
+    })
+  }
   let id = `chatcmpl-${crypto.randomUUID().replace(/-/g, "").slice(0, 24)}`
   const created = Math.floor(Date.now() / 1000)
   let started = false
@@ -772,6 +804,7 @@ async function relayAnthropicStream({ upstream, requestedModel, res, controller,
   const toolsByBlock = new Map()
   const usage = { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 }
   const sendDelta = (delta, finishReason = null, extra = {}) => {
+    startStream()
     writeChunk(res, {
       id,
       object: "chat.completion.chunk",
@@ -874,6 +907,7 @@ async function relayAnthropicStream({ upstream, requestedModel, res, controller,
         finalize()
       } else if (type === "error") {
         const message = event.error?.message || event.message || "Anthropic stream error"
+        startStream()
         writeChunk(res, { error: { message: String(message), type: "upstream_error" } })
         writeChunk(res, "[DONE]")
         if (!res.writableEnded) res.end()
@@ -886,7 +920,7 @@ async function relayAnthropicStream({ upstream, requestedModel, res, controller,
     if (controller?.signal?.aborted) return
     debug?.("anthropic stream error", error instanceof Error ? error.message : String(error))
     if (!res.writableEnded) {
-      if (!started) {
+      if (!res.headersSent) {
         sendJson(res, 502, { error: { message: `Anthropic stream ended unexpectedly: ${error instanceof Error ? error.message : String(error)}`, type: "upstream_error" } })
       } else {
         writeChunk(res, { error: { message: error instanceof Error ? error.message : String(error), type: "upstream_error" } })
@@ -943,11 +977,16 @@ function convertGeminiResponse(payload, requestedModel) {
 }
 
 async function relayGeminiStream({ upstream, requestedModel, res, controller, debug }) {
-  res.writeHead(200, {
-    "content-type": "text/event-stream; charset=utf-8",
-    "cache-control": "no-cache, no-transform",
-    connection: "keep-alive",
-  })
+  let streamStarted = false
+  const startStream = () => {
+    if (streamStarted) return
+    streamStarted = true
+    res.writeHead(200, {
+      "content-type": "text/event-stream; charset=utf-8",
+      "cache-control": "no-cache, no-transform",
+      connection: "keep-alive",
+    })
+  }
   const id = `chatcmpl-${crypto.randomUUID().replace(/-/g, "").slice(0, 24)}`
   const created = Math.floor(Date.now() / 1000)
   let started = false
@@ -957,6 +996,7 @@ async function relayGeminiStream({ upstream, requestedModel, res, controller, de
   let nextToolIndex = 0
   let usage = { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 }
   const sendDelta = (delta, finishReason = null, extra = {}) => {
+    startStream()
     writeChunk(res, {
       id,
       object: "chat.completion.chunk",
@@ -1001,6 +1041,7 @@ async function relayGeminiStream({ upstream, requestedModel, res, controller, de
       if (!event || typeof event !== "object") continue
       if (event.error) {
         const message = event.error.message || "Gemini stream error"
+        startStream()
         writeChunk(res, { error: { message: String(message), type: "upstream_error" } })
         writeChunk(res, "[DONE]")
         if (!res.writableEnded) res.end()
@@ -1043,7 +1084,7 @@ async function relayGeminiStream({ upstream, requestedModel, res, controller, de
     if (controller?.signal?.aborted) return
     debug?.("gemini stream error", error instanceof Error ? error.message : String(error))
     if (!res.writableEnded) {
-      if (!started) {
+      if (!res.headersSent) {
         sendJson(res, 502, { error: { message: `Gemini stream ended unexpectedly: ${error instanceof Error ? error.message : String(error)}`, type: "upstream_error" } })
       } else {
         writeChunk(res, { error: { message: error instanceof Error ? error.message : String(error), type: "upstream_error" } })
@@ -1113,16 +1154,23 @@ export async function relayUpstreamResponse({ descriptor, requestBody, upstream,
     res.end()
     return
   }
+  const reader = upstream.body.getReader()
   try {
-    for await (const chunk of upstream.body) {
+    while (true) {
       if (res.writableEnded || res.destroyed) break
-      res.write(chunk)
+      const { done, value } = await reader.read()
+      if (done) break
+      if (!value || value.byteLength === 0) continue
+      if (!(await writeWithBackpressure(res, value))) break
     }
   } catch (error) {
     if (!controller?.signal?.aborted) {
       debug?.("stream relay ended", error instanceof Error ? error.message : String(error))
     }
   } finally {
+    try {
+      await reader.cancel()
+    } catch {}
     if (!res.writableEnded) res.end()
   }
 }

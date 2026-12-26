@@ -174,9 +174,13 @@ test("reads only the latest turns of a long OpenCode conversation", async () => 
   assert.deepEqual([all.turns.length, all.turns[0].user, all.more], [10, "Q0", false])
 })
 
-test("rejects references that are not app:ID", () => {
+test("rejects references that are not app:ID", async () => {
   assert.deepEqual(parseReference("codex:abc-1"), { harness: "codex", id: "abc-1" })
-  for (const wrong of ["codex", "other:1", "codex:../x", "codex:a b", "codex:a&calc"]) assert.throws(() => parseReference(wrong))
+  for (const wrong of ["codex", "other:1", "codex:../x", "codex:.", "codex:..", "codex:a..b", "codex:a b", "codex:a&calc"]) {
+    assert.throws(() => parseReference(wrong))
+  }
+  const { openConversation } = await load("open.mjs")
+  await assert.rejects(() => openConversation({ harness: "antigravity", id: ".." }), /Invalid conversation reference/)
 })
 
 test("syncs new turns both ways, once, and never bounces a copy back", async () => {

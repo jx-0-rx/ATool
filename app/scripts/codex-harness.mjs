@@ -12,6 +12,7 @@
 // model resumes with prompt caching intact.
 
 import crypto from "node:crypto"
+import { spawn } from "node:child_process"
 import { resolveCodexBinary, runCodexExecTurn, spawnCodexProcess } from "./codex-runtime.mjs"
 import { sendJson, writeChunk } from "./opencode-gateway-adapters.mjs"
 
@@ -29,7 +30,11 @@ function hashJson(value) {
 function killProcess(child) {
   if (!child || child.exitCode !== null) return
   try {
-    child.kill()
+    if (process.platform === "win32" && child.pid) {
+      spawn("taskkill", ["/pid", String(child.pid), "/t", "/f"], { windowsHide: true, stdio: "ignore" })
+    } else {
+      child.kill()
+    }
   } catch {}
 }
 
@@ -317,6 +322,9 @@ class CodexAppServerSession {
       windowsHide: true,
       stdio: ["pipe", "pipe", "pipe"],
     })
+    this.child.stdin.on("error", (error) => {
+      this.failAll(new Error(`Codex app-server input closed: ${error instanceof Error ? error.message : String(error)}`))
+    })
     this.child.stderr.setEncoding("utf8")
     this.child.stderr.on("data", (chunk) => {
       this.stderr = (this.stderr + chunk).slice(-4000)
@@ -331,7 +339,7 @@ class CodexAppServerSession {
     await this.request(
       "initialize",
       {
-        clientInfo: { name: "atool", title: "ATool", version: "0.5.7" },
+        clientInfo: { name: "atool", title: "ATool", version: "0.6.0" },
         capabilities: { experimentalApi: true, requestAttestation: false },
       },
       15_000,

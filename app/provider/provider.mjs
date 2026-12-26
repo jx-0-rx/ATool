@@ -5,7 +5,7 @@ var __export = (target, all5) => {
 };
 
 // app/provider/direct.ts
-import crypto2 from "node:crypto";
+import crypto3 from "node:crypto";
 
 // ../../dev/opencode-antigravity-local/node_modules/effect/dist/Pipeable.js
 var pipeArguments = (self, args2) => {
@@ -714,8 +714,8 @@ var CIRCULAR = "[Circular]";
 function formatPropertyKey(name) {
   return typeof name === "string" ? JSON.stringify(name) : String(name);
 }
-function formatPath(path5) {
-  return path5.map((key5) => `[${formatPropertyKey(key5)}]`).join("");
+function formatPath(path6) {
+  return path6.map((key5) => `[${formatPropertyKey(key5)}]`).join("");
 }
 function formatDate(date) {
   try {
@@ -11313,15 +11313,15 @@ var reasonFor = (method, provider, algorithm, cause, onOperationError) => {
       return void 0;
   }
 };
-var run = (module, method, algorithm, crypto3, f, onError5 = (cause) => webCryptoError(module, method, algorithm, cause)) => suspend2(() => {
-  const subtle = crypto3?.subtle;
+var run = (module, method, algorithm, crypto4, f, onError5 = (cause) => webCryptoError(module, method, algorithm, cause)) => suspend2(() => {
+  const subtle = crypto4?.subtle;
   if (subtle === void 0) return die4(subtleUnavailable());
   return tryPromise2({
     try: () => f(subtle),
     catch: onError5
   });
 });
-var runWithReference = (module, method, algorithm, f) => WebCrypto.use((crypto3) => run(module, method, algorithm, crypto3, f, (cause) => toCryptoError(module, method, "crypto.subtle", algorithm, cause)));
+var runWithReference = (module, method, algorithm, f) => WebCrypto.use((crypto4) => run(module, method, algorithm, crypto4, f, (cause) => toCryptoError(module, method, "crypto.subtle", algorithm, cause)));
 
 // ../../dev/opencode-antigravity-local/node_modules/effect/dist/crypto/internal/key.js
 var MaterialId = /* @__PURE__ */ Symbol("~effect/crypto/Key/material");
@@ -11494,7 +11494,7 @@ var runImplementation = (method, implementation, key5, data, options3) => {
 };
 var layerWebCryptoWith = (options3) => effect(Aead, gen4(function* () {
   const random3 = yield* SecureRandom;
-  const crypto3 = yield* WebCrypto;
+  const crypto4 = yield* WebCrypto;
   const cryptoKeyFor = makeCache((subtle, bytes4) => subtle.importKey("raw", bytes4, "AES-GCM", false, ["encrypt", "decrypt"]));
   const implementations = options3.implementations;
   const implementationFor = (key5) => {
@@ -11510,7 +11510,7 @@ var layerWebCryptoWith = (options3) => effect(Aead, gen4(function* () {
         additionalData: options4.aad
       }
     };
-    return run("Aead", method, key5.algorithm.name, crypto3, async (subtle) => new Uint8Array(await subtle[method](params2, await cryptoKeyFor(subtle, key5), data)), (cause) => webCryptoError("Aead", method, key5.algorithm.name, cause, method === "decrypt" ? () => new DecryptionFailed() : void 0));
+    return run("Aead", method, key5.algorithm.name, crypto4, async (subtle) => new Uint8Array(await subtle[method](params2, await cryptoKeyFor(subtle, key5), data)), (cause) => webCryptoError("Aead", method, key5.algorithm.name, cause, method === "decrypt" ? () => new DecryptionFailed() : void 0));
   };
   const run5 = (method) => (key5, data, options4) => suspend2(() => {
     const failure = checkArguments(method, key5, data, options4);
@@ -11586,7 +11586,7 @@ var params = (algorithm, iv) => algorithm.mode === "AES-CTR" ? {
 };
 var layerWebCrypto2 = /* @__PURE__ */ effect(Cipher, /* @__PURE__ */ gen4(function* () {
   const random3 = yield* SecureRandom;
-  const crypto3 = yield* WebCrypto;
+  const crypto4 = yield* WebCrypto;
   const cryptoKeyFor = makeCache((subtle, bytes4, algorithm) => subtle.importKey("raw", bytes4, algorithm.mode, false, ["encrypt", "decrypt"]));
   const run5 = (method) => (key5, data, options3) => suspend2(() => {
     if (options3.iv.length !== blockLength) {
@@ -11598,7 +11598,7 @@ var layerWebCrypto2 = /* @__PURE__ */ effect(Cipher, /* @__PURE__ */ gen4(functi
     if (method === "decrypt" && cbc && (data.length === 0 || data.length % blockLength !== 0)) {
       return fail9(method, new DecryptionFailed());
     }
-    return run("Cipher", method, key5.algorithm.name, crypto3, async (subtle) => new Uint8Array(await subtle[method](params(key5.algorithm, options3.iv), await cryptoKeyFor(subtle, key5), data)), (cause) => webCryptoError("Cipher", method, key5.algorithm.name, cause, method === "decrypt" && cbc ? () => new DecryptionFailed() : void 0));
+    return run("Cipher", method, key5.algorithm.name, crypto4, async (subtle) => new Uint8Array(await subtle[method](params(key5.algorithm, options3.iv), await cryptoKeyFor(subtle, key5), data)), (cause) => webCryptoError("Cipher", method, key5.algorithm.name, cause, method === "decrypt" && cbc ? () => new DecryptionFailed() : void 0));
   });
   return Cipher.of({
     generateKey: (algorithm) => map8(random3.randomBytes(algorithm.keyLength), (bytes4) => makeBytes(KeyProto2, algorithm, bytes4)),
@@ -11990,7 +11990,7 @@ var importParams = (algorithm) => ({
 });
 var layerWebCryptoWith2 = (options3) => effect(Mac, gen4(function* () {
   const random3 = yield* SecureRandom;
-  const crypto3 = yield* WebCrypto;
+  const crypto4 = yield* WebCrypto;
   const cryptoKeyFor = makeCache((subtle, bytes4, algorithm) => subtle.importKey("raw", bytes4, importParams(algorithm), false, ["sign", "verify"]));
   const hmac = options3.hmac;
   const hmacTag = (key5) => {
@@ -12002,12 +12002,12 @@ var layerWebCryptoWith2 = (options3) => effect(Mac, gen4(function* () {
     generateKey: (algorithm) => map8(random3.randomBytes(blockSizes[algorithm.hash.name]), (bytes4) => makeBytes(KeyProto3, algorithm, bytes4)),
     sign: (key5, data) => {
       const tagOf = hmacTag(key5);
-      return tagOf !== void 0 ? sync3(() => tagOf(data)) : run("Mac", "sign", key5.algorithm.name, crypto3, async (subtle) => new Uint8Array(await subtle.sign("HMAC", await cryptoKeyFor(subtle, key5), data)));
+      return tagOf !== void 0 ? sync3(() => tagOf(data)) : run("Mac", "sign", key5.algorithm.name, crypto4, async (subtle) => new Uint8Array(await subtle.sign("HMAC", await cryptoKeyFor(subtle, key5), data)));
     },
     // Both paths compare tags in constant time and reject other lengths.
     verify: (key5, tag2, data) => {
       const tagOf = hmacTag(key5);
-      return tagOf !== void 0 ? sync3(() => timingSafeEqual(tagOf(data), tag2)) : run("Mac", "verify", key5.algorithm.name, crypto3, async (subtle) => subtle.verify("HMAC", await cryptoKeyFor(subtle, key5), tag2, data));
+      return tagOf !== void 0 ? sync3(() => timingSafeEqual(tagOf(data), tag2)) : run("Mac", "verify", key5.algorithm.name, crypto4, async (subtle) => subtle.verify("HMAC", await cryptoKeyFor(subtle, key5), tag2, data));
     }
   });
 }));
@@ -14316,9 +14316,9 @@ var Pointer = class extends IssueNodeImpl {
    * The issue that occurred.
    */
   issue;
-  constructor(path5, issue) {
+  constructor(path6, issue) {
     super();
-    this.path = path5;
+    this.path = path6;
     this.issue = issue;
   }
 };
@@ -14509,27 +14509,27 @@ function getFilterMessage(issue, checkHook) {
   const expected = findExpected(issue.issue);
   return expected === void 0 ? getExpectedMessage(formatCheck(issue.filter), issue) : getExpectedMessage(expected, issue.issue);
 }
-function toDefaultIssues(issue, path5, leafHook, checkHook, messageOverride) {
+function toDefaultIssues(issue, path6, leafHook, checkHook, messageOverride) {
   switch (issue._tag) {
     case "Filter":
-      return toDefaultIssues(issue.issue, path5, leafHook, checkHook, messageOverride ?? getFilterMessage(issue, checkHook));
+      return toDefaultIssues(issue.issue, path6, leafHook, checkHook, messageOverride ?? getFilterMessage(issue, checkHook));
     case "Encoding":
-      return toDefaultIssues(issue.issue, path5, leafHook, checkHook, messageOverride);
+      return toDefaultIssues(issue.issue, path6, leafHook, checkHook, messageOverride);
     case "Pointer":
-      return toDefaultIssues(issue.issue, [...path5, ...issue.path], leafHook, checkHook, messageOverride);
+      return toDefaultIssues(issue.issue, [...path6, ...issue.path], leafHook, checkHook, messageOverride);
     case "Composite":
     case "AnyOf": {
       if (issue._tag === "Composite" || issue.issues.length > 0) {
-        return issue.issues.flatMap((issue2) => toDefaultIssues(issue2, path5, leafHook, checkHook, messageOverride));
+        return issue.issues.flatMap((issue2) => toDefaultIssues(issue2, path6, leafHook, checkHook, messageOverride));
       }
       return [{
-        path: path5,
+        path: path6,
         message: messageOverride ?? findMessage(issue) ?? getExpectedMessage(getExpected(issue.ast), issue)
       }];
     }
     default:
       return [{
-        path: path5,
+        path: path6,
         message: messageOverride ?? leafHook(issue)
       }];
   }
@@ -14548,19 +14548,19 @@ function makeFormatterDefault() {
   return (issue) => formatIssue(issue, "");
 }
 var defaultFormatter = /* @__PURE__ */ makeFormatterDefault();
-function formatIssue(issue, path5, messageOverride) {
+function formatIssue(issue, path6, messageOverride) {
   let message;
   switch (issue._tag) {
     case "Filter":
-      return formatIssue(issue.issue, path5, messageOverride ?? getFilterMessage(issue, defaultCheckHook));
+      return formatIssue(issue.issue, path6, messageOverride ?? getFilterMessage(issue, defaultCheckHook));
     case "Encoding":
-      return formatIssue(issue.issue, path5, messageOverride);
+      return formatIssue(issue.issue, path6, messageOverride);
     case "Pointer":
-      return formatIssue(issue.issue, path5 + formatPath(issue.path), messageOverride);
+      return formatIssue(issue.issue, path6 + formatPath(issue.path), messageOverride);
     case "Composite":
     case "AnyOf": {
       if (issue._tag === "Composite" || issue.issues.length > 0) {
-        return issue.issues.map((issue2) => formatIssue(issue2, path5, messageOverride)).join("\n");
+        return issue.issues.map((issue2) => formatIssue(issue2, path6, messageOverride)).join("\n");
       }
       message = messageOverride ?? findMessage(issue) ?? getExpectedMessage(getExpected(issue.ast), issue);
       break;
@@ -14569,8 +14569,8 @@ function formatIssue(issue, path5, messageOverride) {
       message = messageOverride ?? defaultLeafHook(issue);
       break;
   }
-  return path5 ? `${message}
-  at ${path5}` : message;
+  return path6 ? `${message}
+  at ${path6}` : message;
 }
 function findMessage(issue) {
   if (issue._tag === "Pointer" || issue._tag === "Composite") return;
@@ -15688,13 +15688,13 @@ var Enum = class extends ASTNodeImpl {
     return this.enums.map(([_2, value3]) => JSON.stringify(value3)).join(" | ");
   }
 };
-function formatTemplateLiteralPath(path5) {
-  return typeof path5 === "number" ? `parts[${path5}]` : path5;
+function formatTemplateLiteralPath(path6) {
+  return typeof path6 === "number" ? `parts[${path6}]` : path6;
 }
-function isTemplateLiteralPart(ast, path5, validated) {
+function isTemplateLiteralPart(ast, path6, validated) {
   if (validated.has(ast)) return true;
   if (ast.encoding) {
-    throw new Error(`TemplateLiteral parts cannot have an encoding at ${formatTemplateLiteralPath(path5)}`);
+    throw new Error(`TemplateLiteral parts cannot have an encoding at ${formatTemplateLiteralPath(path6)}`);
   }
   let valid;
   switch (ast._tag) {
@@ -15707,12 +15707,12 @@ function isTemplateLiteralPart(ast, path5, validated) {
       valid = !ast.checks;
       break;
     case "TemplateLiteral": {
-      const currentPath = formatTemplateLiteralPath(path5);
+      const currentPath = formatTemplateLiteralPath(path6);
       valid = !ast.checks && ast.parts.every((part, index2) => isTemplateLiteralPart(part, `${currentPath}.parts[${index2}]`, validated));
       break;
     }
     case "Union": {
-      const currentPath = formatTemplateLiteralPath(path5);
+      const currentPath = formatTemplateLiteralPath(path6);
       valid = !ast.checks && ast.types.every((part, index2) => isTemplateLiteralPart(part, `${currentPath}.types[${index2}]`, validated));
       break;
     }
@@ -18331,8 +18331,8 @@ function parseUriFragment(fragment) {
   const pointer = decodeUriFragment(fragment);
   return pointer === void 0 ? void 0 : pointer.length === 0 ? [] : pointer.slice(1).split("/").map(unescapeToken);
 }
-function formatUriFragment(path5) {
-  return path5.reduce((fragment, token) => `${fragment}/${formatUriFragmentToken(token)}`, "#");
+function formatUriFragment(path6) {
+  return path6.reduce((fragment, token) => `${fragment}/${formatUriFragmentToken(token)}`, "#");
 }
 
 // ../../dev/opencode-antigravity-local/node_modules/effect/dist/JsonSchema.js
@@ -18964,10 +18964,10 @@ var RegExp2 = globalThis.RegExp;
 var escape = (string3) => string3.replace(/[/\\^$*+?.()|[\]{}]/g, "\\$&");
 
 // ../../dev/opencode-antigravity-local/node_modules/effect/dist/internal/errors.js
-function errorWithPath(message, path5) {
-  if (path5.length > 0) {
+function errorWithPath(message, path6) {
+  if (path6.length > 0) {
     message += `
-  at ${formatPath(path5)}`;
+  at ${formatPath(path6)}`;
   }
   return new Error(message);
 }
@@ -19191,14 +19191,14 @@ function compileJsonSchema(representations, rootPaths, references, options3) {
     if (Array.isArray(schema.oneOf)) pendingOneOf.get(schema.oneOf)?.schemas.push(schema);
     return schema;
   }
-  function compileAnnotatedMember(member, path5, dependencies) {
-    const schema = recur2(member.type, [...path5, "type"], dependencies);
+  function compileAnnotatedMember(member, path6, dependencies) {
+    const schema = recur2(member.type, [...path6, "type"], dependencies);
     const annotations2 = collectJsonSchemaAnnotations(member.annotations, options3);
     return annotations2 === void 0 ? schema : registerPendingOneOf(appendJsonSchema(schema, annotations2));
   }
-  function compileDefinition(key5, path5) {
+  function compileDefinition(key5, path6) {
     if (!Object.hasOwn(references, key5)) {
-      throw errorWithPath(`Invalid reference ${key5}`, [...path5, "$ref"]);
+      throw errorWithPath(`Invalid reference ${key5}`, [...path6, "$ref"]);
     }
     const cached3 = compiledDefinitions.get(key5);
     if (cached3 !== void 0) return cached3;
@@ -19231,11 +19231,11 @@ function compileJsonSchema(representations, rootPaths, references, options3) {
     const annotations2 = representation.checks.length === 0 ? representation.annotations : representation.checks[representation.checks.length - 1].annotations;
     return typeof annotations2?.identifier !== "string" && typeof annotations2?.[IDENTIFIER_FALLBACK_KEY] === "string" ? annotations2[IDENTIFIER_FALLBACK_KEY] : void 0;
   }
-  function compileCheck(check2, type, path5, dependencies) {
+  function compileCheck(check2, type, path6, dependencies) {
     const annotations2 = check2.annotations;
     const callback4 = annotations2?.toJsonSchema;
     if (callback4 !== void 0) {
-      const schemas3 = check2.representation?.schemas?.map((schema3, index2) => recur2(schema3, [...path5, "representation", "schemas", index2], dependencies)) ?? [];
+      const schemas3 = check2.representation?.schemas?.map((schema3, index2) => recur2(schema3, [...path6, "representation", "schemas", index2], dependencies)) ?? [];
       const result4 = callback4({
         type,
         schemas: schemas3
@@ -19258,7 +19258,7 @@ function compileJsonSchema(representations, rootPaths, references, options3) {
       return void 0;
     }
     const schemas2 = check2.checks.flatMap((child, index2) => {
-      const result4 = compileCheck(child, type, [...path5, "checks", index2], dependencies);
+      const result4 = compileCheck(child, type, [...path6, "checks", index2], dependencies);
       return result4 === void 0 ? [] : [result4[0]];
     });
     if (schemas2.length === 0) return void 0;
@@ -19271,9 +19271,9 @@ function compileJsonSchema(representations, rootPaths, references, options3) {
       ...ordinary
     }];
   }
-  function recur2(representation, path5, dependencies) {
+  function recur2(representation, path6, dependencies) {
     if (representation._tag === "Reference") {
-      dependencies.push(compileDefinition(representation.$ref, path5).dependencies);
+      dependencies.push(compileDefinition(representation.$ref, path6).dependencies);
       return {
         $ref: formatDefinitionReference(representation.$ref)
       };
@@ -19286,7 +19286,7 @@ function compileJsonSchema(representations, rootPaths, references, options3) {
     const local = [];
     dependencies.push(local);
     let output = {
-      ...on(representation, path5, local),
+      ...on(representation, path6, local),
       ...collectJsonSchemaAnnotations(representation.annotations, options3)
     };
     if (representation._tag === "String" && representation.content !== void 0) {
@@ -19294,12 +19294,12 @@ function compileJsonSchema(representations, rootPaths, references, options3) {
       output.contentMediaType = content2.mediaType;
       delete output.contentSchema;
       if (content2.schema !== void 0) {
-        output.contentSchema = recur2(content2.schema, [...path5, "content", "schema"], []);
+        output.contentSchema = recur2(content2.schema, [...path6, "content", "schema"], []);
       }
     }
     for (let index2 = 0; index2 < representation.checks.length; index2++) {
       const type = typeof output.type === "string" && isJsonSchemaType(output.type) ? output.type : void 0;
-      const check2 = compileCheck(representation.checks[index2], type, [...path5, "checks", index2], local);
+      const check2 = compileCheck(representation.checks[index2], type, [...path6, "checks", index2], local);
       if (check2 !== void 0) output = appendJsonSchema(output, ...check2);
     }
     compiledRepresentations.set(representation, {
@@ -19308,7 +19308,7 @@ function compileJsonSchema(representations, rootPaths, references, options3) {
     });
     return registerPendingOneOf(output);
   }
-  function on(representation, path5, dependencies) {
+  function on(representation, path6, dependencies) {
     switch (representation._tag) {
       case "Any":
       case "Unknown":
@@ -19352,7 +19352,7 @@ function compileJsonSchema(representations, rootPaths, references, options3) {
         dependencies.push(false);
         return {};
       case "Suspend":
-        return recur2(representation.thunk, [...path5, "thunk"], dependencies);
+        return recur2(representation.thunk, [...path6, "thunk"], dependencies);
       case "Never":
         return {
           not: {}
@@ -19414,7 +19414,7 @@ function compileJsonSchema(representations, rootPaths, references, options3) {
         let minItems = representation.elements.length;
         const prefixItems = representation.elements.map((element, index2) => {
           if (element.isOptional) minItems--;
-          return compileAnnotatedMember(element, [...path5, "elements", index2], dependencies);
+          return compileAnnotatedMember(element, [...path6, "elements", index2], dependencies);
         });
         if (prefixItems.length > 0) {
           out.prefixItems = prefixItems;
@@ -19425,7 +19425,7 @@ function compileJsonSchema(representations, rootPaths, references, options3) {
         }
         if (representation.rest.length === 1) {
           delete out.maxItems;
-          const rest = recur2(representation.rest[0], [...path5, "rest", 0], dependencies);
+          const rest = recur2(representation.rest[0], [...path6, "rest", 0], dependencies);
           if (Object.keys(rest).length > 0) out.items = rest;
           else delete out.items;
         } else if (representation.rest.length > 1) {
@@ -19437,10 +19437,10 @@ function compileJsonSchema(representations, rootPaths, references, options3) {
         return out;
       }
       case "Objects":
-        return compileObjects(representation, path5, dependencies);
+        return compileObjects(representation, path6, dependencies);
       case "Union": {
         const branches = [];
-        const types = representation.types.map((type, index2) => recur2(type, [...path5, "types", index2], branches));
+        const types = representation.types.map((type, index2) => recur2(type, [...path6, "types", index2], branches));
         dependencies.push(branches);
         if (types.length === 0) return {
           not: {}
@@ -19464,7 +19464,7 @@ function compileJsonSchema(representations, rootPaths, references, options3) {
       }
     }
   }
-  function compileObjects(representation, path5, dependencies) {
+  function compileObjects(representation, path6, dependencies) {
     const {
       indexSignatures,
       propertySignatures
@@ -19480,7 +19480,7 @@ function compileJsonSchema(representations, rootPaths, references, options3) {
     const properties = {};
     const required3 = [];
     for (const [index2, property] of propertySignatures.entries()) {
-      const propertyPath = [...path5, "propertySignatures", index2];
+      const propertyPath = [...path6, "propertySignatures", index2];
       if (typeof property.name !== "string") {
         throw errorWithPath("Objects property names must be strings", [...propertyPath, "name"]);
       }
@@ -19490,7 +19490,7 @@ function compileJsonSchema(representations, rootPaths, references, options3) {
     if (propertySignatures.length > 0) out.properties = properties;
     if (required3.length > 0) out.required = required3;
     const indexes = indexSignatures.map((signature, index2) => {
-      const indexPath = [...path5, "indexSignatures", index2];
+      const indexPath = [...path6, "indexSignatures", index2];
       const schema = recur2(signature.type, [...indexPath, "type"], dependencies);
       const type = equals(schema, {
         not: {}
@@ -19528,7 +19528,7 @@ function compileJsonSchema(representations, rootPaths, references, options3) {
         enum: Object.keys(properties)
       });
       for (const [index2, signature] of indexSignatures.entries()) {
-        propertyNames.push(getPropertyNameSchema(signature.parameter, [...path5, "indexSignatures", index2, "parameter"], dependencies, /* @__PURE__ */ new Set()));
+        propertyNames.push(getPropertyNameSchema(signature.parameter, [...path6, "indexSignatures", index2, "parameter"], dependencies, /* @__PURE__ */ new Set()));
       }
       out.propertyNames = propertyNames.length === 1 ? propertyNames[0] : {
         anyOf: propertyNames
@@ -19560,7 +19560,7 @@ function compileJsonSchema(representations, rootPaths, references, options3) {
     }
     return out;
   }
-  function getPropertyNameSchema(parameter, path5, dependencies, seenReferences) {
+  function getPropertyNameSchema(parameter, path6, dependencies, seenReferences) {
     switch (parameter._tag) {
       case "Number":
         return {
@@ -19575,16 +19575,16 @@ function compileJsonSchema(representations, rootPaths, references, options3) {
       }
       case "Union":
         return {
-          anyOf: parameter.types.map((type) => getPropertyNameSchema(type, path5, dependencies, seenReferences))
+          anyOf: parameter.types.map((type) => getPropertyNameSchema(type, path6, dependencies, seenReferences))
         };
       default:
-        return recur2(parameter, path5, dependencies);
+        return recur2(parameter, path6, dependencies);
     }
   }
-  function getParameterPatterns(parameter, path5, seenReferences) {
+  function getParameterPatterns(parameter, path6, seenReferences) {
     switch (parameter._tag) {
       case "Reference": {
-        compileDefinition(parameter.$ref, path5);
+        compileDefinition(parameter.$ref, path6);
         if (seenReferences.has(parameter.$ref)) return void 0;
         const next = new Set(seenReferences).add(parameter.$ref);
         return getParameterPatterns(references[parameter.$ref], ["references", parameter.$ref], next);
@@ -19595,7 +19595,7 @@ function compileJsonSchema(representations, rootPaths, references, options3) {
           return void 0;
         }
         const dependencies = [];
-        const schema = recur2(parameter, path5, dependencies);
+        const schema = recur2(parameter, path6, dependencies);
         if (!isExact(dependencies)) return void 0;
         return schema.type === "string" && typeof schema.pattern === "string" && hasOnlyKeywords(schema, "|type|pattern|title|description|default|examples|readOnly|writeOnly|") ? [schema.pattern] : void 0;
       }
@@ -19613,7 +19613,7 @@ function compileJsonSchema(representations, rootPaths, references, options3) {
         }
         const patterns = [];
         for (let index2 = 0; index2 < parameter.types.length; index2++) {
-          const memberPatterns = getParameterPatterns(parameter.types[index2], [...path5, "types", index2], seenReferences);
+          const memberPatterns = getParameterPatterns(parameter.types[index2], [...path6, "types", index2], seenReferences);
           if (memberPatterns === void 0) return void 0;
           if (memberPatterns.length === 0) return [];
           patterns.push(...memberPatterns);
@@ -19623,7 +19623,7 @@ function compileJsonSchema(representations, rootPaths, references, options3) {
       case "Number":
         return parameter.checks.length === 0 ? [numberKeyPattern] : void 0;
       default:
-        throw errorWithPath(`Invalid index signature parameter ${parameter._tag}`, path5);
+        throw errorWithPath(`Invalid index signature parameter ${parameter._tag}`, path6);
     }
   }
   function getTemplateLiteralPattern(parts2) {
@@ -20106,25 +20106,25 @@ function get5(oldValue, newValue) {
   getLoop(oldValue, newValue, "", patches);
   return patches;
 }
-function getLoop(oldValue, newValue, path5, patches) {
+function getLoop(oldValue, newValue, path6, patches) {
   if (Object.is(oldValue, newValue)) return;
   if (Array.isArray(oldValue) && Array.isArray(newValue)) {
     const len1 = oldValue.length;
     const len2 = newValue.length;
     const shared = Math.min(len1, len2);
     for (let i = 0; i < shared; i++) {
-      getLoop(oldValue[i], newValue[i], `${path5}/${i}`, patches);
+      getLoop(oldValue[i], newValue[i], `${path6}/${i}`, patches);
     }
     for (let i = len1 - 1; i >= len2; i--) {
       patches.push({
         op: "remove",
-        path: `${path5}/${i}`
+        path: `${path6}/${i}`
       });
     }
     for (let i = len1; i < len2; i++) {
       patches.push({
         op: "add",
-        path: `${path5}/${i}`,
+        path: `${path6}/${i}`,
         value: newValue[i]
       });
     }
@@ -20135,7 +20135,7 @@ function getLoop(oldValue, newValue, path5, patches) {
     const keys22 = Object.keys(newValue);
     const allKeys = Array.from(/* @__PURE__ */ new Set([...keys1, ...keys22])).sort();
     for (const key5 of allKeys) {
-      const keyPath = `${path5}/${escapeToken(key5)}`;
+      const keyPath = `${path6}/${escapeToken(key5)}`;
       const hasKey1 = Object.hasOwn(oldValue, key5);
       const hasKey2 = Object.hasOwn(newValue, key5);
       if (hasKey1 && hasKey2) {
@@ -20157,7 +20157,7 @@ function getLoop(oldValue, newValue, path5, patches) {
   }
   patches.push({
     op: "replace",
-    path: path5,
+    path: path6,
     value: newValue
   });
 }
@@ -20931,12 +20931,12 @@ var PathNode = class {
   path;
   get;
   set;
-  constructor(path5) {
-    this.path = path5;
+  constructor(path6) {
+    this.path = path6;
     this.get = (s) => {
       let out = s;
-      for (let i = 0; i < path5.length; i++) {
-        out = out[path5[i]];
+      for (let i = 0; i < path6.length; i++) {
+        out = out[path6[i]];
       }
       return out;
     };
@@ -20944,12 +20944,12 @@ var PathNode = class {
       const out = cloneShallow(s);
       let current = out;
       let i = 0;
-      for (; i < path5.length - 1; i++) {
-        const key5 = path5[i];
+      for (; i < path6.length - 1; i++) {
+        const key5 = path6[i];
         assignProperty(current, key5, cloneShallow(current[key5]));
         current = current[key5];
       }
-      assignProperty(current, path5[i], a);
+      assignProperty(current, path6[i], a);
       return out;
     };
   }
@@ -21713,9 +21713,9 @@ var UnixPathProto = {
     return this.toString();
   }
 };
-var unixPathAddress = (path5) => {
+var unixPathAddress = (path6) => {
   const self = Object.create(UnixPathProto);
-  self.path = path5;
+  self.path = path6;
   return Object.freeze(self);
 };
 
@@ -30939,7 +30939,7 @@ var fileContentLength = /* @__PURE__ */ fnUntraced2(function* (size8, method, op
   }
   return Number(length3);
 });
-var file = (path5, options3) => flatMap4(FileSystem, (fs6) => flatMap4(fs6.stat(path5), (info) => map8(fileContentLength(info.size, "file", options3), (contentLength) => stream(fs6.stream(path5, options3), options3?.contentType, contentLength))));
+var file = (path6, options3) => flatMap4(FileSystem, (fs7) => flatMap4(fs7.stat(path6), (info) => map8(fileContentLength(info.size, "file", options3), (contentLength) => stream(fs7.stream(path6, options3), options3?.contentType, contentLength))));
 
 // ../../dev/opencode-antigravity-local/node_modules/effect/dist/http/HttpClientError.js
 var TypeId48 = "~effect/http/HttpClientError";
@@ -31305,13 +31305,13 @@ var setUrl = /* @__PURE__ */ dual(2, (self, url3) => {
   clone.hash = "";
   return makeWith(self.method, clone.toString(), urlParams2, hash2, self.headers, self.body);
 });
-var prependUrl = /* @__PURE__ */ dual(2, (self, path5) => {
-  if (path5 === "") return self;
-  return makeWith(self.method, joinSegments(path5, self.url), self.urlParams, self.hash, self.headers, self.body);
+var prependUrl = /* @__PURE__ */ dual(2, (self, path6) => {
+  if (path6 === "") return self;
+  return makeWith(self.method, joinSegments(path6, self.url), self.urlParams, self.hash, self.headers, self.body);
 });
-var appendUrl = /* @__PURE__ */ dual(2, (self, path5) => {
-  if (path5 === "") return self;
-  return makeWith(self.method, joinSegments(self.url, path5), self.urlParams, self.hash, self.headers, self.body);
+var appendUrl = /* @__PURE__ */ dual(2, (self, path6) => {
+  if (path6 === "") return self;
+  return makeWith(self.method, joinSegments(self.url, path6), self.urlParams, self.hash, self.headers, self.body);
 });
 var joinSegments = (first, second) => {
   const endsWithSlash = first.endsWith("/");
@@ -31348,7 +31348,7 @@ var bodyUrlParams = /* @__PURE__ */ dual(2, (self, input) => setBody(self, urlPa
 var bodyFormData = /* @__PURE__ */ dual(2, (self, body) => setBody(self, formData(body)));
 var bodyFormDataRecord = /* @__PURE__ */ dual(2, (self, entries3) => setBody(self, formDataRecord(entries3)));
 var bodyStream = /* @__PURE__ */ dual((args2) => isHttpClientRequest(args2[0]), (self, body, options3) => setBody(self, stream(body, options3?.contentType, options3?.contentLength)));
-var bodyFile = /* @__PURE__ */ dual((args2) => isHttpClientRequest(args2[0]), (self, path5, options3) => map8(file(path5, options3), (body) => setBody(self, body)));
+var bodyFile = /* @__PURE__ */ dual((args2) => isHttpClientRequest(args2[0]), (self, path6, options3) => map8(file(path6, options3), (body) => setBody(self, body)));
 function toUrl(self) {
   const r = make35(self.url, self.urlParams, getOrUndefined(self.hash));
   if (isSuccess2(r)) {
@@ -37563,6 +37563,7 @@ var effectOptions = (options3) => options3 === void 0 ? void 0 : { ...options3, 
 var PromiseStreamEvent = StreamEvent;
 
 // app/src/usage.ts
+import crypto2 from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -38032,9 +38033,10 @@ function calculateApiCost(modelID, usage, options3) {
   const tokens = normalizeBillableTokens(usage);
   const atMs = toTimestamp(options3?.at, Date.now());
   const schedule4 = selectSchedule(model, atMs);
-  const longContext = Boolean(
+  const overThreshold = Boolean(
     schedule4.longContext && schedule4.longContextThreshold !== void 0 && tokens.inputTokens > schedule4.longContextThreshold
   );
+  const longContext = options3?.longContext === void 0 ? overThreshold : options3.longContext === true && Boolean(schedule4.longContext);
   const activeRates = longContext && schedule4.longContext ? schedule4.longContext : schedule4.rates;
   const inputCostUsd = roundUsd(tokens.nonCachedInputTokens * activeRates.inputPerMillion / 1e6);
   const cacheReadCostUsd = roundUsd(tokens.cacheReadInputTokens * activeRates.cacheReadPerMillion / 1e6);
@@ -38185,7 +38187,7 @@ function ensureSessionCost(session) {
   const withTurnCost = finiteOrUndefined(session.costUsd) !== void 0 || session.pricingModel ? session : applyTurnCost(session);
   const cumulative = normalizeCumulative(withTurnCost.cumulative);
   if (finiteOrUndefined(cumulative.costUsd) === void 0) {
-    const cost = calculateApiCost(withTurnCost.modelID, cumulative, { at: withTurnCost.updatedAt });
+    const cost = calculateApiCost(withTurnCost.modelID, cumulative, { at: withTurnCost.updatedAt, longContext: false });
     cumulative.costUsd = cost?.costUsd ?? 0;
   }
   const recentTurns = Array.isArray(withTurnCost.recentTurns) ? withTurnCost.recentTurns.filter((item) => item && typeof item === "object").map((item) => ensureSnapshotCost(item, withTurnCost.modelID, withTurnCost.updatedAt)) : void 0;
@@ -38249,7 +38251,20 @@ function recordProviderTurn(turn) {
     const rest = existing.filter((item) => item.sessionID !== turn.sessionID);
     const sessions = [merged, ...rest].sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0)).slice(0, 50);
     fs.mkdirSync(path.dirname(PROVIDER_STATS_FILE), { recursive: true });
-    fs.writeFileSync(PROVIDER_STATS_FILE, JSON.stringify({ sessions }, null, 2), "utf8");
+    const temp = `${PROVIDER_STATS_FILE}.tmp-${process.pid}-${Date.now()}-${crypto2.randomBytes(4).toString("hex")}`;
+    try {
+      fs.writeFileSync(temp, JSON.stringify({ sessions }, null, 2), { encoding: "utf8", mode: 384 });
+      try {
+        fs.renameSync(temp, PROVIDER_STATS_FILE);
+      } catch {
+        fs.copyFileSync(temp, PROVIDER_STATS_FILE);
+      }
+    } finally {
+      try {
+        fs.rmSync(temp, { force: true });
+      } catch {
+      }
+    }
     return merged;
   } catch {
     return void 0;
@@ -38419,8 +38434,8 @@ import path3 from "node:path";
 import { promisify } from "node:util";
 var execFileAsync = promisify(execFile);
 var CREDENTIAL_TARGET = "gemini:antigravity-unified";
-var OAUTH_CLIENT_ID = "884354919052-36trc1jjb3tguiac32ov6cod268c5blh.apps.googleusercontent.com";
-var OAUTH_CLIENT_SECRET = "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";
+var OAUTH_CLIENT_ID = process.env.ATOOL_ANTIGRAVITY_OAUTH_CLIENT_ID?.trim() || "884354919052-36trc1jjb3tguiac32ov6cod268c5blh.apps.googleusercontent.com";
+var OAUTH_CLIENT_SECRET = process.env.ATOOL_ANTIGRAVITY_OAUTH_CLIENT_SECRET?.trim() || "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";
 var OAUTH_TOKEN_URL = "https://oauth2.googleapis.com/token";
 var TOKEN_REFRESH_MARGIN_MS = 2 * 60 * 1e3;
 function isRecord2(value3) {
@@ -38712,17 +38727,116 @@ var DirectTokenProvider = class {
 
 // app/src/agy-version.ts
 import { spawn } from "node:child_process";
-import fs5 from "node:fs";
+import fs6 from "node:fs";
 
 // app/src/acp.ts
-import fs4 from "node:fs";
+import fs5 from "node:fs";
 import os3 from "node:os";
+import path5 from "node:path";
+
+// app/scripts/windows-shim.mjs
+import fs4 from "node:fs";
 import path4 from "node:path";
+var WINDOWS = process.platform === "win32";
+function isFile(file2) {
+  try {
+    return fs4.statSync(file2).isFile();
+  } catch {
+    return false;
+  }
+}
+function pathDirs(env) {
+  const value3 = env?.PATH ?? env?.Path ?? (WINDOWS ? "" : process.env.PATH ?? "");
+  return String(value3 || "").split(path4.delimiter).filter(Boolean);
+}
+function locateOnPath(command, env, cwd) {
+  if (!WINDOWS) return command;
+  if (path4.isAbsolute(command) || command.includes("/") || command.includes("\\")) {
+    if (!path4.isAbsolute(command) && cwd) return path4.resolve(cwd, command);
+    return command;
+  }
+  const extensions = path4.extname(command) ? [""] : [".exe", ".com", ".cmd", ".bat", ""];
+  for (const dir of pathDirs(env)) {
+    for (const extension of extensions) {
+      const candidate = path4.join(dir, command + extension);
+      if (isFile(candidate)) return candidate;
+    }
+  }
+  return command;
+}
+function nodeTarget(script, args2) {
+  return { command: process.execPath, args: [script, ...args2] };
+}
+function parseShim(file2, args2, depth) {
+  let text2;
+  try {
+    text2 = fs4.readFileSync(file2, "utf8");
+  } catch {
+    return null;
+  }
+  const dir = path4.dirname(file2);
+  const candidates = [];
+  const add5 = (raw2) => {
+    const cleaned = String(raw2 || "").trim().replace(/^["']|["']$/g, "");
+    if (!cleaned) return;
+    const resolved = path4.isAbsolute(cleaned) ? cleaned : path4.resolve(dir, cleaned);
+    if (!candidates.includes(resolved)) candidates.push(resolved);
+  };
+  for (const match9 of text2.matchAll(/(?:%~?dp0%?)[\\/]([^"\r\n]+)/gi)) {
+    add5(match9[1].replace(/%\*.*$/, "").replace(/%dp0%.*$/i, ""));
+  }
+  for (const rawLine of text2.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith(":") || /^@?echo\b/i.test(line)) continue;
+    if (/^(?:set|if|goto|call|exit|endlocal|title)\b/i.test(line)) continue;
+    const quoted = [...line.matchAll(/"([^"]+)"/g)].map((match9) => match9[1].trim()).filter(Boolean);
+    if (quoted.length >= 2 && /^node(?:\.exe)?$/i.test(path4.basename(quoted[0])) && /\.(?:js|cjs|mjs)$/i.test(quoted[1])) {
+      const script = path4.isAbsolute(quoted[1]) ? quoted[1] : path4.resolve(dir, quoted[1]);
+      if (isFile(script)) return nodeTarget(script, args2);
+    }
+    const unquoted = /^@?node(?:\.exe)?\s+["']?([^"'\s]+\.(?:js|cjs|mjs))["']?\s+%\*/i.exec(line);
+    if (unquoted) {
+      const script = path4.isAbsolute(unquoted[1]) ? unquoted[1] : path4.resolve(dir, unquoted[1]);
+      if (isFile(script)) return nodeTarget(script, args2);
+    }
+    if (/%\*|%~/.test(line) && quoted.length > 0) {
+      for (const token of quoted) {
+        const candidate = path4.isAbsolute(token) ? token : path4.resolve(dir, token);
+        if (isFile(candidate) && /\.(?:exe|com|cmd|bat)$/i.test(candidate)) add5(candidate);
+      }
+    }
+  }
+  for (const candidate of candidates) {
+    if (!isFile(candidate)) continue;
+    if (/\.(?:exe|com)$/i.test(candidate)) return { command: candidate, args: args2 };
+    if (/\.(?:js|cjs|mjs)$/i.test(candidate)) return nodeTarget(candidate, args2);
+    if (/\.(?:cmd|bat)$/i.test(candidate) && depth < 4) {
+      const nested = parseShim(candidate, args2, depth + 1);
+      if (nested) return nested;
+    }
+  }
+  return null;
+}
+function resolveSpawnTarget(command, args2 = [], options3 = {}) {
+  if (!WINDOWS) return { command, args: args2 };
+  const env = options3.env ?? process.env;
+  let file2 = String(command);
+  file2 = locateOnPath(file2, env, options3.cwd);
+  if (!/\.(?:cmd|bat)$/i.test(file2)) return { command: file2, args: args2 };
+  if (!isFile(file2)) return { command: file2, args: args2 };
+  const target = parseShim(file2, args2, 0);
+  if (target) return target;
+  throw new Error(
+    `Cannot start "${file2}" safely: ATool could not resolve the batch file to an executable or Node script. Set ATOOL_CODEX_BIN / ATOOL_CLAUDE_BIN / ATOOL_OPENCODE_BIN / AGY_BIN to the real executable instead.`
+  );
+}
+
+// app/src/acp.ts
 function isExecutableFile(filePath) {
   try {
-    const stat = fs4.statSync(filePath);
+    const stat = fs5.statSync(filePath);
     if (!stat.isFile()) return false;
-    fs4.accessSync(filePath, process.platform === "win32" ? fs4.constants.F_OK : fs4.constants.X_OK);
+    fs5.accessSync(filePath, process.platform === "win32" ? fs5.constants.F_OK : fs5.constants.X_OK);
     return true;
   } catch {
     return false;
@@ -38734,21 +38848,21 @@ function resolveAgyBinary(options3) {
   if (configured) return configured;
   const names = process.platform === "win32" ? ["agy.exe", "agy.cmd", "agy"] : ["agy"];
   const pathValue = env.PATH ?? env.Path ?? "";
-  const dirs = pathValue.split(path4.delimiter).filter(Boolean);
+  const dirs = pathValue.split(path5.delimiter).filter(Boolean);
   for (const dir of dirs) {
     for (const name of names) {
-      const candidate = path4.join(dir, name);
+      const candidate = path5.join(dir, name);
       if (isExecutableFile(candidate)) return candidate;
     }
   }
   const home = env.HOME || env.USERPROFILE || os3.homedir();
-  const localAppData = env.LOCALAPPDATA || (home ? path4.join(home, "AppData", "Local") : void 0);
+  const localAppData = env.LOCALAPPDATA || (home ? path5.join(home, "AppData", "Local") : void 0);
   const fallbacks = process.platform === "win32" ? [
-    ...localAppData ? [path4.join(localAppData, "agy", "bin", "agy.exe")] : [],
-    ...localAppData ? [path4.join(localAppData, "Programs", "Antigravity", "bin", "agy.exe")] : [],
-    ...home ? [path4.join(home, ".local", "bin", "agy.exe")] : []
+    ...localAppData ? [path5.join(localAppData, "agy", "bin", "agy.exe")] : [],
+    ...localAppData ? [path5.join(localAppData, "Programs", "Antigravity", "bin", "agy.exe")] : [],
+    ...home ? [path5.join(home, ".local", "bin", "agy.exe")] : []
   ] : [
-    ...home ? [path4.join(home, ".local", "bin", "agy"), path4.join(home, "bin", "agy")] : [],
+    ...home ? [path5.join(home, ".local", "bin", "agy"), path5.join(home, "bin", "agy")] : [],
     "/opt/homebrew/bin/agy",
     "/usr/local/bin/agy",
     "/opt/Antigravity/bin/agy",
@@ -38784,7 +38898,7 @@ function buildAgyCliUserAgent(version, options3 = {}) {
 }
 function cacheKeyFor(binary) {
   try {
-    const stat = fs5.statSync(binary);
+    const stat = fs6.statSync(binary);
     return `${binary}|${stat.mtimeMs}|${stat.size}`;
   } catch {
     return binary;
@@ -38810,21 +38924,12 @@ function runAgyVersion(binary, env, timeoutMs) {
     }, timeoutMs);
     timer.unref?.();
     try {
-      if (process.platform === "win32" && /\.(cmd|bat)$/i.test(binary)) {
-        const comspec = env.ComSpec || env.COMSPEC || "cmd.exe";
-        child = spawn(comspec, ["/d", "/s", "/c", `""${binary}" --version"`], {
-          env,
-          windowsHide: true,
-          windowsVerbatimArguments: true,
-          stdio: ["ignore", "pipe", "ignore"]
-        });
-      } else {
-        child = spawn(binary, ["--version"], {
-          env,
-          windowsHide: true,
-          stdio: ["ignore", "pipe", "ignore"]
-        });
-      }
+      const target = resolveSpawnTarget(binary, ["--version"], { env });
+      child = spawn(target.command, target.args, {
+        env,
+        windowsHide: true,
+        stdio: ["ignore", "pipe", "ignore"]
+      });
     } catch {
       finish(void 0);
       return;
@@ -38843,7 +38948,7 @@ function runAgyVersion(binary, env, timeoutMs) {
 async function readAgyClientBuild(binary) {
   let handle;
   try {
-    handle = await fs5.promises.open(binary, "r");
+    handle = await fs6.promises.open(binary, "r");
     const stat = await handle.stat();
     const fileSize = stat.size;
     const marker = Buffer.from("Built on ");
@@ -39859,7 +39964,7 @@ ${escapeSystemUpdateText(texts.join("\n"))}
   return contents;
 }
 function directSessionId(sessionID) {
-  const digest = crypto2.createHash("sha256").update(sessionID || "opencode").digest();
+  const digest = crypto3.createHash("sha256").update(sessionID || "opencode").digest();
   const value3 = digest.readBigUInt64BE(0) & 0x7fffffffffffffffn;
   return `-${value3.toString()}`;
 }
@@ -39967,7 +40072,7 @@ ${GEMINI_TOOL_CALLING_GUIDANCE}` : GEMINI_TOOL_CALLING_GUIDANCE;
   if (toolConfig && definitions.length > 0) inner.toolConfig = toolConfig;
   const envelope = {
     project: DIRECT_PROJECT,
-    requestId: `agent-${crypto2.randomUUID()}`,
+    requestId: `agent-${crypto3.randomUUID()}`,
     request: inner,
     model: config.model,
     userAgent: "antigravity",
@@ -40343,7 +40448,7 @@ var DirectSseSession = class {
             this.seenCallIds.add(id2);
           } else {
             do {
-              id2 = `tool_${crypto2.randomUUID().replaceAll("-", "")}`;
+              id2 = `tool_${crypto3.randomUUID().replaceAll("-", "")}`;
             } while (this.seenCallIds.has(id2));
             this.seenCallIds.add(id2);
           }

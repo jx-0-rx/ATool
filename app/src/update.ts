@@ -249,6 +249,9 @@ export function compareVersions(left: unknown, right: unknown): number {
     if (y === undefined) return 1
     if (x === y) continue
     if (typeof x === "number" && typeof y === "number") return x > y ? 1 : -1
+    // SemVer 2.0.0 section 11.4.4: numeric identifiers always have lower precedence than non-numeric ones.
+    if (typeof x === "number") return -1
+    if (typeof y === "number") return 1
     return String(x) > String(y) ? 1 : -1
   }
   return 0
@@ -305,7 +308,7 @@ export function resolveUpdateStageDir(options: UpdateOptions = {}): string {
 
 function writeFileAtomic(file: string, content: string): void {
   fs.mkdirSync(path.dirname(file), { recursive: true })
-  const tempPath = `${file}.tmp-${process.pid}-${Date.now()}`
+  const tempPath = `${file}.tmp-${process.pid}-${Date.now()}-${crypto.randomBytes(4).toString("hex")}`
   try {
     fs.writeFileSync(tempPath, content, "utf8")
     try {
@@ -376,12 +379,16 @@ export function openUpdateLog(options: UpdateOptions = {}): OpenUpdateLogResult 
     if (!fs.existsSync(file)) return { opened: false, path: file }
     const platform = options.platform ?? process.platform
     const spawn = options.spawn ?? spawnSync
+    if (platform === "win32") {
+      // explorer.exe opens the file with its default app without parsing the path
+      // through cmd.exe. Its exit code is unreliable, so only spawn errors matter.
+      const child = spawn("explorer.exe", [file], { windowsHide: true, stdio: "ignore", timeout: 10_000 })
+      return { opened: !child.error, path: file }
+    }
     const child =
-      platform === "win32"
-        ? spawn("cmd", ["/c", "start", "", file], { windowsHide: true, stdio: "ignore", timeout: 10_000 })
-        : platform === "darwin"
-          ? spawn("open", [file], { stdio: "ignore", timeout: 10_000 })
-          : spawn("xdg-open", [file], { stdio: "ignore", timeout: 10_000 })
+      platform === "darwin"
+        ? spawn("open", [file], { stdio: "ignore", timeout: 10_000 })
+        : spawn("xdg-open", [file], { stdio: "ignore", timeout: 10_000 })
     return { opened: !child.error && (child.status === 0 || child.status === null), path: file }
   } catch {
     return { opened: false, path: file }
@@ -460,20 +467,38 @@ async function fetchCheckedBuffer(
   const timer = setTimeout(() => controller.abort(new Error("Update request timed out")), timeoutMs)
   timer.unref?.()
   try {
-    const response = await fetchFn(url, {
-      method: "GET",
-      redirect: "follow",
-      headers: fetchHeaders(options),
-      signal: controller.signal,
-    })
-    const length = Number(response.headers.get("content-length") ?? "")
-    if (Number.isFinite(length) && length > maxBytes) {
-      void response.body?.cancel().catch(() => {})
-      throw new Error(`Update response exceeds ${maxBytes} bytes`)
+    let current = url
+    let headers = fetchHeaders(options)
+    for (let hop = 0; ; hop += 1) {
+      const response = await fetchFn(current, {
+        method: "GET",
+        redirect: "manual",
+        headers,
+        signal: controller.signal,
+      })
+      if ([301, 302, 303, 307, 308].includes(response.status)) {
+        const location = response.headers.get("location")
+        void response.body?.cancel().catch(() => {})
+        if (!location) throw new Error(`Update request redirect (${response.status}) has no Location header`)
+        if (hop >= 5) throw new Error("Update request redirected too many times")
+        const next = assertUpdateUrl(new URL(location, current).toString())
+        if (next.origin !== current.origin) {
+          // Never forward the GitHub token to another origin.
+          headers = { ...headers }
+          delete headers.Authorization
+        }
+        current = next
+        continue
+      }
+      const length = Number(response.headers.get("content-length") ?? "")
+      if (Number.isFinite(length) && length > maxBytes) {
+        void response.body?.cancel().catch(() => {})
+        throw new Error(`Update response exceeds ${maxBytes} bytes`)
+      }
+      const body = Buffer.from(await response.arrayBuffer())
+      if (body.byteLength > maxBytes) throw new Error(`Update response exceeds ${maxBytes} bytes`)
+      return { status: response.status, ok: response.ok, headers: response.headers, body }
     }
-    const body = Buffer.from(await response.arrayBuffer())
-    if (body.byteLength > maxBytes) throw new Error(`Update response exceeds ${maxBytes} bytes`)
-    return { status: response.status, ok: response.ok, headers: response.headers, body }
   } catch (error) {
     if (controller.signal.aborted) {
       throw new Error(`Update request timed out after ${timeoutMs} ms: ${url.origin}`)
@@ -695,11 +720,13 @@ export function readStagedUpdate(options: UpdateOptions = {}): StagedUpdate | un
 export function verifyStagedUpdate(staged: StagedUpdate | undefined, options: UpdateOptions = {}): boolean {
   if (!staged) return false
   if (!path.isAbsolute(staged.archivePath)) return false
-  if (path.basename(staged.archivePath) !== staged.archiveName) return false
+  const archivePath = path.resolve(staged.archivePath)
+  if (!isWithinDirectory(resolveUpdateStageDir(options), archivePath)) return false
+  if (path.basename(archivePath) !== staged.archiveName) return false
   try {
-    const stat = fs.statSync(staged.archivePath)
+    const stat = fs.statSync(archivePath)
     if (!stat.isFile() || stat.size !== staged.size || stat.size > UPDATE_MAX_ARCHIVE_BYTES) return false
-    const buffer = fs.readFileSync(staged.archivePath)
+    const buffer = fs.readFileSync(archivePath)
     if (buffer.byteLength !== staged.size) return false
     const actual = crypto.createHash("sha256").update(buffer).digest("hex")
     return actual === staged.sha256
@@ -976,6 +1003,12 @@ function cleanupPath(target: string): void {
   } catch {}
 }
 
+/** True only when candidate is strictly inside root (never root itself or a sibling). */
+function isWithinDirectory(root: string, candidate: string): boolean {
+  const relative = path.relative(path.resolve(root), path.resolve(candidate))
+  return relative !== "" && !relative.startsWith("..") && !path.isAbsolute(relative)
+}
+
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
@@ -1230,13 +1263,16 @@ interface RollbackCandidate {
 }
 
 function resolveRollbackCandidate(options: UpdateOptions): RollbackCandidate | undefined {
+  const root = resolveUpdateBackupDir(options)
   const state = readUpdateState(options)
   if (state?.previousBackup) {
     const dir = path.resolve(state.previousBackup)
-    const version = readPackageVersion(dir)
-    if (version && parseVersion(version)) return { dir, version }
+    // The state file can be edited outside ATool: never trust a path outside the backup folder.
+    if (isWithinDirectory(root, dir)) {
+      const version = readPackageVersion(dir)
+      if (version && parseVersion(version)) return { dir, version }
+    }
   }
-  const root = resolveUpdateBackupDir(options)
   let entries: fs.Dirent[]
   try {
     entries = fs.readdirSync(root, { withFileTypes: true })
