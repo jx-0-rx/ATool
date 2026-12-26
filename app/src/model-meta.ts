@@ -1,6 +1,7 @@
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
+import { antigravityModelSource } from "../scripts/agy-google-dir.mjs"
 
 export type ModelFamily = "gemini" | "claude" | "gpt" | "unknown"
 
@@ -164,6 +165,9 @@ export function readCatalogMetadata(): Record<string, CatalogModelInfo> {
 
 export function writeCatalogMetadata(models: readonly CatalogModelInfo[]): void {
   try {
+    // With a gateway ATool did not configure, `agy acp` lists that gateway's
+    // models. Direct mode needs the Google entries, so keep the last ones.
+    if (antigravityModelSource() !== "google") return
     const file = modelCatalogFile()
     fs.mkdirSync(path.dirname(file), { recursive: true })
     const map: Record<string, CatalogModelInfo> = {}
@@ -206,6 +210,12 @@ export function resolveCatalogModelInfo(modelID: string): CatalogModelInfo | und
     }
   }
   return undefined
+}
+
+/** OpenCode sends the variant `default` when no reasoning level is chosen; it is not a level Google accepts. */
+export function chosenVariant(value: unknown): string {
+  const variant = typeof value === "string" ? value.trim() : ""
+  return variant.toLowerCase() === "default" ? "" : variant
 }
 
 /** Compatibility alias between the historical `xhigh` level and the agent's `max`. */

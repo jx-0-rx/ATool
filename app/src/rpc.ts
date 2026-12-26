@@ -641,6 +641,46 @@ export const AntigravityRpc = Rpc.define({
         additionalProperties: false,
       },
     },
+    gatewaySetContext: {
+      input: {
+        type: "object",
+        properties: {
+          sessionID: { type: "string" },
+          system: { type: "array", items: { type: "string" } },
+          messages: { type: "array", items: { type: "object" } },
+          tools: { type: "object" },
+          options: { type: "object" },
+        },
+        required: ["sessionID"],
+        additionalProperties: false,
+      },
+      output: {
+        type: "object",
+        properties: {
+          ok: { type: "boolean" },
+        },
+        required: ["ok"],
+        additionalProperties: false,
+      },
+    },
+    gatewayClearContext: {
+      input: {
+        type: "object",
+        properties: {
+          sessionID: { type: "string" },
+        },
+        required: ["sessionID"],
+        additionalProperties: false,
+      },
+      output: {
+        type: "object",
+        properties: {
+          ok: { type: "boolean" },
+        },
+        required: ["ok"],
+        additionalProperties: false,
+      },
+    },
   },
   events: {},
 })

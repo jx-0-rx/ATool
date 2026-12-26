@@ -1,0 +1,11 @@
+{
+  "atool-conversations": {
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "node \"{{CONVERSATIONS_HOOK}}\"",
+        "timeout": 10
+      }
+    ]
+  }
+}

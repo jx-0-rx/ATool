@@ -4,6 +4,7 @@ import os from "node:os"
 import path from "node:path"
 import { StringDecoder } from "node:string_decoder"
 import type { CatalogModelInfo } from "./model-meta.ts"
+import { googleAgyArgs, withoutAtoolGatewayEnv } from "../scripts/agy-google-dir.mjs"
 
 export type AcpContentBlock =
   | { readonly type: "text"; readonly text: string }
@@ -138,7 +139,7 @@ const OAUTH_COLLIDING_ENV_KEYS = ["GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_AP
  * collide with the signed-in account, so they are removed from the child env.
  */
 export function buildAgyEnv(source: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = { ...source }
+  const env: NodeJS.ProcessEnv = withoutAtoolGatewayEnv(source)
   if (process.platform === "win32") {
     const doomed = new Set(OAUTH_COLLIDING_ENV_KEYS.map((key) => key.toLowerCase()))
     for (const key of Object.keys(env)) {
@@ -744,6 +745,9 @@ export async function discoverModels(options: {
     binary: options.binary,
     env: options.env,
     launcherArgs: options.launcherArgs,
+    // Discover the Google account's models even while the Antigravity app is on
+    // ATool's OpenCode gateway.
+    extraArgs: googleAgyArgs(options.env),
   })
   try {
     await proc.initialize()

@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>ATool Conversations</title>
+  <script src="/preload.js"></script>
+  <script>
+    // Antigravity sends its colors only when the panel loads, not on the next page.
+    // Scroll bars and menus follow the background.
+    const matchScheme = () => {
+      const paint = document.createElement("canvas").getContext("2d", { willReadFrequently: true })
+      paint.fillStyle = getComputedStyle(document.body).backgroundColor
+      paint.fillRect(0, 0, 1, 1)
+      const [red, green, blue] = paint.getImageData(0, 0, 1, 1).data
+      document.documentElement.style.colorScheme = red + green + blue < 384 ? "dark" : "light"
+    }
+    addEventListener("DOMContentLoaded", matchScheme)
+    addEventListener("message", (event) => { if (event.data?.type === "theme-change") matchScheme() })
+    try {
+      const root = document.documentElement.style
+      for (const [name, value] of Object.entries(JSON.parse(sessionStorage.getItem("atool-theme") || "{}"))) root.setProperty(name, value)
+      addEventListener("message", (event) => {
+        if (event.source === parent && event.data?.type === "theme-change") sessionStorage.setItem("atool-theme", JSON.stringify(event.data.payload.cssVariables))
+      })
+    } catch {}
+  </script>
+  <style>
+    * { box-sizing: border-box; }
+    /* The panel's script sets these on the body itself, so they need !important. */
+    body {
+      margin: 0 auto !important;
+      max-width: 760px;
+      padding: 16px 16px calc(16px + env(safe-area-inset-bottom, 0px)) !important;
+      background: var(--background, #0f1117) !important;
+      color: var(--foreground, #f0f6fc) !important;
+      font: 14px/1.5 system-ui, sans-serif;
+    }
+    h1 { font-size: 16px; margin: 0; overflow-wrap: anywhere; }
+    .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .bar.apart { justify-content: space-between; }
+    .grow { flex: 1 1 180px; min-width: 0; }
+    .muted { color: var(--muted-foreground, #9da7b3); font-size: 12px; }
+    p { margin: 8px 0; }
+    section, #filters { margin-top: 16px; }
+    button, input, select, textarea {
+      font: inherit;
+      min-height: 36px;
+      padding: 6px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--card-border, #3a3f4b);
+      background: var(--card, #1a1d26);
+      color: var(--foreground, #f0f6fc);
+    }
+    button { cursor: pointer; }
+    button:disabled { opacity: .5; cursor: default; }
+    button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--primary, #58a6ff); outline-offset: 1px; }
+    button.primary { background: var(--primary, #58a6ff); color: var(--primary-foreground, #0b1220); border-color: transparent; font-weight: 600; }
+    textarea { width: 100%; min-height: 72px; resize: vertical; }
+    #list { margin-top: 8px; }
+    .item { display: block; width: 100%; text-align: left; padding: 10px 4px; border: 0; border-top: 1px solid var(--card-border, #3a3f4b); border-radius: 0; background: none; }
+    .item:hover { background: var(--card, #1a1d26); }
+    .item .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .item .muted { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #turns { max-height: 55vh; overflow-y: auto; margin-top: 12px; border-top: 1px solid var(--card-border, #3a3f4b); }
+    .message { padding: 10px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .message.user { border-top: 1px solid var(--card-border, #3a3f4b); }
+    .message:first-child { border-top: 0; }
+    .message strong { display: block; font-size: 12px; color: var(--muted-foreground, #9da7b3); }
+    .message details { font-size: 12px; color: var(--muted-foreground, #9da7b3); }
+    #messages { position: sticky; bottom: 12px; }
+    #notice, #confirm { margin-top: 12px; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--warning, #d29922); background: var(--card, #1a1d26); overflow-wrap: anywhere; }
+    #notice { white-space: pre-wrap; }
+    #notice.error { border-color: var(--error, #f85149); }
+    [hidden] { display: none !important; }
+    @media (max-width: 480px) { button, input, select, textarea { min-height: 44px; font-size: 16px; } }
+  </style>
+</head>
+<body>
+  <main id="browse">
+    <div class="bar apart">
+      <h1>Conversations</h1>
+      <button id="models" type="button">Models</button>
+    </div>
+    <div id="filters" class="bar">
+      <input id="search" class="grow" type="search" placeholder="Search titles" aria-label="Search titles">
+      <select id="app" aria-label="App"><option value="">All apps</option></select>
+      <select id="folder" aria-label="Folder"><option value="">All folders</option></select>
+    </div>
+    <p id="status" class="muted" role="status">Loading&hellip;</p>
+    <div id="list"></div>
+    <section>
+      <div class="bar">
+        <span class="grow">Import an ATool file (.json) into</span>
+        <select id="file-app" aria-label="App for the imported file"></select>
+        <button id="file-choose" type="button">Choose file</button>
+        <input id="file" type="file" accept=".json,application/json" hidden>
+      </div>
+    </section>
+    <section class="bar">
+      <span class="grow">Sync every conversation I use from now on<br><span class="muted">Each one is copied to the other apps. Off keeps only the ones you choose.</span></span>
+      <button id="sync-all" type="button" aria-pressed="false">Turn on</button>
+    </section>
+  </main>
+
+  <main id="detail" hidden>
+    <div class="bar"><button id="back" type="button">Back</button><h1 id="title" class="grow"></h1></div>
+    <p id="facts" class="muted"></p>
+    <div class="bar">
+      <select id="target" aria-label="Copy to"></select>
+      <button id="copy" class="primary" type="button">Copy</button>
+      <button id="sync" type="button"></button>
+      <button id="open" type="button">Open</button>
+      <button id="export-md" type="button">Export Markdown</button>
+      <button id="export-json" type="button">Export JSON</button>
+    </div>
+    <p id="target-note" class="muted"></p>
+    <p id="sync-note" class="muted"></p>
+    <div id="turns" tabindex="0" aria-label="Messages"></div>
+    <button id="older" type="button" hidden>Show earlier messages</button>
+    <section>
+      <textarea id="text" aria-label="Message"></textarea>
+      <div class="bar apart"><span id="send-note" class="muted grow"></span><button id="send" class="primary" type="button">Send</button></div>
+    </section>
+  </main>
+
+  <div id="messages">
+    <div id="confirm" hidden>
+      <p id="confirm-text"></p>
+      <div class="bar"><button id="confirm-yes" class="primary" type="button"></button><button id="confirm-no" type="button">Cancel</button></div>
+    </div>
+    <div id="notice" role="status" hidden></div>
+  </div>
+
+  <script>
+    const $ = (id) => document.getElementById(id)
+    const NAMES = { opencode: "OpenCode", claude: "Claude Code", codex: "Codex", antigravity: "Antigravity" }
+    const RECEIVES = { opencode: "the provider of the model you use in OpenCode", claude: "Anthropic", codex: "OpenAI", antigravity: "Google" }
+    const make = (tag, text, className) => {
+      const node = document.createElement(tag)
+      if (text !== undefined) node.textContent = text
+      if (className) node.className = className
+      return node
+    }
+    const option = (value, text) => Object.assign(make("option", text), { value })
+
+    async function call(name, body = {}) {
+      const send = window.sidecar?.fetch || fetch
+      const response = await send("/api/" + name, { method: "POST", body: JSON.stringify(body) })
+      const result = await response.json()
+      if (!result.ok) throw new Error(result.error || "ATool did not answer.")
+      return result
+    }
+
+    function notice(text, isError) {
+      $("notice").hidden = !text
+      $("notice").textContent = text || ""
+      $("notice").className = isError ? "error" : ""
+    }
+
+    async function busy(button, text, task) {
+      const before = button.textContent
+      button.disabled = true
+      button.textContent = text
+      notice("")
+      try {
+        await task()
+      } catch (error) {
+        notice(error.message, true)
+      } finally {
+        button.disabled = false
+        if (button.textContent === text) button.textContent = before
+      }
+    }
+
+    function confirmFirst(text, action, task) {
+      notice("")
+      $("confirm-text").textContent = text
+      $("confirm-yes").textContent = action
+      $("confirm").hidden = false
+      $("confirm-yes").onclick = () => { $("confirm").hidden = true; task() }
+      $("confirm-yes").focus()
+    }
+    $("confirm-no").onclick = () => { $("confirm").hidden = true }
+
+    // ---- list
+    let items = []
+    let syncAll = false
+    let current = null
+    const folderName = (path) => path.split(/[\\/]/).filter(Boolean).pop() || path
+
+    function when(time) {
+      const date = new Date(time)
+      const today = date.toDateString() === new Date().toDateString()
+      return date.toLocaleString(undefined, today ? { timeStyle: "short" } : { dateStyle: "medium", timeStyle: "short" })
+    }
+
+    // Copies of one conversation share a row, unless one app is chosen.
+    function withoutCopies() {
+      const seen = new Set()
+      return items.filter((item) => {
+        if (!item.link || $("app").value) return true
+        if (seen.has(item.link.id)) return false
+        return seen.add(item.link.id)
+      })
+    }
+
+    function renderList() {
+      $("list").replaceChildren(...withoutCopies().map((item) => {
+        const row = make("button", undefined, "item")
+        row.type = "button"
+        const copies = $("app").value ? 0 : (item.link?.members.length || 1) - 1
+        const facts = [NAMES[item.harness] + (copies ? " and " + copies + (copies === 1 ? " copy" : " copies") : ""), item.directory && folderName(item.directory), when(item.updatedAt), item.link?.sync && "Synced"]
+        row.append(make("div", item.title, "title"), make("span", facts.filter(Boolean).join(" · "), "muted"))
+        row.onclick = () => openConversation(item)
+        return row
+      }))
+      const folder = $("folder").value
+      const folders = [...new Set([...items.map((item) => item.directory).filter(Boolean), folder].filter(Boolean))].sort()
+      $("folder").replaceChildren(option("", "All folders"), ...folders.map((path) => Object.assign(option(path, folderName(path)), { title: path })))
+      $("folder").value = folder
+      $("sync-all").textContent = syncAll ? "Turn off" : "Turn on"
+      $("sync-all").setAttribute("aria-pressed", String(syncAll))
+    }
+
+    let listRequest = 0
+    async function loadList() {
+      const request = ++listRequest
+      try {
+        const result = await call("conversations", { app: $("app").value, search: $("search").value.trim(), folder: $("folder").value })
+        if (request !== listRequest) return
+        items = result.conversations
+        syncAll = result.syncAll
+        const problems = Object.entries(result.errors).map(([app, error]) => NAMES[app] + ": " + error)
+        $("status").textContent = problems.join(" ") || (items.length ? "" : "No conversations match.")
+        renderList()
+      } catch (error) {
+        if (request === listRequest) $("status").textContent = error.message
+      }
+    }
+
+    let typing
+    $("search").oninput = () => { clearTimeout(typing); typing = setTimeout(loadList, 250) }
+    $("app").onchange = $("folder").onchange = loadList
+    for (const [id, name] of Object.entries(NAMES)) {
+      $("app").append(option(id, name))
+      $("file-app").append(option(id, name))
+    }
+    $("models").onclick = () => { location.href = "/" + location.search }
+
+    $("file-choose").onclick = () => $("file").click()
+    $("file").onchange = () => {
+      const [file] = $("file").files
+      $("file").value = ""
+      if (!file) return
+      const app = $("file-app").value
+      busy($("file-choose"), "Importing...", async () => {
+        await call("import-file", { text: await file.text(), to: app })
+        notice("Imported into " + NAMES[app] + ".")
+        await loadList()
+      })
+    }
+
+    $("sync-all").onclick = () => {
+      const change = () => busy($("sync-all"), "Saving...", async () => { await call("sync-all", { enabled: !syncAll }); await loadList() })
+      if (syncAll) return change()
+      confirmFirst("Every conversation you use from now on, in any of the four apps, will be copied to the other three. When you continue one there, its content goes to that app's provider, including anything private in it.", "Sync everything", change)
+    }
+
+    // ---- one conversation
+    const reference = () => current.harness + ":" + current.id
+    let shown = 20
+    let revision = ""
+
+    function openConversation(item) {
+      current = item
+      shown = 20
+      revision = ""
+      $("browse").hidden = true
+      $("detail").hidden = false
+      $("title").textContent = item.title
+      $("facts").textContent = [NAMES[item.harness], item.model, item.directory].filter(Boolean).join(" · ")
+      $("turns").replaceChildren(make("p", "Loading...", "muted"))
+      $("target").replaceChildren(...Object.keys(NAMES).filter((app) => app !== item.harness).map((app) => option(app, NAMES[app])))
+      $("text").value = ""
+      $("text").placeholder = "Message this " + NAMES[item.harness] + " conversation"
+      $("send-note").textContent = "Goes to " + RECEIVES[item.harness] + " and uses that quota."
+      // Antigravity has no way to open one of its own from a panel. They are in its sidebar.
+      $("open").hidden = item.harness === "antigravity" && item.place === "app"
+      notice("")
+      renderLink()
+      loadTurns()
+      $("back").focus()
+    }
+
+    function renderLink() {
+      const members = current.link?.members || []
+      const target = $("target").value
+      const copied = members.some((member) => member.harness === target)
+      $("copy").textContent = copied ? "Update copy" : "Copy to " + NAMES[target]
+      $("target-note").textContent = "The copy stays on this PC. If you continue it in " + NAMES[target] + ", it goes to " + RECEIVES[target] + "."
+      $("sync").textContent = current.link?.sync ? "Stop sync" : "Keep in sync"
+      const others = members.filter((member) => member.harness !== current.harness)
+      const states = others.map((member) => NAMES[member.harness] + (member.error ? ": " + member.error : member.waiting ? " (waiting for it to be closed or idle)" : ""))
+      $("sync-note").textContent = current.link?.sync ? "Synced while Antigravity is open, with " + states.join(", ") + "." : ""
+    }
+    $("target").onchange = renderLink
+
+    function renderTurns(conversation) {
+      const box = $("turns")
+      const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 40 || !box.querySelector(".message")
+      const nodes = conversation.turns.flatMap((turn) => {
+        const user = make("div", undefined, "message user")
+        user.append(make("strong", "You"), document.createTextNode(turn.user || ""))
+        if (turn.images) user.append(make("div", turn.images + (turn.images === 1 ? " image" : " images"), "muted"))
+        const reply = make("div", undefined, "message")
+        reply.append(make("strong", NAMES[turn.from] || NAMES[conversation.harness]), document.createTextNode(turn.reply || (turn.done ? turn.error || "No text reply" : "Working...")))
+        if (turn.tools.length) {
+          const tools = make("details")
+          tools.append(make("summary", turn.tools.length + (turn.tools.length === 1 ? " tool used" : " tools used")))
+          for (const tool of turn.tools) tools.append(make("div", tool.name + (tool.detail ? ": " + tool.detail : "")))
+          reply.append(tools)
+        }
+        return [user, reply]
+      })
+      box.replaceChildren(...nodes)
+      $("older").hidden = !conversation.more || shown >= 200
+      if (atEnd) box.scrollTop = box.scrollHeight
+    }
+
+    let reading = null
+    async function loadTurns(repeated) {
+      const opened = current
+      // A long conversation can take more than the time between two checks.
+      if (repeated && reading === opened) return
+      reading = opened
+      try {
+        const result = await call("conversation", { reference: reference(), last: shown, revision })
+        if (opened !== current) return
+        current.link = result.link
+        renderLink()
+        if (result.unchanged) return
+        revision = result.revision
+        renderTurns(result)
+      } catch (error) {
+        if (opened === current) notice(error.message, true)
+      } finally {
+        if (reading === opened) reading = null
+      }
+    }
+
+    $("back").onclick = () => {
+      current = null
+      $("confirm").hidden = true
+      $("detail").hidden = true
+      $("browse").hidden = false
+      notice("")
+      loadList()
+    }
+    $("older").onclick = () => { shown += 40; revision = ""; loadTurns() }
+
+    $("copy").onclick = () => {
+      const app = $("target").value
+      busy($("copy"), "Copying...", async () => {
+        const result = await call("copy", { reference: reference(), to: app })
+        notice(result.created
+          ? "Copied to " + NAMES[app] + " as \"" + current.title.replace(/( \(from [\w ]+\))+$/, "") + " (from " + NAMES[current.harness] + ")\"."
+          : result.added ? "Added " + result.added + (result.added === 1 ? " new turn." : " new turns.") : "The copy is already up to date.")
+        await loadTurns()
+      })
+    }
+
+    $("sync").onclick = () => {
+      const enabled = !current.link?.sync
+      const change = () => busy($("sync"), "Saving...", async () => {
+        const result = await call("sync", { reference: reference(), enabled })
+        const problems = Object.entries(result.errors || {}).map(([app, error]) => NAMES[app] + ": " + error)
+        if (problems.length) notice(problems.join("\n"), true)
+        await loadTurns()
+      })
+      if (!enabled) return change()
+      const others = Object.keys(NAMES).filter((app) => app !== current.harness).map((app) => NAMES[app])
+      confirmFirst("This conversation will be copied to " + others.join(", ") + ", and new replies will be added to every copy. When you continue it in another app, its content goes to that app's provider.", "Keep in sync", change)
+    }
+
+    const exportAs = (button, format) => busy(button, "Saving...", async () => {
+      const result = await call("export", { reference: reference(), format })
+      notice("Saved to " + result.file)
+    })
+    $("export-md").onclick = () => exportAs($("export-md"), "md")
+    $("export-json").onclick = () => exportAs($("export-json"), "json")
+
+    $("open").onclick = () => busy($("open"), "Opening...", async () => {
+      const result = await call("open", { reference: reference() })
+      if (result.command) notice("Run this in a terminal: " + result.command)
+    })
+
+    $("send").onclick = () => {
+      const text = $("text").value.trim()
+      if (!text) return $("text").focus()
+      busy($("send"), "Sending...", async () => {
+        await call("send", { reference: reference(), text })
+        $("text").value = ""
+        revision = ""
+        await loadTurns()
+      })
+    }
+
+    setInterval(() => {
+      if (document.hidden) return
+      if (current) loadTurns(true)
+      else if (document.activeElement?.tagName !== "SELECT") loadList()
+    }, 3000)
+    loadList()
+  </script>
+</body>
+</html>

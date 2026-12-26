@@ -2,6 +2,7 @@ import { spawn } from "node:child_process"
 import fs from "node:fs"
 import path from "node:path"
 import { buildAgyEnv, resolveAgyBinary } from "./acp.ts"
+import { googleAgyArgs } from "../scripts/agy-google-dir.mjs"
 
 export const ANTIGRAVITY_DELEGATE_TOOL = "antigravity_delegate"
 export const AGY_DELEGATE_MODES = ["accept-edits", "auto", "plan"] as const
@@ -128,7 +129,7 @@ export function runAgyDelegate(input: AgyDelegateInput, options: RunAgyDelegateO
     }
     if (options.signal?.aborted) throw new Error("Antigravity delegation was cancelled")
     const binary = options.binary ?? resolveAgyBinary({ command: options.command, env: options.env })
-    const args = buildAgyDelegateArgs(input)
+    const args = [...googleAgyArgs(options.env), ...buildAgyDelegateArgs(input)]
     const model = typeof input.model === "string" ? input.model.trim() : ""
 
     void options.onProgress?.(`Delegating to Antigravity${model ? ` (${model})` : ""} in ${workdir}...`)

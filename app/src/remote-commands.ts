@@ -84,7 +84,8 @@ function shortGroupName(name: unknown): string {
 function shortBucketLabel(bucket: RemoteUsageBucket): string {
   const raw = [bucket.name, bucket.id, bucket.window].filter(Boolean).join(" ").toLowerCase()
   if (/week|7.?day/.test(raw)) return "Weekly"
-  if (/5.?hour|five.?hour|5h/.test(raw)) return "5-hour"
+  if (/5.?hour|five.?hour|5h|rolling/.test(raw)) return "5-hour"
+  if (/month|30.?day/.test(raw)) return "Monthly"
   if (/day|daily/.test(raw)) return "Daily"
   const cleaned = String(bucket.name ?? bucket.id ?? "Quota")
     .replace(/limit remaining|limit|remaining|quota/gi, "")

@@ -198,7 +198,7 @@ function modeButtons(env, view, options) {
   const disabled = state.switching === true || opts.disabled === true || !state.loaded;
   const active = state.mode;
   const buttons = [];
-  for (const value of ["direct", "acp"]) {
+  for (const value of ["acp", "direct"]) {
     buttons.push(
       button(view, fmt.modeLabel(value), () => env.actions.setMode(value), {
         key: "mode-" + value,
@@ -1232,7 +1232,7 @@ function panel(env, view, props) {
     sectionCard(
       env,
       "Execution mode",
-      "Switch between Direct (OpenCode harness) and ACP (agy acp fallback).",
+      "Switch between ACP (default, official agy acp) and Direct (opt-in OpenCode harness).",
       ui.badge({ text: fmt.modeLabel(effective), variant: effective === "acp" ? "warning" : "accent" }),
       [modeControls(env, view, { disabled: !state.loaded })]
     ),
@@ -1461,7 +1461,7 @@ function settingsPage(env, view) {
     sectionCard(
       env,
       "Execution mode",
-      "Direct keeps OpenCode's harness, tools, MCP, plans and context. ACP hands the turn to agy acp as a fallback.",
+      "ACP (default) runs the unmodified agy acp agent loop. Direct (opt-in, non-ToS caveat) keeps OpenCode's harness, tools, MCP, plans and context.",
       ui.badge({ text: fmt.modeLabel(effective), variant: effective === "acp" ? "warning" : "accent" }),
       [modeControls(env, view, { disabled: !state.loaded })]
     )

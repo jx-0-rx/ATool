@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+*{box-sizing:border-box}
+body{margin:0;color:var(--foreground);font:14px system-ui,sans-serif}
+p{margin:0 0 10px;color:var(--muted-foreground);font-size:12px}
+label{display:block;margin:0 0 4px}
+select,textarea,button{width:100%;font:inherit;font-size:16px;min-height:44px;padding:10px;margin:0 0 10px;border-radius:8px;border:1px solid var(--card-border,#888);background:var(--card,transparent);color:var(--foreground)}
+option,optgroup{background:var(--background);color:var(--foreground)}
+button{background:var(--primary,#1a73e8);color:var(--primary-foreground,#fff);font-weight:600}
+#out{display:none;font-size:13px}
+</style>
+</head>
+<body>
+<p id="mode"></p>
+<label for="model">OpenCode model</label>
+<select id="model"></select>
+<label for="task">Task</label>
+<textarea id="task" rows="3" placeholder="What should it do?"></textarea>
+<button id="copy" type="button">Copy message for the chat</button>
+<p id="note" role="status"></p>
+<textarea id="out" rows="4" readonly aria-label="Message to send"></textarea>
+<script>
+const data = __ATOOL_DATA__
+const $ = (id) => document.getElementById(id)
+$("mode").textContent = data.mode === "google"
+  ? "Antigravity stays on Google. The model you pick runs in OpenCode on your PC."
+  : "Antigravity is set to OpenCode models. The model you pick runs in OpenCode on your PC."
+for (const group of data.groups) {
+  const el = document.createElement("optgroup")
+  el.label = group.name
+  for (const id of group.ids) el.append(new Option(id.slice(id.indexOf("/") + 1), id))
+  $("model").append(el)
+}
+$("copy").onclick = async () => {
+  const task = $("task").value.trim()
+  if (!task) { $("note").textContent = "Write a task first."; return }
+  const text = "/opencode-delegate Use --model " + $("model").value + " for this task: " + task
+  $("out").value = text
+  $("out").style.display = "block"
+  $("out").select()
+  // Antigravity blocks the async clipboard API inside artifacts.
+  let copied = document.execCommand("copy")
+  if (!copied) copied = await navigator.clipboard.writeText(text).then(() => true, () => false)
+  $("note").textContent = copied ? "Copied. Paste it in the chat and send it." : "Copy this text and send it in the chat:"
+}
+</script>
+</body>
+</html>

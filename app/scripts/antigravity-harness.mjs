@@ -1,0 +1,907 @@
+// Official Antigravity ACP bridge for Claude Code (`/v1/messages`), Codex CLI
+// (`/v1/responses`) and OpenAI Chat Completions (`/v1/chat/completions`).
+//
+// Runs the unmodified Google Antigravity CLI (`agy acp --stdio
+// --process-per-session --disable-telemetry`) over JSON-RPC 2.0 with persistent
+// session reuse, thinking level selection (`thought_level`), streaming text and
+// reasoning deltas, cancellation and real token usage reporting.
+//
+// Antigravity itself never lists `antigravity/*` models.
+
+import { spawn } from "node:child_process"
+import crypto from "node:crypto"
+import fs from "node:fs"
+import os from "node:os"
+import path from "node:path"
+import readline from "node:readline"
+import { googleAgyArgs, withoutAtoolGatewayEnv } from "./agy-google-dir.mjs"
+import { sendJson, writeChunk } from "./opencode-gateway-adapters.mjs"
+
+export const ANTIGRAVITY_PROVIDER_ID = "antigravity"
+export const ANTIGRAVITY_ACP_MODES = new Set(["plan", "accept-edits", "auto"])
+
+const MAX_ACP_SESSIONS = 64
+const OAUTH_COLLIDING_ENV_KEYS = ["GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_APPLICATION_CREDENTIALS"]
+
+let activeAcpRuntime = null
+
+export function resolveAntigravityAcpMode(value, env = process.env) {
+  const raw = String(value ?? env?.ATOOL_ANTIGRAVITY_ACP_MODE ?? "accept-edits")
+    .trim()
+    .toLowerCase()
+  return ANTIGRAVITY_ACP_MODES.has(raw) ? raw : "accept-edits"
+}
+
+function defaultCatalogFile(env = process.env) {
+  const override = env.ATOOL_ANTIGRAVITY_MODEL_CATALOG?.trim()
+  if (override) return path.resolve(override)
+  const configDir = env.OPENCODE_CONFIG_DIR?.trim()
+  if (configDir) return path.join(path.resolve(configDir), "antigravity-model-catalog.json")
+  const home = env.USERPROFILE || env.HOME || os.homedir()
+  return path.join(home, ".config", "opencode", "antigravity-model-catalog.json")
+}
+
+function isOrchestratorModelId(id) {
+  return String(id || "").toLowerCase().includes("orchestrator")
+}
+
+function canonicalProvider(model) {
+  const family = String(model?.protocolFamily || model?.family || model?.id || "").toLowerCase()
+  if (family.includes("claude") || family.includes("anthropic")) return "anthropic"
+  if (family.includes("gpt") || family.includes("openai")) return "openai"
+  return "google"
+}
+
+/**
+ * Dynamically discover Antigravity models from ATool's synced catalog file
+ * (`antigravity-model-catalog.json`). Never hardcodes model lists or limits.
+ */
+export function discoverAntigravityModels({ env = process.env, catalogFile } = {}) {
+  const file = catalogFile ? path.resolve(catalogFile) : defaultCatalogFile(env)
+  let parsed
+  try {
+    parsed = JSON.parse(fs.readFileSync(file, "utf8"))
+  } catch (error) {
+    if (error?.code === "ENOENT") return []
+    throw error
+  }
+  const rawModels = Array.isArray(parsed)
+    ? parsed
+    : Array.isArray(parsed?.models)
+      ? parsed.models
+      : parsed?.models && typeof parsed.models === "object"
+        ? Object.values(parsed.models)
+        : []
+  const models = []
+  for (const model of rawModels) {
+    if (!model || typeof model !== "object") continue
+    const id = String(model.id || "").trim()
+    if (!id || isOrchestratorModelId(id)) continue
+    const name = typeof model.name === "string" && model.name.trim() ? model.name.trim() : id
+    const inputModalities = Array.isArray(model.inputModalities) ? model.inputModalities : ["text"]
+    const variants = Array.isArray(model.variants) ? model.variants.map((v) => String(v)) : []
+    const defaultVariant =
+      typeof model.defaultVariant === "string" && model.defaultVariant ? model.defaultVariant : variants[0] || ""
+    models.push({
+      id,
+      name,
+      family: typeof model.family === "string" ? model.family : id,
+      provider: canonicalProvider(model),
+      context: Number(model.context) || 200000,
+      output: Number(model.output) || 32768,
+      supportsImages: inputModalities.includes("image"),
+      supportsPdf: inputModalities.includes("pdf"),
+      supportsVideo: inputModalities.includes("video"),
+      supportsThinking: model.supportsThinking !== false,
+      variants,
+      defaultVariant,
+      modelInfo: model,
+    })
+  }
+  return models
+}
+
+function isRecord(value) {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value)
+}
+
+function parseDataUrl(url) {
+  const match = /^data:([^;,]+);base64,([\s\S]+)$/i.exec(String(url || "").trim())
+  if (!match) return undefined
+  return { mediaType: match[1].trim() || "image/png", data: match[2].trim() }
+}
+
+function textFromContent(content) {
+  if (typeof content === "string") return content
+  if (Array.isArray(content)) {
+    const parts = []
+    for (const part of content) {
+      if (typeof part === "string") parts.push(part)
+      else if (isRecord(part) && (part.type === "text" || part.type === "input_text") && typeof part.text === "string") {
+        parts.push(part.text)
+      }
+    }
+    return parts.join("\n")
+  }
+  return ""
+}
+
+// ---------------------------------------------------------------------------
+// Antigravity ACP runtime (`agy acp --stdio --process-per-session`)
+// ---------------------------------------------------------------------------
+
+function isExecutable(file) {
+  try {
+    const stat = fs.statSync(file)
+    if (!stat.isFile()) return false
+    if (process.platform !== "win32") fs.accessSync(file, fs.constants.X_OK)
+    return true
+  } catch {
+    return false
+  }
+}
+
+function resolveAgyBinary(env = process.env) {
+  const override = env.ATOOL_ANTIGRAVITY_ACP_BIN?.trim() || env.AGY_BIN?.trim()
+  if (override) return override
+  const names = process.platform === "win32" ? ["agy.exe", "agy.cmd", "agy"] : ["agy"]
+  const pathValue = env.PATH ?? env.Path ?? ""
+  const dirs = pathValue.split(path.delimiter).filter(Boolean)
+  for (const dir of dirs) {
+    for (const name of names) {
+      const candidate = path.join(dir, name)
+      if (isExecutable(candidate)) return candidate
+    }
+  }
+  const home = env.HOME || env.USERPROFILE || os.homedir()
+  const localAppData = env.LOCALAPPDATA || (home ? path.join(home, "AppData", "Local") : undefined)
+  const fallbacks =
+    process.platform === "win32"
+      ? [
+          ...(localAppData ? [path.join(localAppData, "agy", "bin", "agy.exe")] : []),
+          ...(localAppData ? [path.join(localAppData, "Programs", "Antigravity", "bin", "agy.exe")] : []),
+          ...(home ? [path.join(home, ".local", "bin", "agy.exe")] : []),
+        ]
+      : [
+          ...(home ? [path.join(home, ".local", "bin", "agy"), path.join(home, "bin", "agy")] : []),
+          "/opt/homebrew/bin/agy",
+          "/usr/local/bin/agy",
+          "/opt/Antigravity/bin/agy",
+          "/usr/bin/agy",
+        ]
+  for (const candidate of fallbacks) {
+    if (isExecutable(candidate)) return candidate
+  }
+  return "agy"
+}
+
+function parseLauncherArgs(env = process.env) {
+  const raw = env.ATOOL_ANTIGRAVITY_ACP_LAUNCHER_ARGS?.trim()
+  if (!raw) return []
+  try {
+    const parsed = JSON.parse(raw)
+    return Array.isArray(parsed) ? parsed.map((item) => String(item)) : []
+  } catch {
+    return []
+  }
+}
+
+function buildAgyEnv(source = process.env) {
+  const env = withoutAtoolGatewayEnv(source)
+  if (process.platform === "win32") {
+    const doomed = new Set(OAUTH_COLLIDING_ENV_KEYS.map((key) => key.toLowerCase()))
+    for (const key of Object.keys(env)) {
+      if (doomed.has(key.toLowerCase())) delete env[key]
+    }
+  } else {
+    for (const key of OAUTH_COLLIDING_ENV_KEYS) delete env[key]
+  }
+  return env
+}
+
+function killTree(child) {
+  if (!child || child.exitCode !== null) return
+  try {
+    if (process.platform === "win32" && child.pid) {
+      spawn("taskkill", ["/pid", String(child.pid), "/t", "/f"], { windowsHide: true, stdio: "ignore" })
+    } else {
+      child.kill("SIGTERM")
+    }
+  } catch {}
+}
+
+function acpChunkText(update) {
+  const content = update?.content
+  if (typeof content === "string") return content
+  if (Array.isArray(content)) {
+    return content
+      .map((item) => {
+        if (typeof item === "string") return item
+        if (isRecord(item) && typeof item.text === "string") return item.text
+        return ""
+      })
+      .join("")
+  }
+  if (isRecord(content) && typeof content.text === "string") return content.text
+  return ""
+}
+
+function stripHarnessBoilerplate(text) {
+  return String(text || "")
+    .replace(/<system-reminder>[\s\S]*?<\/system-reminder>/gi, "")
+    .replace(/<environment_context>[\s\S]*?<\/environment_context>/gi, "")
+    .trim()
+}
+
+function extractWorkingDirFromMessages(messages, fallbackCwd = process.cwd()) {
+  const patterns = [
+    /<cwd>\s*([^<\r\n]+?)\s*<\/cwd>/i,
+    /Primary working directory:\s*([^\r\n]+)/i,
+    /Working directory:\s*([^\r\n]+)/i,
+  ]
+  for (const msg of Array.isArray(messages) ? messages : []) {
+    const text = textFromContent(msg?.content)
+    if (!text) continue
+    for (const pattern of patterns) {
+      const match = pattern.exec(text)
+      if (!match?.[1]) continue
+      const candidate = match[1].trim().replace(/^["'`]|["'`]$/g, "")
+      if (!candidate) continue
+      try {
+        if (fs.statSync(candidate).isDirectory()) return path.resolve(candidate)
+      } catch {}
+    }
+  }
+  return path.resolve(fallbackCwd)
+}
+
+function extractUserMessageBlocks(raw, rawFallbackOut) {
+  const blocks = []
+  const pushText = (value) => {
+    const original = String(value || "").trim()
+    if (!original) return
+    if (Array.isArray(rawFallbackOut)) rawFallbackOut.push(original)
+    const cleaned = stripHarnessBoilerplate(original)
+    if (cleaned) blocks.push({ type: "text", text: cleaned })
+  }
+
+  if (typeof raw?.content === "string") {
+    pushText(raw.content)
+  } else if (Array.isArray(raw?.content)) {
+    for (const part of raw.content) {
+      if (typeof part === "string") {
+        pushText(part)
+      } else if (isRecord(part)) {
+        if ((part.type === "text" || part.type === "input_text") && typeof part.text === "string") {
+          pushText(part.text)
+        } else if (part.type === "image_url" || part.type === "input_image") {
+          const url = typeof part.image_url === "string" ? part.image_url : part.image_url?.url
+          const parsed = parseDataUrl(url)
+          if (parsed) {
+            blocks.push({ type: "image", data: parsed.data, mimeType: parsed.mediaType })
+          }
+        }
+      }
+    }
+  }
+  return blocks
+}
+
+function buildAcpPromptBlocks(messages, isContinuation) {
+  const nonSystem = (Array.isArray(messages) ? messages : []).filter((msg) => {
+    const role = String(msg?.role || "").toLowerCase()
+    return role !== "system" && role !== "developer"
+  })
+  let lastUserIndex = nonSystem.length - 1
+  while (lastUserIndex >= 0 && String(nonSystem[lastUserIndex]?.role || "").toLowerCase() !== "user") {
+    lastUserIndex -= 1
+  }
+  // Collect the trailing contiguous user messages (Codex sends environment_context
+  // as one user message followed by the real prompt in the next user message).
+  let firstTrailingUserIndex = lastUserIndex
+  while (
+    firstTrailingUserIndex > 0 &&
+    String(nonSystem[firstTrailingUserIndex - 1]?.role || "").toLowerCase() === "user"
+  ) {
+    firstTrailingUserIndex -= 1
+  }
+
+  const latestBlocks = []
+  const rawFallbackTexts = []
+  if (lastUserIndex >= 0) {
+    for (let i = firstTrailingUserIndex; i <= lastUserIndex; i += 1) {
+      latestBlocks.push(...extractUserMessageBlocks(nonSystem[i], rawFallbackTexts))
+    }
+  }
+  if (latestBlocks.length === 0 && rawFallbackTexts.length > 0) {
+    latestBlocks.push({ type: "text", text: rawFallbackTexts.join("\n\n") })
+  }
+
+  // If this is a brand-new ACP session receiving a multi-turn history (e.g.
+  // after a gateway restart), prepend compact prior turns so context isn't lost.
+  if (!isContinuation && firstTrailingUserIndex > 0) {
+    const historyLines = []
+    for (let i = 0; i < firstTrailingUserIndex; i += 1) {
+      const msg = nonSystem[i]
+      const role = String(msg?.role || "user").toLowerCase()
+      const cleaned = stripHarnessBoilerplate(textFromContent(msg?.content))
+      if (!cleaned) continue
+      const label = role === "assistant" ? "Assistant" : role === "tool" ? "Tool" : "User"
+      historyLines.push(`${label}: ${cleaned}`)
+    }
+    if (historyLines.length > 0) {
+      latestBlocks.unshift({
+        type: "text",
+        text: `[Prior conversation context]\n${historyLines.join("\n\n")}\n\n[Current user message]`,
+      })
+    }
+  }
+
+  if (latestBlocks.length === 0) {
+    latestBlocks.push({ type: "text", text: "Continue." })
+  }
+  return latestBlocks
+}
+
+function asFiniteNumber(value) {
+  return typeof value === "number" && Number.isFinite(value) ? value : undefined
+}
+
+function acpUsageToOpenAI(raw, contextUsed) {
+  const r = isRecord(raw) ? raw : undefined
+  const rawInput = asFiniteNumber(r?.inputTokens) ?? asFiniteNumber(r?.input_tokens)
+  const rawOutput = asFiniteNumber(r?.outputTokens) ?? asFiniteNumber(r?.output_tokens)
+  const rawTotal = asFiniteNumber(r?.totalTokens) ?? asFiniteNumber(r?.total_tokens)
+  const rawCacheRead = asFiniteNumber(r?.cachedReadTokens) ?? asFiniteNumber(r?.cached_read_tokens) ?? 0
+  const rawCacheWrite = asFiniteNumber(r?.cachedWriteTokens) ?? asFiniteNumber(r?.cached_write_tokens) ?? 0
+  const reasoning = asFiniteNumber(r?.thoughtTokens) ?? asFiniteNumber(r?.thought_tokens) ?? 0
+
+  const derivedInput =
+    rawTotal !== undefined && rawOutput !== undefined ? Math.max(0, rawTotal - rawOutput) : undefined
+  const uncachedInput = rawInput ?? derivedInput
+  const context = asFiniteNumber(contextUsed)
+
+  const promptTokens =
+    uncachedInput !== undefined
+      ? uncachedInput + rawCacheRead + rawCacheWrite
+      : context !== undefined && context > 0
+        ? context
+        : 0
+  const completionTokens = rawOutput ?? 0
+
+  return {
+    prompt_tokens: promptTokens,
+    completion_tokens: completionTokens,
+    total_tokens: promptTokens + completionTokens,
+    prompt_tokens_details: { cached_tokens: Math.min(promptTokens, rawCacheRead) },
+    completion_tokens_details: { reasoning_tokens: reasoning },
+  }
+}
+
+function mapAcpStopReason(stopReason) {
+  const normalized = String(stopReason || "").toLowerCase()
+  if (normalized === "max_tokens" || normalized === "length") return "length"
+  if (normalized === "refusal" || normalized === "content_filter") return "content_filter"
+  return "stop"
+}
+
+function resolveAcpThoughtLevel(requested, sessionConfigOptions, entry) {
+  const thoughtOpt = (Array.isArray(sessionConfigOptions) ? sessionConfigOptions : []).find(
+    (opt) => opt?.id === "thought_level",
+  )
+  const allowed = Array.isArray(thoughtOpt?.options)
+    ? thoughtOpt.options.map((opt) => String(opt?.value ?? "").trim().toLowerCase()).filter(Boolean)
+    : []
+
+  const raw = String(requested || entry?.variant || entry?.modelInfo?.defaultVariant || "")
+    .trim()
+    .toLowerCase()
+  if (!raw) return ""
+  if (allowed.length === 0) return raw
+  if (allowed.includes(raw)) return raw
+  if (raw === "max" && allowed.includes("xhigh")) return "xhigh"
+  if (raw === "xhigh" && allowed.includes("max")) return "max"
+  if (raw === "minimal" && allowed.includes("low")) return "low"
+  return ""
+}
+
+class AcpGatewayRuntime {
+  constructor(env = process.env) {
+    this.env = env
+    this.child = null
+    this.rl = null
+    this.pending = new Map()
+    this.sessions = new Map()
+    this.activeTurns = new Map()
+    this.nextId = 1
+    this.closed = false
+    this.stderrTail = ""
+    this.startPromise = null
+  }
+
+  async ensureStarted(cwd) {
+    if (this.child && !this.closed) return
+    if (this.startPromise) return this.startPromise
+    this.startPromise = this.#spawnAndInit(cwd).finally(() => {
+      this.startPromise = null
+    })
+    return this.startPromise
+  }
+
+  async #spawnAndInit(cwd) {
+    const binary = resolveAgyBinary(this.env)
+    const launcherArgs = parseLauncherArgs(this.env)
+    const args = [...launcherArgs, "acp", "--stdio", "--process-per-session", "--disable-telemetry", ...googleAgyArgs(this.env)]
+    this.closed = false
+    this.stderrTail = ""
+    const child = spawn(binary, args, {
+      cwd,
+      env: buildAgyEnv(this.env),
+      windowsHide: true,
+      stdio: ["pipe", "pipe", "pipe"],
+    })
+    this.child = child
+    const rl = readline.createInterface({ input: child.stdout })
+    this.rl = rl
+
+    child.stderr.setEncoding("utf8")
+    child.stderr.on("data", (chunk) => {
+      this.stderrTail = (this.stderrTail + chunk).slice(-4000)
+    })
+    child.stdin.on("error", () => {})
+    child.stdout.on("error", () => {})
+    child.stderr.on("error", () => {})
+
+    rl.on("line", (line) => this.#handleLine(line))
+    child.on("error", (error) => {
+      const err =
+        error?.code === "ENOENT"
+          ? new Error(`Antigravity CLI (${binary}) was not found. Install it and sign in with "agy".`)
+          : error
+      this.#handleExit(child, err)
+    })
+    child.on("close", (code, signal) => {
+      const tail = this.stderrTail.trim().split(/\r?\n/).slice(-4).join(" | ")
+      this.#handleExit(
+        child,
+        new Error(
+          `agy acp exited unexpectedly (code=${code ?? "?"}, signal=${signal ?? "none"})${tail ? `: ${tail}` : ""}`,
+        ),
+      )
+    })
+
+    try {
+      await this.request(
+        "initialize",
+        {
+          protocolVersion: 1,
+          clientInfo: { name: "atool-gateway", version: "1.0.0" },
+          clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
+        },
+        { timeoutMs: 30_000 },
+      )
+      await this.request("authenticate", { methodId: "oauth-personal" }, { timeoutMs: 30_000 })
+    } catch (error) {
+      this.dispose()
+      throw error
+    }
+  }
+
+  #handleExit(child, error) {
+    if (this.child !== child) return
+    this.closed = true
+    this.child = null
+    try {
+      this.rl?.close()
+    } catch {}
+    this.rl = null
+    this.sessions.clear()
+    for (const entry of this.pending.values()) {
+      if (entry.timer) clearTimeout(entry.timer)
+      entry.reject(error)
+    }
+    this.pending.clear()
+    this.activeTurns.clear()
+  }
+
+  #write(payload) {
+    if (this.closed || !this.child?.stdin?.writable) return false
+    try {
+      this.child.stdin.write(`${JSON.stringify(payload)}\n`)
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  #handleLine(line) {
+    const trimmed = String(line || "").trim()
+    if (!trimmed) return
+    let message
+    try {
+      message = JSON.parse(trimmed)
+    } catch {
+      return
+    }
+    if (message.id !== undefined && message.method === undefined) {
+      const entry = this.pending.get(Number(message.id))
+      if (!entry) return
+      if (entry.timer) clearTimeout(entry.timer)
+      this.pending.delete(Number(message.id))
+      if (message.error) {
+        const text =
+          typeof message.error?.message === "string" ? message.error.message : JSON.stringify(message.error)
+        entry.reject(
+          new Error(`${text}${message.error?.code !== undefined ? ` (ACP code ${message.error.code})` : ""}`),
+        )
+      } else {
+        entry.resolve(message.result)
+      }
+      return
+    }
+    if (message.id !== undefined && typeof message.method === "string") {
+      this.#handleServerRequest(message.id, message.method, message.params)
+      return
+    }
+    if (message.method === "session/update" && message.params?.update) {
+      const acpSessionId = String(message.params.sessionId ?? "")
+      const listener = this.activeTurns.get(acpSessionId)
+      if (listener) listener(message.params.update)
+    }
+  }
+
+  #handleServerRequest(id, method, params) {
+    if (method === "session/request_permission") {
+      const acpSessionId = String(params?.sessionId ?? "")
+      const sessionMeta = [...this.sessions.values()].find((item) => item.acpSessionId === acpSessionId)
+      const acpMode = sessionMeta?.acpMode || resolveAntigravityAcpMode(undefined, this.env)
+      const allowCommands = this.env.ATOOL_ANTIGRAVITY_ACP_ALLOW_COMMANDS === "1" || acpMode === "auto"
+      const options = Array.isArray(params?.options) ? params.options : []
+      const allow =
+        options.find((option) => option?.kind === "allow_always") ??
+        options.find((option) => option?.kind === "allow_once") ??
+        options.find((option) => /allow|approve|proceed/i.test(`${option?.optionId ?? ""} ${option?.kind ?? ""}`))
+      const deny =
+        options.find((option) => option?.kind === "reject_once") ??
+        options.find((option) => option?.kind === "reject_always") ??
+        options.find((option) => /deny|reject|cancel/i.test(`${option?.optionId ?? ""} ${option?.kind ?? ""}`))
+      const toolCall = params?.toolCall ?? {}
+      const kind = String(toolCall.kind ?? "").toLowerCase()
+      const title = String(toolCall.title ?? toolCall.name ?? "")
+      const isDangerous = kind === "execute" || kind === "delete" || /\b(delete|remove|rm -|del )\b/i.test(title)
+      const isWrite = kind === "edit" || kind === "write" || isDangerous
+      const shouldDeny =
+        acpMode === "plan" ? isWrite : acpMode === "accept-edits" ? !allowCommands && isDangerous : false
+      if (sessionMeta?.onPermission) {
+        const answer = (allowed) => {
+          const option = allowed ? options.find((item) => item?.kind === "allow_once") ?? allow : deny
+          this.#write({
+            jsonrpc: "2.0",
+            id,
+            result: { outcome: option ? { outcome: "selected", optionId: option.optionId } : { outcome: "cancelled" } },
+          })
+        }
+        sessionMeta.onPermission({ toolCall }).then(answer, () => answer(false))
+        return
+      }
+      const outcome = shouldDeny
+        ? deny
+          ? { outcome: "selected", optionId: deny.optionId }
+          : { outcome: "cancelled" }
+        : allow
+          ? { outcome: "selected", optionId: allow.optionId }
+          : { outcome: "cancelled" }
+      this.#write({ jsonrpc: "2.0", id, result: { outcome } })
+      return
+    }
+    this.#write({
+      jsonrpc: "2.0",
+      id,
+      error: { code: -32601, message: `Unsupported client method: ${method}` },
+    })
+  }
+
+  request(method, params, options = {}) {
+    if (this.closed || !this.child) {
+      return Promise.reject(new Error(`Cannot call ${method}: the agy acp process is not running`))
+    }
+    const id = this.nextId++
+    const timeoutMs = options.timeoutMs ?? 30_000
+    return new Promise((resolve, reject) => {
+      let timer
+      if (timeoutMs > 0) {
+        timer = setTimeout(() => {
+          if (!this.pending.has(id)) return
+          this.pending.delete(id)
+          reject(new Error(`ACP request ${method} timed out (${timeoutMs} ms)`))
+        }, timeoutMs)
+      }
+      this.pending.set(id, { resolve, reject, timer })
+      if (!this.#write({ jsonrpc: "2.0", id, method, params })) {
+        if (timer) clearTimeout(timer)
+        this.pending.delete(id)
+        reject(new Error(`Could not write to agy acp (${method})`))
+      }
+    })
+  }
+
+  notify(method, params) {
+    this.#write({ jsonrpc: "2.0", method, params })
+  }
+
+  async ensureSession(sessionKey, cwd, acpMode) {
+    const existing = this.sessions.get(sessionKey)
+    if (existing && existing.acpSessionId) {
+      this.sessions.delete(sessionKey)
+      this.sessions.set(sessionKey, existing)
+      return { session: existing, isContinuation: existing.turns > 0 }
+    }
+    const created = await this.request("session/new", { cwd, mcpServers: [] }, { timeoutMs: 30_000 })
+    const acpSessionId = String(created?.sessionId ?? "")
+    if (!acpSessionId) throw new Error("agy acp did not return a sessionId")
+    const session = {
+      sessionKey,
+      acpSessionId,
+      cwd,
+      acpMode,
+      configOptions: Array.isArray(created?.configOptions) ? created.configOptions : [],
+      lastModelKey: "",
+      lastMode: "",
+      turns: 0,
+      queue: Promise.resolve(),
+    }
+    if (this.sessions.size >= MAX_ACP_SESSIONS) {
+      const oldestKey = this.sessions.keys().next().value
+      if (oldestKey) {
+        const oldest = this.sessions.get(oldestKey)
+        this.sessions.delete(oldestKey)
+        if (oldest?.acpSessionId) {
+          void this.request("session/close", { sessionId: oldest.acpSessionId }, { timeoutMs: 5_000 }).catch(() => {})
+        }
+      }
+    }
+    this.sessions.set(sessionKey, session)
+    return { session, isContinuation: false }
+  }
+
+  dispose() {
+    if (this.closed && !this.child) return
+    const child = this.child
+    this.closed = true
+    this.child = null
+    try {
+      this.rl?.close()
+    } catch {}
+    this.rl = null
+    this.sessions.clear()
+    this.activeTurns.clear()
+    const error = new Error("Antigravity ACP runtime disposed")
+    for (const entry of this.pending.values()) {
+      if (entry.timer) clearTimeout(entry.timer)
+      entry.reject(error)
+    }
+    this.pending.clear()
+    try {
+      child?.stdin?.end()
+    } catch {}
+    killTree(child)
+  }
+}
+
+function getAcpRuntime(env = process.env) {
+  if (!activeAcpRuntime) activeAcpRuntime = new AcpGatewayRuntime(env)
+  return activeAcpRuntime
+}
+
+export function disposeAntigravityAcpRuntime() {
+  if (!activeAcpRuntime) return
+  activeAcpRuntime.dispose()
+  activeAcpRuntime = null
+}
+
+/**
+ * Run one turn in the official `agy acp` runtime. `messages` may be a function
+ * that receives whether agy already holds this conversation. Returns undefined
+ * when the caller cancelled.
+ */
+export async function runAntigravityTurn({
+  entry,
+  messages,
+  cwd,
+  sessionKey,
+  mode,
+  effort,
+  signal,
+  onUpdate,
+  onPermission,
+  isCancelled = () => signal?.aborted,
+  env = process.env,
+}) {
+  const runtime = getAcpRuntime(env)
+  await runtime.ensureStarted(cwd)
+  const { session, isContinuation } = await runtime.ensureSession(`${sessionKey}::${cwd}`, cwd, mode)
+  session.acpMode = mode
+  session.onPermission = onPermission
+
+  // Serialize turns on the same ACP session so session/update streams never interleave.
+  const previousTurn = session.queue
+  let releaseQueue
+  session.queue = new Promise((resolve) => {
+    releaseQueue = resolve
+  })
+  await previousTurn
+
+  let abortCleanup
+  try {
+    if (isCancelled()) return
+
+    if (session.lastMode !== mode) {
+      const change = { sessionId: session.acpSessionId, modeId: mode }
+      try {
+        await runtime.request("session/set_mode", change, { timeoutMs: 10_000 })
+      } catch (error) {
+        // Editing when read-only was asked for would be worse than failing.
+        if (mode === "plan") throw error
+      }
+      session.lastMode = mode
+    }
+
+    const requestedVariant =
+      (typeof effort === "string" && effort.trim().toLowerCase()) ||
+      (typeof env?.ATOOL_ANTIGRAVITY_VARIANT === "string" && env.ATOOL_ANTIGRAVITY_VARIANT.trim().toLowerCase()) ||
+      ""
+    const thoughtLevel = resolveAcpThoughtLevel(requestedVariant, session.configOptions, entry)
+    const modelKey = `${entry.upstreamId}#${thoughtLevel}`
+    if (session.lastModelKey !== modelKey) {
+      const setOption = (configId, value) =>
+        runtime.request("session/set_config_option", { sessionId: session.acpSessionId, configId, value }, { timeoutMs: 10_000 })
+      await setOption("model", entry.upstreamId)
+      if (thoughtLevel) {
+        try {
+          await setOption("thought_level", thoughtLevel)
+        } catch {}
+      }
+      session.lastModelKey = modelKey
+    }
+
+    const prompt =
+      typeof messages === "function"
+        ? buildAcpPromptBlocks(messages(isContinuation), false)
+        : buildAcpPromptBlocks(messages, isContinuation)
+    let lastContextUsed
+    runtime.activeTurns.set(session.acpSessionId, (update) => {
+      if (isCancelled()) return
+      const used = update?.sessionUpdate === "usage_update" ? asFiniteNumber(update.used) : undefined
+      if (used > 0) lastContextUsed = used
+      onUpdate(update)
+    })
+
+    if (signal) {
+      const onAbort = () => runtime.notify("session/cancel", { sessionId: session.acpSessionId })
+      if (signal.aborted) onAbort()
+      else {
+        signal.addEventListener("abort", onAbort, { once: true })
+        abortCleanup = () => signal.removeEventListener("abort", onAbort)
+      }
+    }
+
+    const result = await runtime.request("session/prompt", { sessionId: session.acpSessionId, prompt }, { timeoutMs: 0 })
+    session.turns += 1
+    if (isCancelled()) return
+    return { usage: acpUsageToOpenAI(result?.usage, lastContextUsed), finishReason: mapAcpStopReason(result?.stopReason) }
+  } finally {
+    abortCleanup?.()
+    runtime.activeTurns.delete(session.acpSessionId)
+    releaseQueue()
+  }
+}
+
+/**
+ * Handle an OpenAI `/v1/chat/completions` request (including translated Claude
+ * Code `/v1/messages` and Codex `/v1/responses`) via the official `agy acp`
+ * Agent Client Protocol stdio runtime.
+ */
+export async function handleAntigravityAcpChat({ entry, body, res, sessionId, signal, debug, env = process.env }) {
+  const messages = Array.isArray(body?.messages) ? body.messages : []
+  if (messages.length === 0) {
+    sendJson(res, 400, { error: { message: "At least one message is required", type: "invalid_request_error" } })
+    return
+  }
+
+  const id = `chatcmpl-${crypto.randomUUID().replace(/-/g, "").slice(0, 24)}`
+  const created = Math.floor(Date.now() / 1000)
+  const streaming = body?.stream === true
+  const message = { role: "assistant", content: "" }
+  const emitDelta = (delta) => {
+    if (streaming) {
+      if (!res.headersSent) {
+        res.writeHead(200, {
+          "content-type": "text/event-stream; charset=utf-8",
+          "cache-control": "no-cache, no-transform",
+          connection: "keep-alive",
+        })
+        delta = { role: "assistant", content: "", ...delta }
+      }
+      writeChunk(res, {
+        id,
+        object: "chat.completion.chunk",
+        created,
+        model: entry.id,
+        choices: [{ index: 0, delta, finish_reason: null }],
+      })
+      return
+    }
+    if (delta.content) message.content += delta.content
+    if (delta.reasoning_content) message.reasoning_content = (message.reasoning_content || "") + delta.reasoning_content
+  }
+
+  const keepAlive = setInterval(() => {
+    if (!streaming || res.writableEnded || res.destroyed) return
+    if (res.headersSent) res.write(": keep-alive\n\n")
+  }, 15_000)
+  keepAlive.unref?.()
+
+  try {
+    const result = await runAntigravityTurn({
+      entry,
+      messages,
+      cwd: extractWorkingDirFromMessages(messages, process.cwd()),
+      sessionKey: sessionId || "__default__",
+      mode: resolveAntigravityAcpMode(entry?.acpMode, env),
+      effort: body?.reasoning_effort,
+      signal,
+      env,
+      isCancelled: () => signal?.aborted || res.writableEnded || res.destroyed,
+      onUpdate: (update) => {
+        const kind = update?.sessionUpdate
+        if (kind !== "agent_message_chunk" && kind !== "agent_thought_chunk") return
+        const text = acpChunkText(update)
+        if (text) emitDelta(kind === "agent_message_chunk" ? { content: text } : { reasoning_content: text })
+      },
+    })
+    if (!result) return
+    const { usage, finishReason } = result
+
+    if (streaming) {
+      if (!res.headersSent) {
+        res.writeHead(200, {
+          "content-type": "text/event-stream; charset=utf-8",
+          "cache-control": "no-cache, no-transform",
+          connection: "keep-alive",
+        })
+      }
+      writeChunk(res, {
+        id,
+        object: "chat.completion.chunk",
+        created,
+        model: entry.id,
+        choices: [{ index: 0, delta: {}, finish_reason: finishReason }],
+        usage,
+      })
+      writeChunk(res, "[DONE]")
+      res.end()
+      return
+    }
+    sendJson(res, 200, {
+      id,
+      object: "chat.completion",
+      created,
+      model: entry.id,
+      choices: [{ index: 0, message, finish_reason: finishReason }],
+      usage,
+    })
+  } catch (error) {
+    if (signal?.aborted || res.writableEnded || res.destroyed) return
+    const text = error instanceof Error ? error.message : String(error)
+    debug?.("antigravity-acp error", { model: entry.id, message: text })
+    if (streaming && res.headersSent) {
+      writeChunk(res, { error: { message: text, type: "upstream_error" } })
+      writeChunk(res, "[DONE]")
+      res.end()
+      return
+    }
+    sendJson(res, 502, { error: { message: text, type: "upstream_error" } })
+  } finally {
+    clearInterval(keepAlive)
+  }
+}

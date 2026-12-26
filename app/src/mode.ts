@@ -4,7 +4,7 @@ import path from "node:path"
 
 export type AntigravityTransport = "acp" | "direct"
 
-export const DEFAULT_TRANSPORT: AntigravityTransport = "direct"
+export const DEFAULT_TRANSPORT: AntigravityTransport = "acp"
 export const TRANSPORT_ENV = "ANTIGRAVITY_TRANSPORT"
 
 export function normalizeTransport(value: unknown): AntigravityTransport | undefined {

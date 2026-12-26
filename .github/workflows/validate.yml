@@ -27,6 +27,30 @@ jobs:
           node --check app/gui/format.js
           node --check app/gui/render.js
           node --check app/scripts/opencode-delegate.mjs
+          node --check app/scripts/antigravity-delegate.mjs
+          node --check app/scripts/claude-code-delegate.mjs
+          node --check app/scripts/codex-delegate.mjs
+          node --check app/scripts/codex-atool.mjs
+          node --check app/scripts/codex-runtime.mjs
+          node --check app/scripts/codex-harness.mjs
+          node --check app/scripts/opencode-harness.mjs
+          node --check app/scripts/antigravity-harness.mjs
+          node --check app/scripts/agy-google-dir.mjs
+          node --check app/scripts/claude-launch.mjs
+          node --check app/scripts/codex-launch.mjs
+          node --check .github/scripts/smoke-codex-launch.mjs
+          node --check .github/scripts/smoke-antigravity-models.mjs
+          node --check app/scripts/chatgpt-plan.mjs
+          node --check app/scripts/opencode-gateway.mjs
+          node --check app/scripts/opencode-gateway-adapters.mjs
+          node --check .github/scripts/smoke-opencode-gateway.mjs
+          node --check .github/scripts/smoke-chatgpt-plan.mjs
+          node --check app/scripts/conversations.mjs
+          for file in app/scripts/conversations/*.mjs; do node --check "$file"; done
+          node --check app/antigravity-plugin/hooks/conversations-hook.mjs
+          node --check app/claude-code-plugin/hooks/conversations-hook.mjs
+          node --check app/antigravity-plugin/sidecars/atool_providers/main.mjs
+          node --check .github/scripts/smoke-conversations.mjs
           node --check docs/site.js
           node --check docs/demo/opencode/sw.js
           node --check docs/demo/opencode/mock-api.js
@@ -40,6 +64,12 @@ jobs:
 
       - name: Interactive website smoke test
         run: node .github/scripts/smoke-site.mjs
+
+      - name: OpenCode gateway smoke test
+        run: node .github/scripts/smoke-opencode-gateway.mjs
+
+      - name: ChatGPT plan smoke test
+        run: node .github/scripts/smoke-chatgpt-plan.mjs
 
       - name: Validate PowerShell scripts
         shell: pwsh
@@ -95,11 +125,61 @@ jobs:
             'app/src/opencode-service.ts',
             'app/src/intro-state.ts',
             'app/scripts/opencode-delegate.mjs',
+            'app/scripts/antigravity-delegate.mjs',
+            'app/scripts/claude-code-delegate.mjs',
+            'app/scripts/codex-delegate.mjs',
+            'app/scripts/codex-atool.mjs',
+            'app/scripts/codex-runtime.mjs',
+            'app/scripts/codex-harness.mjs',
+            'app/scripts/opencode-harness.mjs',
+            'app/scripts/antigravity-harness.mjs',
+            'app/scripts/agy-google-dir.mjs',
+            'app/scripts/claude-launch.mjs',
+            'app/scripts/codex-launch.mjs',
+            'app/antigravity-plugin/sidecars/atool_providers/main.mjs',
+            'app/antigravity-plugin/sidecars/atool_providers/conversations.html',
+            'app/antigravity-plugin/hooks.json',
+            'app/antigravity-plugin/hooks/conversations-hook.mjs',
+            'app/antigravity-plugin/skills/atool-conversations/SKILL.md',
+            'app/claude-code-plugin/hooks/hooks.json',
+            'app/claude-code-plugin/hooks/conversations-hook.mjs',
+            'app/claude-code-plugin/skills/atool-conversations/SKILL.md',
+            'app/codex-plugin/skills/atool-conversations/SKILL.md',
+            'app/src/conversations-tool.ts',
+            'app/scripts/conversations.mjs',
+            'app/scripts/conversations/antigravity-app.mjs',
+            'app/scripts/conversations/common.mjs',
+            'app/scripts/conversations/files.mjs',
+            'app/scripts/conversations/links.mjs',
+            'app/scripts/conversations/messages.mjs',
+            'app/scripts/conversations/open.mjs',
+            'app/scripts/conversations/readers.mjs',
+            'app/scripts/conversations/writers.mjs',
+            'app/scripts/chatgpt-plan.mjs',
+            'app/scripts/opencode-gateway.mjs',
+            'app/scripts/opencode-gateway-adapters.mjs',
+            'app/src/claude-code-delegate.ts',
+            'app/src/codex-delegate.ts',
+            'app/src/gateway-bridge.ts',
+            'app/src/inprocess-chat-model.ts',
+            'app/src/inprocess-providers.ts',
             'app/antigravity-plugin/plugin.json',
             'app/antigravity-plugin/rules/AGENTS.md',
             'app/antigravity-plugin/skills/opencode-delegate/SKILL.md',
+            'app/antigravity-plugin/skills/claude-code-delegate/SKILL.md',
+            'app/antigravity-plugin/skills/codex-delegate/SKILL.md',
+            'app/antigravity-plugin/skills/opencode-providers/SKILL.md',
+            'app/claude-code-plugin/.claude-plugin/plugin.json',
+            'app/claude-code-plugin/skills/antigravity-delegate/SKILL.md',
+            'app/claude-code-plugin/skills/opencode-delegate/SKILL.md',
+            'app/claude-code-plugin/skills/codex-delegate/SKILL.md',
+            'app/codex-plugin/README.md',
+            'app/codex-plugin/skills/opencode-delegate/SKILL.md',
+            'app/codex-plugin/skills/antigravity-delegate/SKILL.md',
+            'app/codex-plugin/skills/claude-code-delegate/SKILL.md',
             'app/src/direct-language-model.ts',
             'app/src/tui.tsx',
+            'app/src/model-visibility.ts',
             'app/src/tui-jsx.d.ts',
             'app/src/update.ts',
             'app/src/ui-settings.ts',
@@ -198,3 +278,18 @@ jobs:
           powershell -NoProfile -ExecutionPolicy Bypass -File .\uninstall.ps1 -ConfigDir $cfg -NoReload
           if (Test-Path (Join-Path $cfg "antigravity-local")) { throw "uninstall failed" }
           if (Test-Path (Join-Path $cfg "node_modules\opencode-antigravity-local")) { throw "Desktop GUI link not removed" }
+
+      # The test imports the TypeScript plugin sources directly.
+      - name: Set up Node.js with TypeScript support
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Antigravity models in OpenCode smoke test
+        run: node .github/scripts/smoke-antigravity-models.mjs
+
+      - name: Antigravity models inside Codex
+        run: node .github/scripts/smoke-codex-launch.mjs
+
+      - name: Conversations across the four apps
+        run: node .github/scripts/smoke-conversations.mjs

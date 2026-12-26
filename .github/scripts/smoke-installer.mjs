@@ -18,7 +18,7 @@ function run(args) {
     cwd: ROOT,
     encoding: "utf8",
     windowsHide: true,
-    env: { ...process.env, HOME: fakeHome, USERPROFILE: fakeHome },
+    env: { ...process.env, HOME: fakeHome, USERPROFILE: fakeHome, APPDATA: path.join(fakeHome, "AppData", "Roaming") },
   })
   if (result.status !== 0) {
     throw new Error(`install.mjs ${args.join(" ")} failed (${result.status}):\n${result.stdout}\n${result.stderr}`)
@@ -66,20 +66,97 @@ try {
   // once after installation/update.
   const introMarker = path.join(configDir, "antigravity-intro.json")
   fs.writeFileSync(introMarker, '{"version":1,"lastShownVersion":"0.5.1"}\n', "utf8")
-  // Install with transport override.
-  run(["install", "--config-dir", configDir, "--transport", "acp", "--no-reload"])
+  // An unrelated personal Claude Code skill must survive install/uninstall.
+  const otherClaudeSkill = path.join(fakeHome, ".claude", "skills", "other-skill", "SKILL.md")
+  fs.mkdirSync(path.dirname(otherClaudeSkill), { recursive: true })
+  fs.writeFileSync(otherClaudeSkill, "---\nname: other-skill\ndescription: keep me\n---\n", "utf8")
+  // An unrelated personal Codex skill must survive install/uninstall too.
+  const otherCodexSkill = path.join(fakeHome, ".codex", "skills", "other-skill", "SKILL.md")
+  fs.mkdirSync(path.dirname(otherCodexSkill), { recursive: true })
+  fs.writeFileSync(otherCodexSkill, "---\nname: other-skill\ndescription: keep me\n---\n", "utf8")
+  // Fresh install without --transport defaults to ACP (official agy acp); Direct is opt-in.
+  run(["install", "--config-dir", configDir, "--no-reload"])
   assert.ok(!fs.existsSync(introMarker), "install clears the intro marker so the intro shows once after install")
   const config = JSON.parse(fs.readFileSync(configPath, "utf8"))
   const target = path.join(configDir, "antigravity-local")
   const guiLink = path.join(configDir, "node_modules", "opencode-antigravity-local")
   assert.ok(fs.existsSync(path.join(target, "provider", "provider.mjs")), "provider.mjs copied")
   assert.ok(fs.existsSync(path.join(target, "gui", "plugin.toml")), "Desktop GUI manifest copied")
+  assert.ok(fs.existsSync(path.join(target, "src", "gateway-bridge.ts")), "OpenCode gateway bridge plugin copied")
+  assert.ok(fs.existsSync(path.join(target, "src", "inprocess-chat-model.ts")), "In-process AI SDK chat model adapter copied")
+  assert.ok(fs.existsSync(path.join(target, "src", "inprocess-providers.ts")), "In-process Codex/ChatGPT providers copied")
   assert.ok(fs.existsSync(path.join(target, "scripts", "opencode-delegate.mjs")), "OpenCode delegation wrapper copied")
+  assert.ok(fs.existsSync(path.join(target, "scripts", "antigravity-delegate.mjs")), "Antigravity delegation wrapper copied")
+  assert.ok(fs.existsSync(path.join(target, "scripts", "claude-code-delegate.mjs")), "Claude Code delegation wrapper copied")
+  assert.ok(fs.existsSync(path.join(target, "scripts", "codex-delegate.mjs")), "Codex delegation wrapper copied")
+  assert.ok(fs.existsSync(path.join(target, "scripts", "codex-atool.mjs")), "Codex ATool launcher copied")
+  assert.ok(fs.existsSync(path.join(target, "scripts", "codex-runtime.mjs")), "Codex runtime copied")
+  assert.ok(fs.existsSync(path.join(target, "scripts", "codex-harness.mjs")), "Codex full-harness bridge copied")
+  assert.ok(fs.existsSync(path.join(target, "scripts", "opencode-harness.mjs")), "OpenCode full-harness bridge copied")
+  assert.ok(fs.existsSync(path.join(target, "scripts", "antigravity-harness.mjs")), "Antigravity ACP bridge copied")
+  assert.ok(fs.existsSync(path.join(target, "scripts", "agy-google-dir.mjs")), "Antigravity Google directory helper copied")
+  assert.ok(fs.existsSync(path.join(target, "scripts", "claude-launch.mjs")), "Claude Code launcher copied")
+  assert.ok(fs.existsSync(path.join(target, "scripts", "codex-launch.mjs")), "Codex launcher copied")
+  assert.ok(fs.existsSync(path.join(target, "scripts", "opencode-gateway.mjs")), "OpenCode gateway script copied")
+  assert.ok(fs.existsSync(path.join(target, "scripts", "opencode-gateway-adapters.mjs")), "OpenCode gateway adapters copied")
   const bridgePlugin = path.join(fakeHome, ".gemini", "config", "plugins", "atool-opencode-bridge")
   assert.ok(fs.existsSync(path.join(bridgePlugin, "plugin.json")), "Antigravity bridge plugin installed in the user plugins root")
   const bridgeSkill = fs.readFileSync(path.join(bridgePlugin, "skills", "opencode-delegate", "SKILL.md"), "utf8")
   assert.ok(bridgeSkill.includes(path.join(target, "scripts", "opencode-delegate.mjs").replace(/\\/g, "/")), "bridge skill points at the installed wrapper")
   assert.ok(!bridgeSkill.includes("{{OPENCODE_DELEGATE_WRAPPER}}"), "bridge skill placeholders replaced")
+  const claudeAgySkill = fs.readFileSync(path.join(bridgePlugin, "skills", "claude-code-delegate", "SKILL.md"), "utf8")
+  assert.ok(claudeAgySkill.includes(path.join(target, "scripts", "claude-code-delegate.mjs").replace(/\\/g, "/")), "Antigravity Claude Code skill points at the installed wrapper")
+  assert.ok(!claudeAgySkill.includes("{{CLAUDE_CODE_DELEGATE_WRAPPER}}"), "Antigravity Claude Code skill placeholders replaced")
+  const codexAgySkill = fs.readFileSync(path.join(bridgePlugin, "skills", "codex-delegate", "SKILL.md"), "utf8")
+  assert.ok(codexAgySkill.includes(path.join(target, "scripts", "codex-delegate.mjs").replace(/\\/g, "/")), "Antigravity Codex skill points at the installed wrapper")
+  assert.ok(!codexAgySkill.includes("{{CODEX_DELEGATE_WRAPPER}}"), "Antigravity Codex skill placeholders replaced")
+  const providersAgySkill = fs.readFileSync(path.join(bridgePlugin, "skills", "opencode-providers", "SKILL.md"), "utf8")
+  assert.ok(providersAgySkill.includes(path.join(target, "scripts", "opencode-gateway.mjs").replace(/\\/g, "/")), "Antigravity providers skill points at the installed gateway wrapper")
+  assert.ok(!providersAgySkill.includes("{{OPENCODE_GATEWAY_WRAPPER}}"), "Antigravity providers skill placeholders replaced")
+assert.ok(!providersAgySkill.includes("{{ATOOL_SIDECAR_SCRIPT}}"), "Antigravity providers skill points at the installed panel")
+const providersPanel = path.join(bridgePlugin, "sidecars", "atool_providers")
+for (const file of ["main.mjs", "index.html", "mobile.html", "package.json", "sidecar.json"]) {
+  assert.ok(fs.existsSync(path.join(providersPanel, file)), `Antigravity providers panel includes ${file}`)
+}
+assert.ok(!fs.readFileSync(path.join(providersPanel, "sidecar.json"), "utf8").includes("{{"), "Antigravity providers panel placeholders replaced")
+  const claudeBridge = path.join(fakeHome, ".claude", "skills", "atool-bridge")
+  assert.ok(fs.existsSync(path.join(claudeBridge, ".claude-plugin", "plugin.json")), "Claude Code bridge plugin installed in the skills directory")
+  const claudeAgyWrapperSkill = fs.readFileSync(path.join(claudeBridge, "skills", "antigravity-delegate", "SKILL.md"), "utf8")
+  assert.ok(claudeAgyWrapperSkill.includes(path.join(target, "scripts", "antigravity-delegate.mjs").replace(/\\/g, "/")), "Claude Code Antigravity skill points at the installed wrapper")
+  assert.ok(!claudeAgyWrapperSkill.includes("{{ANTIGRAVITY_DELEGATE_WRAPPER}}"), "Claude Code Antigravity skill placeholders replaced")
+  const claudeOpenCodeSkill = fs.readFileSync(path.join(claudeBridge, "skills", "opencode-delegate", "SKILL.md"), "utf8")
+  assert.ok(claudeOpenCodeSkill.includes(path.join(target, "scripts", "opencode-delegate.mjs").replace(/\\/g, "/")), "Claude Code OpenCode skill points at the installed wrapper")
+  assert.ok(!claudeOpenCodeSkill.includes("{{OPENCODE_DELEGATE_WRAPPER}}"), "Claude Code OpenCode skill placeholders replaced")
+  const claudeCodexSkill = fs.readFileSync(path.join(claudeBridge, "skills", "codex-delegate", "SKILL.md"), "utf8")
+  assert.ok(claudeCodexSkill.includes(path.join(target, "scripts", "codex-delegate.mjs").replace(/\\/g, "/")), "Claude Code Codex skill points at the installed wrapper")
+  assert.ok(!claudeCodexSkill.includes("{{CODEX_DELEGATE_WRAPPER}}"), "Claude Code Codex skill placeholders replaced")
+  const codexSkillRoot = path.join(fakeHome, ".codex", "skills")
+  const codexOpenCodeSkill = fs.readFileSync(path.join(codexSkillRoot, "opencode-delegate", "SKILL.md"), "utf8")
+  assert.ok(codexOpenCodeSkill.includes(path.join(target, "scripts", "opencode-delegate.mjs").replace(/\\/g, "/")), "Codex OpenCode skill points at the installed wrapper")
+  assert.ok(!codexOpenCodeSkill.includes("{{OPENCODE_DELEGATE_WRAPPER}}"), "Codex OpenCode skill placeholders replaced")
+  const codexAgyWrapperSkill = fs.readFileSync(path.join(codexSkillRoot, "antigravity-delegate", "SKILL.md"), "utf8")
+  assert.ok(codexAgyWrapperSkill.includes(path.join(target, "scripts", "antigravity-delegate.mjs").replace(/\\/g, "/")), "Codex Antigravity skill points at the installed wrapper")
+  assert.ok(!codexAgyWrapperSkill.includes("{{ANTIGRAVITY_DELEGATE_WRAPPER}}"), "Codex Antigravity skill placeholders replaced")
+  const codexClaudeSkill = fs.readFileSync(path.join(codexSkillRoot, "claude-code-delegate", "SKILL.md"), "utf8")
+  assert.ok(codexClaudeSkill.includes(path.join(target, "scripts", "claude-code-delegate.mjs").replace(/\\/g, "/")), "Codex Claude Code skill points at the installed wrapper")
+  assert.ok(!codexClaudeSkill.includes("{{CLAUDE_CODE_DELEGATE_WRAPPER}}"), "Codex Claude Code skill placeholders replaced")
+  const conversationsScript = path.join(target, "scripts", "conversations.mjs")
+  assert.ok(fs.existsSync(conversationsScript), "conversations command copied")
+  for (const file of fs.readdirSync(path.join(ROOT, "app", "scripts", "conversations"))) {
+    assert.ok(fs.existsSync(path.join(target, "scripts", "conversations", file)), `conversations/${file} copied`)
+  }
+  assert.ok(fs.existsSync(path.join(providersPanel, "conversations.html")), "conversations panel copied")
+  for (const root of [path.join(bridgePlugin, "skills"), path.join(claudeBridge, "skills"), codexSkillRoot]) {
+    const skill = fs.readFileSync(path.join(root, "atool-conversations", "SKILL.md"), "utf8")
+    assert.ok(skill.includes(conversationsScript.replace(/\\/g, "/")), `conversations skill in ${root} points at the installed command`)
+    assert.ok(!skill.includes("{{"), `conversations skill placeholders replaced in ${root}`)
+  }
+  for (const hooks of [path.join(bridgePlugin, "hooks.json"), path.join(claudeBridge, "hooks", "hooks.json")]) {
+    const text = fs.readFileSync(hooks, "utf8")
+    JSON.parse(text)
+    assert.ok(!text.includes("{{"), `hook placeholders replaced in ${hooks}`)
+    assert.ok(fs.existsSync(path.join(path.dirname(hooks), hooks.startsWith(bridgePlugin) ? "hooks" : "", "conversations-hook.mjs")), "conversations hook copied")
+  }
   assert.ok(fs.lstatSync(guiLink).isSymbolicLink(), "Desktop GUI package link created")
   assert.equal(
     path.resolve(fs.realpathSync(guiLink)),
@@ -107,34 +184,214 @@ try {
     "timestamped backup created",
   )
 
-  // Update preserves the existing transport and custom plugin options.
+  // Opt-in Direct transport works and is preserved across updates.
+  run(["install", "--config-dir", configDir, "--transport", "direct", "--no-reload"])
+  const optedDirect = JSON.parse(fs.readFileSync(configPath, "utf8"))
+  assert.equal(optedDirect.plugins[1].options.transport, "direct", "explicit --transport direct opts into Direct mode")
   run(["install", "--config-dir", configDir, "--no-reload"])
   const updated = JSON.parse(fs.readFileSync(configPath, "utf8"))
-  assert.equal(updated.plugins[1].options.transport, "acp", "existing transport preserved")
+  assert.equal(updated.plugins[1].options.transport, "direct", "existing opt-in transport preserved")
   assert.deepEqual(
     updated.plugins[1].options.tui,
     { palette: false, shortcuts: { "*": false, mode: "<leader>m" } },
     "custom tui options preserved across update",
   )
 
+  // Simulate ATool's Antigravity gateway config so uninstall can restore it.
+  const fakeAgyConfigPath = path.join(fakeHome, ".gemini", "config", "config.json")
+  fs.mkdirSync(path.dirname(fakeAgyConfigPath), { recursive: true })
+  fs.writeFileSync(
+    fakeAgyConfigPath,
+    `${JSON.stringify(
+      {
+        plugins: { swarm: { enabled: true } },
+        gateway: {
+          enabled: true,
+          url: "http://127.0.0.1:8788",
+          apiKey: "atool-oc-smoke-token",
+          wireProtocol: "openai",
+        },
+        models: { defaultModelId: "opencode-go/deepseek-v4.1-flash", list: [{ modelId: "opencode-go/deepseek-v4.1-flash" }] },
+      },
+      null,
+      2,
+    )}\n`,
+    "utf8",
+  )
+  const fakeGatewayState = path.join(fakeHome, ".config", "opencode", "atool-opencode-gateway.json")
+  fs.mkdirSync(path.dirname(fakeGatewayState), { recursive: true })
+  fs.writeFileSync(fakeGatewayState, `${JSON.stringify({ token: "atool-oc-smoke-token", port: 8788 })}\n`, "utf8")
+  const fakeCodexProfile = path.join(fakeHome, ".codex", "atool-opencode.config.toml")
+  fs.writeFileSync(
+    fakeCodexProfile,
+    '# ATool OpenCode gateway profile for Codex (generated; restore with --remove-codex)\nmodel = "claude-agent/sonnet"\n',
+    "utf8",
+  )
+
+  // Simulate ATool's OpenCode Codex provider so check/uninstall cover it.
+  const configWithCodex = JSON.parse(fs.readFileSync(configPath, "utf8"))
+  configWithCodex.providers.codex = {
+    name: "Codex (ChatGPT)",
+    package: "@opencode/ai/providers/openai-compatible",
+    settings: { baseURL: "http://127.0.0.1:8788/v1", apiKey: "atool-oc-smoke-token" },
+    discovery: { format: "openai", path: "/v1/codex-models" },
+  }
+  fs.writeFileSync(configPath, `${JSON.stringify(configWithCodex, null, 2)}\n`, "utf8")
+
+  const conversationsState = path.join(fakeHome, ".config", "opencode", "atool-conversations")
+  fs.mkdirSync(conversationsState, { recursive: true })
+  fs.writeFileSync(path.join(conversationsState, "links.json"), JSON.stringify({ links: [{ sync: true }, { sync: false }] }), "utf8")
+  const userConversation = path.join(fakeHome, ".claude", "projects", "p", "conversation.jsonl")
+  fs.mkdirSync(path.dirname(userConversation), { recursive: true })
+  fs.writeFileSync(userConversation, "{}\n", "utf8")
+
   // Check exits successfully even without opencode/agy installed.
   const check = run(["check", "--config-dir", configDir])
   assert.match(check.stdout, /AI SDK plugin route/, "check recognizes the AI SDK provider package")
   assert.match(check.stdout, /Desktop GUI plugin linked/, "check reports the Desktop GUI package link")
   assert.match(check.stdout, /Antigravity OpenCode bridge installed/, "check reports the Antigravity bridge plugin")
+  assert.match(check.stdout, /Claude Code bridge plugin installed/, "check reports the Claude Code bridge plugin")
+  assert.match(check.stdout, /Codex bridge skills installed/, "check reports the Codex bridge skills")
+  assert.match(check.stdout, /Conversations across apps installed \(1 synced\)/, "check reports conversations")
+  assert.match(check.stdout, /Codex ATool gateway profile configured/, "check reports the Codex gateway profile")
+  assert.match(check.stdout, /OpenCode gateway script installed/, "check reports the OpenCode gateway script")
+  assert.match(check.stdout, /Codex runtime installed/, "check reports the Codex runtime")
+  assert.match(check.stdout, /OpenCode Codex provider configured/, "check reports the OpenCode Codex provider")
+  assert.match(check.stdout, /Antigravity gateway mode configured/, "check reports active Antigravity gateway config")
+  const gatewayHelp = run(["gateway", "--help"])
+  assert.match(gatewayHelp.stdout, /--configure-antigravity/, "install.mjs gateway forwards to opencode-gateway.mjs")
+  assert.match(gatewayHelp.stdout, /--provider codex/, "gateway help documents --provider codex")
+  assert.match(gatewayHelp.stdout, /--configure-opencode-codex/, "gateway help documents OpenCode Codex provider")
+  assert.match(gatewayHelp.stdout, /--remove-opencode-codex/, "gateway help documents OpenCode Codex provider removal")
 
   // Uninstall removes the app, provider and companion plugin but keeps unrelated config.
   fs.writeFileSync(introMarker, '{"version":1,"lastShownVersion":"0.5.2"}\n', "utf8")
-  run(["uninstall", "--config-dir", configDir, "--no-reload"])
+  const uninstall = run(["uninstall", "--config-dir", configDir, "--no-reload"])
+  assert.match(uninstall.stdout, /OpenCode Codex provider removed/, "uninstall reports the OpenCode Codex provider cleanup")
   assert.ok(!fs.existsSync(introMarker), "uninstall removes the intro marker")
   const cleaned = JSON.parse(fs.readFileSync(configPath, "utf8"))
   assert.equal(cleaned.providers?.antigravity, undefined, "antigravity provider removed")
+  assert.equal(cleaned.providers?.codex, undefined, "ATool OpenCode Codex provider removed")
   assert.equal(cleaned.providers.other.name, "Other", "other provider preserved")
   assert.deepEqual(cleaned.plugins, [{ package: "some-other-plugin" }], "other plugins preserved")
   assert.ok(!fs.existsSync(target), "installed folder removed")
   assert.ok(!fs.existsSync(guiLink), "Desktop GUI package link removed")
   assert.ok(!fs.existsSync(bridgePlugin), "Antigravity bridge plugin removed on uninstall")
+  assert.ok(!fs.existsSync(claudeBridge), "Claude Code bridge plugin removed on uninstall")
+  assert.ok(!fs.existsSync(path.join(codexSkillRoot, "opencode-delegate")), "Codex OpenCode skill removed on uninstall")
+  assert.ok(!fs.existsSync(path.join(codexSkillRoot, "antigravity-delegate")), "Codex Antigravity skill removed on uninstall")
+  assert.ok(!fs.existsSync(path.join(codexSkillRoot, "claude-code-delegate")), "Codex Claude Code skill removed on uninstall")
+  assert.ok(!fs.existsSync(path.join(codexSkillRoot, "atool-conversations")), "Codex conversations skill removed on uninstall")
+  assert.ok(!fs.existsSync(conversationsState), "conversation sync state removed on uninstall")
+  assert.ok(fs.existsSync(userConversation), "conversations stay in place on uninstall")
+  assert.ok(fs.existsSync(otherCodexSkill), "unrelated personal Codex skill preserved")
+  assert.ok(!fs.existsSync(fakeCodexProfile), "ATool Codex gateway profile removed on uninstall")
+  assert.ok(fs.existsSync(otherClaudeSkill), "unrelated personal Claude Code skill preserved")
   assert.ok(!fs.existsSync(path.join(configDir, "node_modules")), "empty node_modules folder removed")
+  const cleanedAgyConfig = JSON.parse(fs.readFileSync(fakeAgyConfigPath, "utf8"))
+  assert.equal(cleanedAgyConfig.gateway, undefined, "ATool Antigravity gateway config removed on uninstall")
+  assert.equal(cleanedAgyConfig.models, undefined, "ATool Antigravity gateway models removed on uninstall")
+  assert.deepEqual(cleanedAgyConfig.plugins?.swarm, { enabled: true }, "unrelated Antigravity config preserved")
+  assert.ok(!fs.existsSync(fakeGatewayState), "gateway state removed on uninstall")
+
+  // Native-only install + direct Native Mode cleanup (Antigravity remote config and Claude Code settings).
+  const nativeConfigDir = path.join(work, "config-native")
+  fs.mkdirSync(nativeConfigDir, { recursive: true })
+  run(["install", "--config-dir", nativeConfigDir, "--native-only", "--no-reload"])
+  const nativeTarget = path.join(nativeConfigDir, "antigravity-local")
+  assert.ok(fs.existsSync(path.join(nativeTarget, "provider", "provider.mjs")), "native-only install copies the OpenCode provider")
+  assert.ok(!fs.existsSync(bridgePlugin), "native-only install skips the Antigravity bridge plugin")
+  assert.ok(!fs.existsSync(claudeBridge), "native-only install skips the Claude Code bridge plugin")
+  assert.ok(!fs.existsSync(path.join(codexSkillRoot, "opencode-delegate")), "native-only install skips the Codex bridge skills")
+  const directConfigPath = path.join(fakeHome, ".gemini", "config", "config.json")
+  fs.writeFileSync(
+    directConfigPath,
+    `${JSON.stringify(
+      {
+        keep: "yes",
+        gateway: {
+          enabled: true,
+          url: "https://opencode.ai/inference/go/openai",
+          apiKey: "opencode-direct-token",
+          wireProtocol: "openai",
+        },
+        models: { defaultModelId: "deepseek-v4.1-flash", list: [{ modelId: "deepseek-v4.1-flash" }] },
+      },
+      null,
+      2,
+    )}\n`,
+    "utf8",
+  )
+  const directStatePath = path.join(fakeHome, ".config", "opencode", "atool-opencode-gateway.json")
+  fs.mkdirSync(path.dirname(directStatePath), { recursive: true })
+  fs.writeFileSync(
+    directStatePath,
+    `${JSON.stringify(
+      {
+        mode: "direct",
+        directUrl: "https://opencode.ai/inference/go/openai",
+        directToken: "opencode-direct-token",
+        directEnvManaged: false,
+        directHeaders: { "x-opencode-session": "ses_atool_smoke" },
+        claudeDirect: {
+          envKeys: [
+            "ANTHROPIC_BASE_URL",
+            "ANTHROPIC_AUTH_TOKEN",
+            "ANTHROPIC_CUSTOM_HEADERS",
+            "ANTHROPIC_MODEL",
+            "ANTHROPIC_DEFAULT_HAIKU_MODEL",
+            "ANTHROPIC_DEFAULT_SONNET_MODEL",
+            "ANTHROPIC_DEFAULT_OPUS_MODEL",
+            "ANTHROPIC_SMALL_FAST_MODEL",
+          ],
+          previous: {
+            ANTHROPIC_BASE_URL: null,
+            ANTHROPIC_AUTH_TOKEN: null,
+            ANTHROPIC_CUSTOM_HEADERS: null,
+            ANTHROPIC_MODEL: "old-model",
+            ANTHROPIC_DEFAULT_HAIKU_MODEL: null,
+            ANTHROPIC_DEFAULT_SONNET_MODEL: null,
+            ANTHROPIC_DEFAULT_OPUS_MODEL: null,
+            ANTHROPIC_SMALL_FAST_MODEL: null,
+          },
+        },
+      },
+      null,
+      2,
+    )}\n`,
+    "utf8",
+  )
+  const claudeSettingsPath = path.join(fakeHome, ".claude", "settings.json")
+  fs.writeFileSync(
+    claudeSettingsPath,
+    `${JSON.stringify(
+      {
+        theme: "dark",
+        env: {
+          KEEP_ME: "1",
+          ANTHROPIC_BASE_URL: "https://opencode.ai/inference/go/anthropic",
+          ANTHROPIC_AUTH_TOKEN: "opencode-direct-token",
+          ANTHROPIC_MODEL: "claude-haiku-5-5",
+        },
+      },
+      null,
+      2,
+    )}\n`,
+    "utf8",
+  )
+  run(["uninstall", "--config-dir", nativeConfigDir, "--no-reload"])
+  const nativeCleaned = JSON.parse(fs.readFileSync(directConfigPath, "utf8"))
+  assert.equal(nativeCleaned.gateway, undefined, "direct Antigravity gateway config removed on uninstall")
+  assert.equal(nativeCleaned.models, undefined, "direct Antigravity models removed on uninstall")
+  assert.equal(nativeCleaned.keep, "yes", "unrelated Antigravity config preserved in direct uninstall")
+  assert.ok(!fs.existsSync(directStatePath), "direct gateway state removed on uninstall")
+  const restoredClaudeSettings = JSON.parse(fs.readFileSync(claudeSettingsPath, "utf8"))
+  assert.equal(restoredClaudeSettings.theme, "dark", "unrelated Claude Code settings preserved")
+  assert.deepEqual(
+    restoredClaudeSettings.env,
+    { KEEP_ME: "1", ANTHROPIC_MODEL: "old-model" },
+    "Claude Code direct settings restored on uninstall",
+  )
   console.log("SMOKE OK", process.platform)
 } finally {
   fs.rmSync(work, { recursive: true, force: true })

@@ -21,6 +21,7 @@ import {
 import { createAcpClientSurface, type AcpClientSurface } from "./acp-client.ts"
 import { buildLanguageUsage, deriveTitleFromMessages } from "./usage.ts"
 import { writeCatalogMetadata } from "./model-meta.ts"
+import { antigravityModelSource, googleAgyArgs } from "../scripts/agy-google-dir.mjs"
 import {
   enrichCatalogWithAgentMetadata,
   loadAgentModelDetails,
@@ -30,12 +31,14 @@ import {
 export const PROVIDER_ID = "antigravity"
 export const MODEL_PACKAGE = "aisdk:antigravity-local"
 
+// v3: earlier versions could store ATool's OpenCode gateway models here.
 const STORAGE_CATALOG_KEY =
-  process.env.ANTIGRAVITY_CATALOG_STORAGE_KEY?.trim() || "antigravity-local:catalog:v2"
+  process.env.ANTIGRAVITY_CATALOG_STORAGE_KEY?.trim() || "antigravity-local:catalog:v3"
 const STORAGE_SESSION_PREFIX = "antigravity-local:session:"
 const CATALOG_TTL_MS = 6 * 60 * 60 * 1000
 const DEFAULT_IDLE_TIMEOUT_MS = 15 * 60 * 1000
 const TURN_CANCEL_TIMEOUT_MS = 8_000
+const MODEL_SOURCE_POLL_MS = 5_000
 
 export interface BridgeOptions {
   readonly command?: string
@@ -194,11 +197,16 @@ export class AntigravityBridge {
   private readonly binary: string
   private readonly cwd: string
   private readonly onCatalogChanged?: () => void
+  private readonly isDirectEnabled?: () => boolean
   private readonly sessions = new Map<string, BridgeSession>()
   private readonly acpToSession = new Map<string, string>()
   private catalog: AntigravityModel[] = []
   private catalogRefresh?: Promise<readonly AntigravityModel[]>
   private proc?: AcpProcess
+  /** Google directory arguments and model source the running process was started with. */
+  private procSource?: string
+  private modelSource: string
+  private sourceTimer?: ReturnType<typeof setInterval>
   private procStarting?: Promise<AcpProcess>
   private clientSurface?: AcpClientSurface
   private mcpServers: readonly unknown[] = []
@@ -213,16 +221,37 @@ export class AntigravityBridge {
     readonly ctx: any
     readonly options: BridgeOptions
     readonly onCatalogChanged?: () => void
+    readonly isDirectEnabled?: () => boolean
   }) {
     this.ctx = args.ctx
     this.options = args.options
     this.onCatalogChanged = args.onCatalogChanged
+    this.isDirectEnabled = args.isDirectEnabled
     this.cwd = String(this.ctx?.location?.directory ?? process.cwd())
     this.binary = resolveAgyBinary({ command: this.options.command })
     this.idleTimer = setInterval(() => {
       void this.maybeDisposeIdleProcess()
     }, 60_000)
     this.idleTimer.unref?.()
+    this.modelSource = antigravityModelSource()
+    this.sourceTimer = setInterval(() => this.checkModelSource(), MODEL_SOURCE_POLL_MS)
+    this.sourceTimer.unref?.()
+  }
+
+  /** Refreshes the catalog when Antigravity's config starts offering other models. */
+  private checkModelSource(): void {
+    const source = antigravityModelSource()
+    if (source === this.modelSource || this.catalogRefresh) return
+    this.modelSource = source
+    void this.refreshCatalog().catch(() => {})
+  }
+
+  private hasRunningTurn(): boolean {
+    for (const session of this.sessions.values()) {
+      const turn = session.activeTurn
+      if (turn && !turn.closed && turn.acpSessionId) return true
+    }
+    return false
   }
 
   get modelGeneration(): string {
@@ -304,10 +333,11 @@ export class AntigravityBridge {
       })
       if (discovered.tier) this.tier = discovered.tier
       if (discovered.models.length > 0) {
-        // Enriches limits, modalities, family, and exact IDs with the record
-        // published by the agent itself; if it fails transiently, keeps the last
-        // known metadata and, if there is none, falls back to the ACP catalog.
-        const details = await loadAgentModelDetails()
+        // Only call v1internal:fetchAvailableModels (which reads the local OAuth
+        // keychain token) when Direct mode is active. In ACP mode, stay strictly
+        // on the official `agy acp` catalog so no OAuth credentials are touched.
+        const allowOauthMetadata = this.isDirectEnabled ? this.isDirectEnabled() : true
+        const details = allowOauthMetadata ? await loadAgentModelDetails() : undefined
         const enriched = details
           ? enrichCatalogWithAgentMetadata(discovered.models, details)
           : this.catalog.length > 0
@@ -522,10 +552,17 @@ export class AntigravityBridge {
 
   private async ensureProcess(): Promise<AcpProcess> {
     if (this.disposed) throw new Error("The Antigravity plugin is disabled")
-    if (this.proc && !this.proc.isClosed) return this.proc
     if (this.procStarting) return await this.procStarting
+    if (this.proc && !this.proc.isClosed) {
+      // `agy` reads its config on startup, so a mode change needs a new process.
+      // Sessions resume there because the conversation data is shared.
+      if (this.procSource === this.currentProcSource() || this.hasRunningTurn()) return this.proc
+      await this.disposeProcess("Antigravity model source changed")
+      return await this.ensureProcess()
+    }
     const starting = (async () => {
-      const extraArgs = [...(this.options.args ?? [])]
+      const procSource = this.currentProcSource()
+      const extraArgs = [...googleAgyArgs(), ...(this.options.args ?? [])]
       if (this.options.skipPermissions) extraArgs.push("--dangerously-skip-permissions")
       for (const dir of this.options.extraDirs ?? []) if (dir) extraArgs.push("--add-dir", dir)
       const surface = createAcpClientSurface({
@@ -571,6 +608,7 @@ export class AntigravityBridge {
           throw new Error("The Antigravity plugin is disabled")
         }
         this.proc = proc
+        this.procSource = procSource
         this.procStarting = undefined
         this.lastError = undefined
         return proc
@@ -589,6 +627,10 @@ export class AntigravityBridge {
       if (this.procStarting === starting) this.procStarting = undefined
       throw error
     }
+  }
+
+  private currentProcSource(): string {
+    return JSON.stringify([googleAgyArgs(), antigravityModelSource()])
   }
 
   private handleProcExit(
@@ -1106,6 +1148,7 @@ export class AntigravityBridge {
     if (this.disposed) return
     this.disposed = true
     if (this.idleTimer) clearInterval(this.idleTimer)
+    if (this.sourceTimer) clearInterval(this.sourceTimer)
     for (const session of this.sessions.values()) {
       const turn = session.activeTurn
       if (turn && !turn.closed) {
