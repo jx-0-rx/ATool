@@ -10,7 +10,7 @@
     String(value == null ? "" : value).replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
   const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
   const STORAGE_KEY = "atool-site-demo-v1";
-  const VERSION = "0.6.0";
+  const VERSION = "0.6.1";
 
   // Public demo: no account quota or plan data is included.
   const QUOTA_GROUPS = [];
@@ -55,6 +55,7 @@
   const CONVERSATIONS = [];
 
   const RELEASES = [
+    { tag: "v0.6.1", version: "0.6.1", date: "2026-12-26", name: "ATool v0.6.1 - Unified atool CLI, Node-only bootstrap and desktop app discovery", notes: "One CLI to install, update with SHA-256 verification and rollback, diagnose, launch and manage ATool across OpenCode, Antigravity, Claude Code and Codex. Pure-JS ZIP/TAR.GZ extraction with no PowerShell/tar/unzip requirement, `atool` command shortcut, desktop-bundled CLI discovery (OpenCode Desktop, Claude Desktop, Codex App, Antigravity 2.0/IDE), plus the v0.6.0 security, streaming and concurrency fixes." },
     { tag: "v0.6.0", version: "0.6.0", date: "2026-12-26", name: "ATool v0.6.0 - Shared models and conversations across four apps", notes: "OpenCode, Claude Code, Codex and Antigravity can read, message, copy, export/import and sync each other's conversations (about 2 seconds per reply, no model call), use each other's models, and launch Claude Code or Codex without a localhost server. ACP is the default; Direct is opt-in. Windows, Linux and macOS." },
     { tag: "v0.5.6", version: "0.5.6", date: "2026-12-22", name: "ATool v0.5.6 - Live update rechecks while the TUI stays open", notes: "The TUI now rechecks GitHub for releases every 5 minutes while it stays open, automatically downloads and verifies new releases with a toast notification, and triggers the same auto-download when opening the update center. Install remains explicit via /agy-update." },
     { tag: "v0.5.5", version: "0.5.5", date: "2026-12-22", name: "ATool v0.5.5 - Legacy runtime cleanup", notes: "Removes the legacy native ACP provider code and dead compatibility helpers, shrinks the Direct runtime bundle, keeps installer migration for old file:// entries and updates the TUI provider references." },
@@ -322,7 +323,7 @@ After the tool returns, verify the game files exist and reply with the tool's an
         state.updates.checked = true;
         state.updates.message = `ATool v${state.updates.available} is available (you have v${state.updates.installed}).`;
         state.updates.showReleases = true;
-        state.updates.selectedRelease = "v0.6.0";
+        state.updates.selectedRelease = "v0.6.1";
         toast("success", "ATool orchestrator", "Saved Planner Demo Model A (High) · Executor Demo Model B (High).");
       },
     },
@@ -343,10 +344,10 @@ After the tool returns, verify the game files exist and reply with the tool's an
         installed: VERSION,
         previous: "",
         staged: "",
-        available: "0.6.1",
+        available: "0.6.2",
         checked: false,
         rollbackAvailable: false,
-        selectedRelease: "v0.6.0",
+        selectedRelease: "v0.6.1",
         showReleases: false,
         showLog: false,
         message: "",
@@ -2389,12 +2390,12 @@ After the tool returns, verify the game files exist and reply with the tool's an
       return `git clone https://github.com/jx-0-rx/ATool.git\ncd ATool\nnode install.mjs install${i.os === "windows" ? winFlags : unixFlags}`;
     }
     if (i.os === "windows") {
-      return `Invoke-WebRequest https://github.com/jx-0-rx/ATool/releases/latest/download/ATool.zip -OutFile ATool.zip\nInvoke-WebRequest https://github.com/jx-0-rx/ATool/releases/latest/download/ATool-v0.6.0.sha256 -OutFile ATool-v0.6.0.sha256\n$expected = ((Get-Content ATool-v0.6.0.sha256 | Select-String 'ATool.zip').Line -split '\\s+')[0]\nif ((Get-FileHash ATool.zip -Algorithm SHA256).Hash -ne $expected.ToUpper()) { throw 'ATool.zip checksum mismatch' }\nExpand-Archive ATool.zip -DestinationPath ATool -Force\ncd ATool\nnode install.mjs install${winFlags}`;
+      return `Invoke-WebRequest https://github.com/jx-0-rx/ATool/releases/latest/download/ATool.zip -OutFile ATool.zip\nInvoke-WebRequest https://github.com/jx-0-rx/ATool/releases/latest/download/ATool-v0.6.1.sha256 -OutFile ATool-v0.6.1.sha256\n$expected = ((Get-Content ATool-v0.6.1.sha256 | Select-String 'ATool.zip').Line -split '\\s+')[0]\nif ((Get-FileHash ATool.zip -Algorithm SHA256).Hash -ne $expected.ToUpper()) { throw 'ATool.zip checksum mismatch' }\nExpand-Archive ATool.zip -DestinationPath ATool -Force\ncd ATool\nnode install.mjs install${winFlags}`;
     }
     const hashCheck = i.os === "macos"
-      ? "grep 'ATool.tar.gz' ATool-v0.6.0.sha256 | shasum -a 256 -c -"
-      : "grep 'ATool.tar.gz' ATool-v0.6.0.sha256 | sha256sum -c -";
-    return `curl -fL -O https://github.com/jx-0-rx/ATool/releases/latest/download/ATool.tar.gz\ncurl -fL -O https://github.com/jx-0-rx/ATool/releases/latest/download/ATool-v0.6.0.sha256\n${hashCheck}\nmkdir -p ATool\ntar -xzf ATool.tar.gz -C ATool\ncd ATool\nnode install.mjs install${unixFlags}`;
+      ? "grep 'ATool.tar.gz' ATool-v0.6.1.sha256 | shasum -a 256 -c -"
+      : "grep 'ATool.tar.gz' ATool-v0.6.1.sha256 | sha256sum -c -";
+    return `curl -fL -O https://github.com/jx-0-rx/ATool/releases/latest/download/ATool.tar.gz\ncurl -fL -O https://github.com/jx-0-rx/ATool/releases/latest/download/ATool-v0.6.1.sha256\n${hashCheck}\nmkdir -p ATool\ntar -xzf ATool.tar.gz -C ATool\ncd ATool\nnode install.mjs install${unixFlags}`;
   }
   function renderInstallCode() {
     const code = $("#install-code");

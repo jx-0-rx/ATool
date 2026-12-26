@@ -17,6 +17,11 @@ const { extractArchive } = await import(moduleUrl("app/scripts/atool-archive.mjs
 const { compareVersions, parseChecksum } = await import(moduleUrl("app/scripts/atool-update.mjs"))
 const { discoverApps } = await import(moduleUrl("app/scripts/atool-apps.mjs"))
 
+const repoVersion = JSON.parse(fs.readFileSync(path.join(repo, "app", "package.json"), "utf8")).version
+const nextVersion = (() => {
+  const parts = String(repoVersion).split(".")
+  return parts.length === 3 ? `${parts[0]}.${parts[1]}.${Number(parts[2]) + 1}` : `${repoVersion}.1`
+})()
 const work = fs.mkdtempSync(path.join(os.tmpdir(), "atool-cli-smoke-"))
 const pending = []
 const test = (name, run) => pending.push({ name, run })
@@ -313,7 +318,7 @@ test("atool installs, links, updates, rolls back, bootstraps and uninstalls offl
   assert.ok(fs.existsSync(shim))
   result = runShim(shim, ["version"], env)
   assert.equal(result.status, 0, result.stderr)
-  assert.match(result.stdout, /ATool CLI v0\.6\.0/)
+  assert.ok(result.stdout.includes(`ATool CLI v${repoVersion}`), result.stdout)
   result = runShim(shim, ["status", "--json"], env)
   assert.equal(result.status, 0, result.stderr)
   const status = JSON.parse(result.stdout)
@@ -333,9 +338,9 @@ test("atool installs, links, updates, rolls back, bootstraps and uninstalls offl
   assert.match(result.stdout, /Detailed installer checks/)
   assert.match(result.stdout, /antigravity-local/)
 
-  // Build a mock v0.6.1 release with both archive formats.
+  // Build a mock next-version release with both archive formats.
   const pkg = JSON.parse(fs.readFileSync(path.join(repo, "app", "package.json"), "utf8"))
-  pkg.version = "0.6.1"
+  pkg.version = nextVersion
   const archiveEntries = [
     { name: "install.mjs", content: fs.readFileSync(path.join(repo, "install.mjs")) },
     { name: "app/package.json", content: JSON.stringify(pkg, null, 2) },
@@ -355,13 +360,13 @@ test("atool installs, links, updates, rolls back, bootstraps and uninstalls offl
     const base = `http://127.0.0.1:${server.address().port}`
     if (req.url === "/latest") {
       const body = JSON.stringify({
-        tag_name: "v0.6.1",
-        name: "Mock ATool v0.6.1",
-        html_url: "https://example.test/releases/v0.6.1",
+        tag_name: `v${nextVersion}`,
+        name: `Mock ATool v${nextVersion}`,
+        html_url: `https://example.test/releases/v${nextVersion}`,
         assets: [
           { name: "ATool.zip", browser_download_url: `${base}/ATool.zip`, size: zip.length },
           { name: "ATool.tar.gz", browser_download_url: `${base}/ATool.tar.gz`, size: tarGz.length },
-          { name: "ATool-v0.6.1.sha256", browser_download_url: `${base}/sha`, size: 0 },
+          { name: `ATool-v${nextVersion}.sha256`, browser_download_url: `${base}/sha`, size: 0 },
         ],
       })
       res.writeHead(200, { "content-type": "application/json" })
@@ -389,31 +394,31 @@ test("atool installs, links, updates, rolls back, bootstraps and uninstalls offl
 
     result = await runCli([path.join(repo, "atool.mjs"), "update", "--check", "--config-dir", cfg], releaseEnv)
     assert.equal(result.status, 0, result.output)
-    assert.match(result.stdout, /Update available \(v0\.6\.1\)/)
+    assert.ok(result.stdout.includes(`Update available (v${nextVersion})`), result.stdout)
 
     result = await runCli([path.join(repo, "atool.mjs"), "update", "--config-dir", cfg], releaseEnv)
     assert.equal(result.status, 0, result.output)
-    assert.match(result.stdout, /ATool updated to v0\.6\.1/)
-    assert.equal(JSON.parse(fs.readFileSync(path.join(target, "package.json"), "utf8")).version, "0.6.1")
+    assert.ok(result.stdout.includes(`ATool updated to v${nextVersion}`), result.stdout)
+    assert.equal(JSON.parse(fs.readFileSync(path.join(target, "package.json"), "utf8")).version, nextVersion)
     assert.equal(fs.readdirSync(path.join(cfg, "antigravity-local-backups")).length, 1)
     result = runShim(shim, ["version"], releaseEnv)
     assert.equal(result.status, 0, result.stderr)
-    assert.match(result.stdout, /ATool CLI v0\.6\.1/)
+    assert.ok(result.stdout.includes(`ATool CLI v${nextVersion}`), result.stdout)
 
     result = await runCli([path.join(repo, "atool.mjs"), "rollback", "--config-dir", cfg], env)
     assert.equal(result.status, 0, result.output)
-    assert.match(result.stdout, /Rolled back ATool to v0\.6\.0/)
-    assert.equal(JSON.parse(fs.readFileSync(path.join(target, "package.json"), "utf8")).version, "0.6.0")
+    assert.ok(result.stdout.includes(`Rolled back ATool to v${repoVersion}`), result.stdout)
+    assert.equal(JSON.parse(fs.readFileSync(path.join(target, "package.json"), "utf8")).version, repoVersion)
     assert.equal(fs.readdirSync(path.join(cfg, "antigravity-local-backups")).length, 0)
     result = runShim(shim, ["version"], env)
     assert.equal(result.status, 0, result.stderr)
-    assert.match(result.stdout, /ATool CLI v0\.6\.0/)
+    assert.ok(result.stdout.includes(`ATool CLI v${repoVersion}`), result.stdout)
 
     corruptChecksum = true
     result = await runCli([path.join(repo, "atool.mjs"), "update", "--config-dir", cfg], releaseEnv)
     assert.notEqual(result.status, 0)
     assert.match(result.output, /Checksum mismatch/)
-    assert.equal(JSON.parse(fs.readFileSync(path.join(target, "package.json"), "utf8")).version, "0.6.0")
+    assert.equal(JSON.parse(fs.readFileSync(path.join(target, "package.json"), "utf8")).version, repoVersion)
     assert.equal(fs.readdirSync(path.join(cfg, "antigravity-local-backups")).length, 0)
     corruptChecksum = false
 
@@ -422,12 +427,12 @@ test("atool installs, links, updates, rolls back, bootstraps and uninstalls offl
     const env2 = { ...releaseEnv, OPENCODE_CONFIG_DIR: cfg2 }
     result = await runCli([path.join(repo, "docs", "atool-bootstrap.mjs"), "--config-dir", cfg2, "--no-reload"], env2)
     assert.equal(result.status, 0, result.output)
-    assert.match(result.stdout, /ATool v0\.6\.1 installed\./)
+    assert.ok(result.stdout.includes(`ATool v${nextVersion} installed.`), result.stdout)
     const target2 = path.join(cfg2, "antigravity-local")
-    assert.equal(JSON.parse(fs.readFileSync(path.join(target2, "package.json"), "utf8")).version, "0.6.1")
+    assert.equal(JSON.parse(fs.readFileSync(path.join(target2, "package.json"), "utf8")).version, nextVersion)
     result = runShim(shim, ["version"], env2)
     assert.equal(result.status, 0, result.stderr)
-    assert.match(result.stdout, /ATool CLI v0\.6\.1/)
+    assert.ok(result.stdout.includes(`ATool CLI v${nextVersion}`), result.stdout)
 
     result = await runCli([path.join(target2, "scripts", "atool.mjs"), "uninstall", "--config-dir", cfg2, "--no-reload"], env2)
     assert.equal(result.status, 0, result.output)

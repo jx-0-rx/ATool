@@ -2,7 +2,7 @@
 
 All notable changes to ATool are documented in this file.
 
-## [Unreleased]
+## [0.6.1] - 2026-12-26
 
 ### Added
 
@@ -28,7 +28,7 @@ All notable changes to ATool are documented in this file.
 - **Windows processes and Windows files**: Codex app-server writes no longer crash the process with an unhandled stdin EPIPE; `discoverCodexModels` waits for the `initialize` response before sending `initialized`/`model/list` (no blind 350 ms timer); Codex app-server children are killed as a process tree on Windows; `codex-launch` moves its cleanup into `finally`; ID formats are validated before opening terminals.
 - **Antigravity ACP**: per-turn permission callbacks, mode and continuation state are set inside the serialized turn queue; `authenticate` tolerates `-32601` and "already authenticated" responses; ACP launches use the safe Windows shim launcher.
 - **Conversations and credentials**: IDs reject `.`, `..` and `..` segments in `parseReference`, `openConversation` and Antigravity path resolution; JSONL appends use `O_APPEND`; stale lock takeover renames the old lock atomically; temporary files use random suffixes and atomic renames; ChatGPT credential writes run under the credential lock; usage stats, session-sync state, gateway private files and new JSONL files are written with mode 0600; malformed or truncated JSONL/data URLs are handled without aborting a listing or request.
-- **Other fixes**: declared the missing `disposers` array so the gateway tool registration is disposed on shutdown; aborted ACP turns no longer send `proc.prompt`; in-process SSE uses `StringDecoder` so multibyte UTF-8 split across chunks is intact; legacy cumulative session costs no longer apply the single-turn long-context threshold; ACP reports a closed input pipe instead of "agy not found"; the online PowerShell installer checks Node.js >= 18; the sidecar handles an empty language-server address, uses a unique import temp file and clears its send timer; installer template replacement is literal for paths containing `$`; the Claude Code plugin manifest version is corrected to 0.6.0; the ChatGPT callback page escapes HTML; conversation path comparison is case-insensitive only on Windows/macOS; session-sync always removes its temporary file.
+- **Other fixes**: declared the missing `disposers` array so the gateway tool registration is disposed on shutdown; aborted ACP turns no longer send `proc.prompt`; in-process SSE uses `StringDecoder` so multibyte UTF-8 split across chunks is intact; legacy cumulative session costs no longer apply the single-turn long-context threshold; ACP reports a closed input pipe instead of "agy not found"; the online PowerShell installer checks Node.js >= 18; the sidecar handles an empty language-server address, uses a unique import temp file and clears its send timer; installer template replacement is literal for paths containing `$`; the Claude Code plugin manifest version matches the release version; the ChatGPT callback page escapes HTML; conversation path comparison is case-insensitive only on Windows/macOS; session-sync always removes its temporary file.
 
 ## [0.6.0] - 2026-12-26
 
