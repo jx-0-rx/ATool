@@ -21,6 +21,14 @@ jobs:
         run: |
           set -e
           node --check install.mjs
+          node --check atool.mjs
+          node --check app/scripts/atool.mjs
+          node --check app/scripts/atool-update.mjs
+          node --check app/scripts/atool-archive.mjs
+          node --check app/scripts/atool-apps.mjs
+          node --check app/scripts/atool-bootstrap.mjs
+          node --check docs/atool-bootstrap.mjs
+          node --check .github/scripts/smoke-cli.mjs
           node --check .github/scripts/smoke-installer.mjs
           node --check .github/scripts/smoke-gui.cjs
           node --check app/gui/init.js
@@ -106,8 +114,10 @@ jobs:
             'install.sh',
             'uninstall.sh',
             'check.sh',
+            'atool.mjs',
             'docs/install-online.ps1',
             'docs/install-online.sh',
+            'docs/atool-bootstrap.mjs',
             'docs/llms.txt',
             'docs/agent-install.md',
             'app/package.json',
@@ -125,6 +135,11 @@ jobs:
             'app/src/antigravity-delegate.ts',
             'app/src/opencode-service.ts',
             'app/src/intro-state.ts',
+            'app/scripts/atool.mjs',
+            'app/scripts/atool-update.mjs',
+            'app/scripts/atool-archive.mjs',
+            'app/scripts/atool-apps.mjs',
+            'app/scripts/atool-bootstrap.mjs',
             'app/scripts/opencode-delegate.mjs',
             'app/scripts/antigravity-delegate.mjs',
             'app/scripts/claude-code-delegate.mjs',
@@ -250,6 +265,9 @@ jobs:
 
       - name: Smoke test install.mjs CLI
         run: node .github/scripts/smoke-installer.mjs
+
+      - name: Smoke test atool CLI (offline release mock)
+        run: node .github/scripts/smoke-cli.mjs
 
       - name: Smoke test shell wrappers (Unix)
         if: runner.os != 'Windows'

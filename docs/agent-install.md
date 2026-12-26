@@ -8,65 +8,85 @@ Run the commands for the current platform and confirm:
 
 ```bash
 node --version                                  # must be v18 or newer
-opencode --version                              # OpenCode V2 (tested 2.6.5)
-command -v agy                                  # PowerShell: Get-Command agy
+opencode --version                              # OpenCode V2 (tested 2.6.5); Desktop-bundled CLI is also detected
+command -v agy                                  # optional for panel/conversations; required for antigravity/* models
 agy login --status                              # signed-in Antigravity session
 ```
 
-```powershell
-# Windows PowerShell
+Windows (`cmd.exe` or PowerShell):
+
+```bat
 node --version
 opencode --version
-Get-Command agy -ErrorAction SilentlyContinue | Select-Object Source
+where agy
 agy login --status
 ```
 
 Requirements:
 
 - Windows, Linux or macOS.
-- Node.js 18 or newer (used by the installer and the Google login helper).
-- OpenCode V2 (tested with 2.6.5).
-- Antigravity CLI `agy` >= 1.5.x on `PATH` and a signed-in session (`agy login --status` exit code 0). ATool detects and displays the installed `agy` version at runtime (validated against a recent release); `1.5.x` is the minimum requirement, not a fixed version. If `agy` is missing, tell the user to install it from https://antigravity.google/download/ and sign in with `agy login`.
+- Node.js 18 or newer (used by the `atool` CLI, bootstrap, installer and Google login helper).
+- OpenCode V2 (tested with 2.6.5). The `atool` CLI also finds the `opencode-cli` bundled with OpenCode Desktop when `opencode` is not on `PATH`.
+- Antigravity CLI `agy` >= 1.5.x, signed in (`agy login --status` exit code 0): **required for Antigravity models inside OpenCode, Claude Code and Codex**, and for Antigravity-to-OpenCode/Claude delegation. Antigravity 2.0 and Antigravity IDE do not ship `agy` or an equivalent ACP/CLI; without `agy`, ATool still installs its plugin/panel files, conversations and OpenCode models inside Antigravity 2.0/IDE, and `atool status` explains the limit. ATool detects and displays the installed `agy` version at runtime (validated against a recent release); `1.5.x` is the minimum requirement, not a fixed version. If `agy` is missing and the user wants Antigravity models in another app, tell them to install it from https://antigravity.google/download/ and sign in with `agy login`.
+- Claude Code CLI or Claude Desktop (optional): the `claude` binary bundled inside Claude Desktop is discovered automatically.
+- Codex CLI or Codex App (optional): the Codex App / Windows Store `codex.exe` is discovered automatically.
 - On Linux, `secret-tool` from `libsecret-tools` (Debian/Ubuntu: `sudo apt install libsecret-tools`) is required to read the `agy` credential, or set `ANTIGRAVITY_CREDENTIAL_JSON`.
 
 ## 2. Install
 
-**Windows PowerShell:**
+Prefer the unified `atool` CLI. It works from any shell and installs the `atool` command plus a copy of `install.mjs` in the installed folder.
 
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://jx-0-rx.github.io/ATool/install-online.ps1 | iex"
+**Windows (`cmd.exe` or PowerShell, built-in `curl.exe`):**
+
+```bat
+curl.exe -fsSL https://jx-0-rx.github.io/ATool/atool-bootstrap.mjs -o atool-bootstrap.mjs
+node atool-bootstrap.mjs
 ```
 
 **Linux / macOS:**
 
 ```bash
-curl -fsSL https://jx-0-rx.github.io/ATool/install-online.sh | bash
+curl -fsSL https://jx-0-rx.github.io/ATool/atool-bootstrap.mjs -o atool-bootstrap.mjs
+node atool-bootstrap.mjs
 ```
+
+From a clone or extracted release archive instead:
+
+```bash
+node atool.mjs install
+```
+
+Optional installer options: `--config-dir PATH`, `--transport acp|direct` (default `acp`), `--native-only`, `--no-reload`, `--no-cli-link`. The bootstrap takes the same options and sets `ATOOL_NO_CLI_LINK=1` when requested.
 
 What it does:
 
-1. Downloads the latest release archive (`ATool.zip` on Windows, `ATool.tar.gz` on Unix).
-2. Extracts it to a temporary folder.
-3. Runs the cross-platform `install.mjs`, which backs up any existing `opencode.json` / `opencode.jsonc`, copies the app (including the Desktop `gui/` part) to `~/.config/opencode/antigravity-local` (or `$OPENCODE_CONFIG_DIR`), links it at `<config>/node_modules/opencode-antigravity-local` so OpenCode Desktop can resolve `./gui-experimental`, merges `providers.antigravity` (`package: "aisdk:antigravity-local"`, `models: {}`, migrating older `file://` provider entries) and the companion plugin entry, and runs `opencode reload`.
+1. Downloads and verifies the latest release (`ATool-v<tag>.sha256` is required), then extracts `ATool.zip` / `ATool.tar.gz` with pure Node.js (no PowerShell, `tar.exe` or `unzip`).
+2. Runs the cross-platform `install.mjs`, which backs up any existing `opencode.json` / `opencode.jsonc`, copies the app (including the Desktop `gui/` part) to `~/.config/opencode/antigravity-local` (or `$OPENCODE_CONFIG_DIR`), links it at `<config>/node_modules/opencode-antigravity-local` so OpenCode Desktop can resolve `./gui-experimental`, merges `providers.antigravity` (`package: "aisdk:antigravity-local"`, `models: {}`, migrating older `file://` provider entries) and the companion plugin entry, copies itself into the installed folder, and runs `opencode reload` when a CLI or Desktop-bundled CLI is available.
+3. Creates the `atool` command (`atool.cmd` in `%APPDATA%\npm` or `%LOCALAPPDATA%\Programs\ATool\bin` on Windows; `~/.local/bin/atool` on Unix). `--no-cli-link` or `ATOOL_NO_CLI_LINK=1` skips it.
 4. Deletes the temporary folder.
 
 No administrator rights are required. Do not edit unrelated keys in `opencode.json`; the installer preserves them.
 
-If Node.js is missing, stop and ask the user to install Node.js 18+ from https://nodejs.org/ first.
+If Node.js is missing, stop and ask the user to install Node.js 18+ from https://nodejs.org/ first. Shell one-liners (`install-online.ps1` / `install-online.sh`) still work and call the same installer.
 
 ## 3. Verify
 
-After the one-line install, temporary files are removed (the installer CLI is not left on disk). Verify with:
+After installation, verify with the CLI:
 
 ```bash
+atool status
+atool doctor
+atool models
 opencode models
 opencode api post "/api/rpc/antigravity-local/status?location[directory]=." --data '{"input":{}}'
 opencode api post "/api/rpc/antigravity-local/mode?location[directory]=." --data '{"input":{}}'
 ```
 
-Or run `/agy-status` in the TUI (it includes the detected `agy` version, also returned as `agyVersion` by the `status` RPC). From a repository clone or manually extracted archive, `node install.mjs check` (or `check.ps1` / `check.sh`) prints local diagnostics.
+Or run `/agy-status` in the TUI (it includes the detected `agy` version, also returned as `agyVersion` by the `status` RPC). `atool status --json` is machine-readable. `atool doctor` also runs the installer checks; from a repository clone or extracted archive, `node install.mjs check` (or `check.ps1` / `check.sh`) gives the same local diagnostics.
 
-Expected: `opencode models` lists `antigravity/*` models (availability depends on the Antigravity plan). The prompt footer shows `Direct` or `ACP` only while an Antigravity model is selected (click it or press `Tab` while the prompt is focused to toggle; `Tab` still completes suggestions when autocomplete is open, and `Shift+Tab` keeps OpenCode's agent cycle). Mode switches are saved to `antigravity-transport.json` without rewriting `opencode.json`. The installer registers the package in `cli.json` `plugins` so TUI commands and the indicator load directly. TUI commands available: `/agy-mode`, `/agy-task`, `/agy-import`, `/agy-sync`, `/agy-usage`, `/agy-stats`, `/agy-status`, `/agy-reload`, `/agy-update`, `/agy-ui`, `/agy-sidebar` (`<leader>shift+l`, toggles the sidebar limits block in Shortcut-only visibility). The welcome intro opens automatically once after install/update; it has no slash command, palette entry or shortcut. `/agy-task` assigns `Direct`, `ACP` or a handoff plan (`direct->acp`, `acp->direct`, `direct<->acp`, `acp<->direct`) to the current session or the next new task (`next` prefix); plans persist per session, advance after successful task completion, and `Tab` flips an active task plan. `/agy-update` without arguments opens the interactive, centered update center (update, GitHub release notes picker, status/backups, rollback, uninstall, view/open log, help). Long content first opens a centered non-tab summary dialog with Short/Normal/Long levels (`1`/`2`/`3` or buttons) and a More info button (`M`) that opens the full scrollable Antigravity page/tab: `/agy-update log`, release-note details, `/agy-update help`, `/agy-usage` and `/agy-stats`. `Esc` closes the summary/page and returns to the previous route.
+For day-to-day maintenance use `atool update --check`, `atool update [--tag TAG]`, `atool rollback [--list]`, `atool link`, `atool uninstall`, `atool launch <opencode|antigravity|ide|claude|codex|agy>`, `atool gateway ...` and `atool conversations ...`. `atool update` verifies the SHA-256 checksum, extracts in pure JS, validates the version, keeps up to three backups and restores the previous installation if the installer fails.
+
+Expected: `atool status` lists each detected app (including desktop-bundled CLIs), the installed ATool version, connections and which capabilities need `agy`; `opencode models` lists `antigravity/*` models (availability depends on the Antigravity plan; requires `agy`). The prompt footer shows `Direct` or `ACP` only while an Antigravity model is selected (click it or press `Tab` while the prompt is focused to toggle; `Tab` still completes suggestions when autocomplete is open, and `Shift+Tab` keeps OpenCode's agent cycle). Mode switches are saved to `antigravity-transport.json` without rewriting `opencode.json`. The installer registers the package in `cli.json` `plugins` so TUI commands and the indicator load directly. TUI commands available: `/agy-mode`, `/agy-task`, `/agy-import`, `/agy-sync`, `/agy-usage`, `/agy-stats`, `/agy-status`, `/agy-reload`, `/agy-update`, `/agy-ui`, `/agy-sidebar` (`<leader>shift+l`, toggles the sidebar limits block in Shortcut-only visibility). The welcome intro opens automatically once after install/update; it has no slash command, palette entry or shortcut. `/agy-task` assigns `Direct`, `ACP` or a handoff plan (`direct->acp`, `acp->direct`, `direct<->acp`, `acp<->direct`) to the current session or the next new task (`next` prefix); plans persist per session, advance after successful task completion, and `Tab` flips an active task plan. `/agy-update` without arguments opens the interactive, centered update center (update, GitHub release notes picker, status/backups, rollback, uninstall, view/open log, help). Long content first opens a centered non-tab summary dialog with Short/Normal/Long levels (`1`/`2`/`3` or buttons) and a More info button (`M`) that opens the full scrollable Antigravity page/tab: `/agy-update log`, release-note details, `/agy-update help`, `/agy-usage` and `/agy-stats`. `Esc` closes the summary/page and returns to the previous route.
 
 In OpenCode Desktop (Windows/Linux/macOS), the same plugin entry also provides the native Rune GUI (`./gui-experimental` -> `gui/plugin.toml`, contract 1.22, capability `server-rpc` only). On first launch approve **ATool** in the enable prompt; approval is tied to the SHA-256 of the GUI files. Confirm the UI is loaded by checking for the titlebar status pill (`Direct · <pct>%` or `ACP · <pct>%` on hover, icon-only at rest), the inline ATool control inside the composer toolbar next to the model picker (`Direct · <pct>%` by default; **Composer control** can be `Above`, `Inside` or `Hidden`) with its limits/mode popover right above it, the ATool side panel tab, the Home welcome card and Settings -> **ATool**. The Settings page exposes 14 preferences: Desktop integration (Titlebar status, Titlebar content Both/Mode/Quota, Composer control Above/Inside/Hidden, Composer pill content Full/Compact/Quota/Icon, Home welcome card, Layout density Comfortable/Compact), Quota display (Primary quota metric Weekly/5-hour/Lowest, Quota precision 1 decimal/Whole, Disabled buckets), Refresh (Auto-refresh, Refresh interval 15s/30s/60s/2m/5m) and ATool panel (This session, Provider status, Updates). The side panel includes a **Task plan** card (this session or next task; all seven plans), an **Antigravity sessions** card (sync scope `Off/CLI/App/IDE/Both`, **Overwrite OpenCode mirrors** switch, watcher/linked/paused status, **Load sessions** import browser with confirmation and auto-open tab; the server plugin runs the sync watcher even without a TUI), a full **Updates** card (download, install, rollback, release-notes browser, log viewer, uninstall with confirmation), and an **Orchestrator** card (planner/executor model + effort selects that write the Antigravity CLI `settings.json` orchestrator block with an `.atool.bak` backup). `Ctrl+K` lists `ATool: Toggle Direct / ACP`, `Refresh limits and status`, `Open provider panel`, `Reload Antigravity models`, `Open settings`, `Check for updates`, `Download available update`, `Install downloaded update`, `Roll back last update` and `Post quota summary to chat`, plus every preference under Settings. The Welcome to ATool dialog is not a command; it opens automatically once after install/update (per installed version). Only TUI appearance/behavior settings (footer badge, sidebar limits block/context/style, model panel, tab toggle, auto-download/update notifications) remain TUI-only.
 

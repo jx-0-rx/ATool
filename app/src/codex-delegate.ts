@@ -112,8 +112,9 @@ function codexCliPathFromConfig(env: NodeJS.ProcessEnv): string {
 function windowsStoreCodexPath(): string {
   if (process.platform !== "win32") return ""
   try {
+    const powershell = path.join(process.env.SystemRoot || process.env.windir || "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
     const result = spawnSync(
-      "powershell.exe",
+      fs.existsSync(powershell) ? powershell : "powershell.exe",
       [
         "-NoProfile",
         "-NonInteractive",

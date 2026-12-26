@@ -500,7 +500,8 @@
         <div class="control-block">
           <span class="label" id="method-label">2 · Install method</span>
           <div class="tab-row" role="group" aria-labelledby="method-label">
-            <button type="button" class="tab-btn active" data-action="install-method" data-method="online">One-line online</button>
+            <button type="button" class="tab-btn active" data-action="install-method" data-method="cli">ATool CLI (any shell)</button>
+            <button type="button" class="tab-btn" data-action="install-method" data-method="online">One-line online</button>
             <button type="button" class="tab-btn" data-action="install-method" data-method="git">Git clone</button>
             <button type="button" class="tab-btn" data-action="install-method" data-method="archive">Release archive</button>
           </div>
@@ -517,14 +518,15 @@
           <label class="label" for="install-config-dir">4 · Custom config directory (optional)</label>
           <input class="text-input" id="install-config-dir" type="text" placeholder="e.g. /home/me/.config/opencode (default: OpenCode config dir)" autocomplete="off" spellcheck="false">
         </div>
-        <p class="small muted" id="install-transport-note" style="margin:0">The one-line installer needs no flags. Pick a transport or custom config directory to pass them as environment variables, or change the mode later with /agy-mode or the Desktop pill.</p>
+        <p class="small muted" id="install-transport-note" style="margin:0">The atool bootstrap uses Node.js only (no PowerShell, tar.exe or unzip): it downloads the latest release, requires and verifies its SHA-256 checksum, extracts the archive in pure JavaScript, installs ATool and leaves the atool command ready. Works from cmd.exe, PowerShell, Linux and macOS; change the transport later with atool or /agy-mode.</p>
         <div class="callout small" style="margin-top:0"><strong>ACP</strong> is the default on a fresh install and stays within Antigravity's terms. <strong>Direct</strong> is opt-in only and is <strong>not ToS-compliant</strong> with Antigravity OAuth; use an official Gemini API key for a compliant direct-style loop.</div>
       </div>
       <div class="stack">
         <div class="card code-card">
           <div class="card-kicker">Your command</div>
           <button class="copy-btn" type="button" data-copy="install-code">Copy</button>
-          <pre id="install-code">powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://jx-0-rx.github.io/ATool/install-online.ps1 | iex"</pre>
+          <pre id="install-code">curl.exe -fsSL https://jx-0-rx.github.io/ATool/atool-bootstrap.mjs -o atool-bootstrap.mjs
+node atool-bootstrap.mjs</pre>
         </div>
         <div class="card">
           <div class="card-kicker">Setup checklist</div>
@@ -542,6 +544,15 @@
 
     <div class="install-online-grid">
       <div class="card code-card">
+        <div class="card-kicker">Unified ATool CLI · any shell (Node.js only)</div>
+        <button class="copy-btn" type="button" data-copy="online-install-cli">Copy</button>
+        <pre id="online-install-cli">curl.exe -fsSL https://jx-0-rx.github.io/ATool/atool-bootstrap.mjs -o atool-bootstrap.mjs
+node atool-bootstrap.mjs
+# Linux/macOS: use curl instead of curl.exe
+atool status</pre>
+        <p class="small muted" style="margin:9px 0 0">No PowerShell, <code>tar.exe</code> or <code>unzip</code>: verifies the release SHA-256, extracts in pure JavaScript, installs ATool and creates the <code>atool</code> command. Update later with <code>atool update</code>, roll back with <code>atool rollback</code>.</p>
+      </div>
+      <div class="card code-card">
         <div class="card-kicker">One-line installer · Windows PowerShell</div>
         <button class="copy-btn" type="button" data-copy="online-install-win">Copy</button>
         <pre id="online-install-win">powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://jx-0-rx.github.io/ATool/install-online.ps1 | iex"</pre>
@@ -556,17 +567,19 @@
       <div class="card code-card">
         <div class="card-kicker">Verify after install</div>
         <button class="copy-btn" type="button" data-copy="verify-code">Copy</button>
-        <pre id="verify-code">opencode models
-opencode run -m antigravity/gemini-helium "hi"
-node install.mjs check</pre>
-        <p class="small muted" style="margin:9px 0 0"><code>node install.mjs check</code> is available from a repository clone or extracted archive.</p>
+        <pre id="verify-code">atool status
+atool models
+opencode models
+atool doctor</pre>
+        <p class="small muted" style="margin:9px 0 0">The CLI finds desktop-bundled OpenCode, Claude Code and Codex binaries and reports which capabilities still need the official <code>agy</code> CLI.</p>
       </div>
       <div class="card">
         <div class="card-kicker">Prerequisites</div>
         <ul class="notes" style="margin-top:4px">
           <li>Node.js 18 or newer on <code>PATH</code>.</li>
-          <li>OpenCode V2 (tested with 2.6.5; Desktop GUI validated with OpenCode 2.6.6 and Desktop 1.1.1).</li>
-          <li>Antigravity CLI <code>agy</code> &gt;= 1.5 on <code>PATH</code>, signed in with <code>agy login</code>. ATool detects and displays the installed <code>agy</code> version at runtime.</li>
+          <li>OpenCode V2 (tested with 2.6.5; Desktop GUI validated with OpenCode 2.6.6 and Desktop 1.1.1). The CLI also finds the Desktop-bundled <code>opencode-cli</code>.</li>
+          <li>Antigravity CLI <code>agy</code> &gt;= 1.5, signed in with <code>agy login</code>, for Antigravity models inside OpenCode, Claude Code and Codex. Antigravity 2.0/IDE do not bundle <code>agy</code>; without it, ATool's panel files, conversations and OpenCode models inside Antigravity still work and <code>atool status</code> explains the limit.</li>
+          <li>Claude Desktop and the Codex App are optional; their bundled CLIs are discovered automatically.</li>
           <li>Linux: <code>secret-tool</code> from <code>libsecret-tools</code>, or <code>ANTIGRAVITY_CREDENTIAL_JSON</code>.</li>
           <li>No administrator rights required.</li>
         </ul>

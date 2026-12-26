@@ -3,6 +3,7 @@ import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { spawnPortable } from "../scripts/windows-shim.mjs"
+import { resolveClaudeBinary as findInstalledClaude } from "../scripts/atool-apps.mjs"
 
 export const CLAUDE_CODE_DELEGATE_TOOL = "claude_code_delegate"
 export const CLAUDE_DELEGATE_PERMISSION_MODES = ["acceptEdits", "auto", "plan", "manual", "dontAsk", "default"] as const
@@ -124,6 +125,9 @@ export function resolveClaudeBinary(env: NodeJS.ProcessEnv = process.env): strin
   for (const candidate of fallbacks) {
     if (isExecutable(candidate)) return candidate
   }
+  // Claude Desktop downloads a bundled Claude Code binary under %APPDATA%\Claude\claude-code.
+  const discovered = findInstalledClaude(env)
+  if (discovered) return discovered
   return process.platform === "win32" ? "claude.cmd" : "claude"
 }
 

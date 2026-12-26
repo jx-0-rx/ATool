@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // ATool cross-platform installer CLI (Windows, Linux, macOS).
-// Usage: node install.mjs [install|uninstall|check] [options]
+// Usage: node install.mjs [install|uninstall|check|link] [options]
 
 import { spawnSync } from "node:child_process"
 import fs from "node:fs"
@@ -9,7 +9,14 @@ import path from "node:path"
 import { fileURLToPath } from "node:url"
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url))
-const APP_SOURCE = path.join(SCRIPT_DIR, "app")
+// Repository/archive layout: <root>/install.mjs + <root>/app. Installed copy:
+// <config>/antigravity-local/install.mjs already lives next to the app files.
+const APP_SOURCE =
+  !fs.existsSync(path.join(SCRIPT_DIR, "app", "package.json")) &&
+  fs.existsSync(path.join(SCRIPT_DIR, "package.json")) &&
+  fs.existsSync(path.join(SCRIPT_DIR, "provider", "provider.mjs"))
+    ? SCRIPT_DIR
+    : path.join(SCRIPT_DIR, "app")
 const PROVIDER_REL = path.join("provider", "provider.mjs")
 /** Provider identifier handled by this plugin's OpenCode AI SDK hooks. */
 const PROVIDER_PACKAGE = "aisdk:antigravity-local"
@@ -21,13 +28,15 @@ const AGY_BRIDGE_PLUGIN_NAME = "atool-opencode-bridge"
 const CLAUDE_BRIDGE_PLUGIN_NAME = "atool-bridge"
 const IS_WIN = process.platform === "win32"
 const MIN_NODE_MAJOR = 18
+const CLI_LINK_STATE_FILE = "antigravity-cli.json"
 
 const help = `ATool cross-platform installer
 
 Usage:
-  node install.mjs install   [--config-dir PATH] [--transport direct|acp] [--native-only] [--no-reload]
+  node install.mjs install   [--config-dir PATH] [--transport direct|acp] [--native-only] [--no-reload] [--no-cli-link]
   node install.mjs uninstall [--config-dir PATH] [--no-reload]
   node install.mjs check     [--config-dir PATH]
+  node install.mjs link      [--config-dir PATH]
   node install.mjs gateway   [opencode-gateway.mjs options...]
   node install.mjs help
 
@@ -48,6 +57,7 @@ Options:
   --transport MODE    Set transport mode: acp (default, official agy acp) or direct (opt-in, OpenCode harness); preserves an existing mode when omitted
   --native-only       Skip optional Antigravity/Claude Code/Codex bridge plugins and skills
   --no-reload         Do not run "opencode reload" after install/uninstall
+  --no-cli-link       Do not create the "atool" command shortcut
   --help, -h          Show this help
 
 Environment:
@@ -840,27 +850,26 @@ function runCommand(command, args, options = {}) {
 }
 
 function checkOpenCodeAndAgy(noReload) {
-  const opencode = runCommand("opencode", ["--version"])
-  if (opencode.ok) {
-    const version = opencode.stdout.trim().split(/\r?\n/).at(-1) || ""
-    console.log(`[OK] OpenCode detected: ${version || "found"}`)
-    if (/^v?1\./.test(version)) {
+  const opencode = resolveOpenCodeCli()
+  if (opencode) {
+    console.log(`[OK] OpenCode detected: ${opencode.version || "found"}${opencode.desktop ? " (bundled with OpenCode Desktop)" : ""}`)
+    if (/^v?1\./.test(opencode.version)) {
       console.log("[!] OpenCode V2 is recommended (tested on 2.6.5).")
     }
     if (!noReload) {
-      const reload = runCommand("opencode", ["reload"], { timeoutMs: 30_000 })
+      const reload = runCommand(opencode.command, ["reload"], { timeoutMs: 30_000 })
       if (reload.ok) console.log("[OK] OpenCode reloaded.")
       else console.log("[!] Could not run 'opencode reload'; restart OpenCode.")
     }
   } else {
-    console.log("[!] 'opencode' was not found in PATH.")
+    console.log("[!] OpenCode was not found in PATH; install OpenCode V2 or its Desktop app.")
   }
 
   const agy = runCommand("agy", ["--version"])
   if (agy.ok) {
-    console.log(`[OK] agy detected: ${agy.stdout.trim().split(/\r?\n/).at(-1) || "found"}`)
+    console.log(`[OK] Antigravity CLI (agy) detected: ${agy.stdout.trim().split(/\r?\n/).at(-1) || "found"}`)
   } else {
-    console.log("[!] 'agy' was not found in PATH; install Antigravity CLI and sign in.")
+    console.log("[--] Antigravity CLI (agy) is not on PATH (optional). Antigravity 2.0/IDE still gets the ATool panel and conversations; Antigravity models in other apps need agy.")
   }
 }
 
@@ -872,6 +881,178 @@ function ensureAppSource() {
       `App content not found in ${APP_SOURCE}. Extract the complete ATool archive/repository first.`,
     )
   }
+}
+
+function cliBinDir(env = process.env) {
+  const home = env.USERPROFILE || env.HOME || os.homedir()
+  if (process.platform === "win32") {
+    const appData = env.APPDATA || path.join(home, "AppData", "Roaming")
+    const npmBin = path.join(appData, "npm")
+    if (fs.existsSync(npmBin)) return npmBin
+    const localAppData = env.LOCALAPPDATA || path.join(home, "AppData", "Local")
+    return path.join(localAppData, "Programs", "ATool", "bin")
+  }
+  return path.join(home, ".local", "bin")
+}
+
+function isDirOnPath(dir, env = process.env) {
+  const normalize = (value) => {
+    const resolved = path.resolve(String(value).replace(/^"|"$/g, ""))
+    return process.platform === "win32" ? resolved.toLowerCase() : resolved
+  }
+  const wanted = normalize(dir)
+  return String(env.PATH ?? env.Path ?? "")
+    .split(path.delimiter)
+    .filter(Boolean)
+    .some((entry) => normalize(entry) === wanted)
+}
+
+// Appends a directory to the user PATH on Windows (HKCU\Environment) with reg.exe.
+function addWindowsUserPath(dir, env = process.env) {
+  if (process.platform !== "win32" || env.ATOOL_NO_PATH_UPDATE === "1") return false
+  try {
+    const query = spawnSync("reg.exe", ["query", "HKCU\\Environment", "/v", "Path"], {
+      windowsHide: true,
+      timeout: 5000,
+      env,
+    })
+    let current = ""
+    if (query.status === 0 && query.stdout) {
+      const text = query.stdout.toString("utf8")
+      if (text.includes("\uFFFD")) return false
+      const line = text.split(/\r?\n/).find((item) => /^\s*Path\s+REG_/i.test(item))
+      if (line) {
+        const match = /^\s*Path\s+REG_[A-Z_]+\s+(.*)$/.exec(line.trim())
+        current = match ? match[1].trim() : ""
+      }
+    }
+    const parts = current
+      .split(";")
+      .map((entry) => entry.trim().replace(/^"|"$/g, ""))
+      .filter(Boolean)
+    const target = path.resolve(dir)
+    if (parts.some((entry) => entry.toLowerCase() === target.toLowerCase())) return true
+    const next = [...parts, target].join(";")
+    if (next.length > 30000) return false
+    const add = spawnSync(
+      "reg.exe",
+      ["add", "HKCU\\Environment", "/v", "Path", "/t", "REG_EXPAND_SZ", "/d", next, "/f"],
+      { windowsHide: true, timeout: 5000, env },
+    )
+    return add.status === 0
+  } catch {
+    return false
+  }
+}
+
+function installCliLink(target, configDir, options = {}) {
+  if (options.noCliLink || process.env.ATOOL_NO_CLI_LINK === "1") return { skipped: true }
+  const script = path.join(target, "scripts", "atool.mjs")
+  if (!fs.existsSync(script)) return { ok: false, error: `CLI script not found at ${script}` }
+  try {
+    const dir = cliBinDir()
+    fs.mkdirSync(dir, { recursive: true })
+    const win = process.platform === "win32"
+    const shim = path.join(dir, win ? "atool.cmd" : "atool")
+    const scriptPath = path.resolve(script)
+    const nodePath = path.resolve(process.execPath)
+    const content = win
+      ? `@echo off\r\n"${nodePath.replace(/%/g, "%%")}" "${scriptPath.replace(/%/g, "%%")}" %*\r\n`
+      : `#!/bin/sh\nexec "${nodePath.replace(/"/g, '\\"')}" "${scriptPath.replace(/"/g, '\\"')}" "$@"\n`
+    fs.writeFileSync(shim, content, { encoding: "utf8", mode: win ? undefined : 0o755 })
+    if (!win) {
+      try {
+        fs.chmodSync(shim, 0o755)
+      } catch {}
+    }
+    let onPath = isDirOnPath(dir)
+    let addedPath = false
+    if (!onPath && win) {
+      addedPath = addWindowsUserPath(dir)
+      onPath = addedPath
+    }
+    const stateFile = path.join(configDir, CLI_LINK_STATE_FILE)
+    fs.writeFileSync(
+      stateFile,
+      `${JSON.stringify({ version: 1, command: shim, binDir: dir, script: scriptPath, target: path.resolve(target), addedToPath: addedPath }, null, 2)}\n`,
+      "utf8",
+    )
+    return { ok: true, path: shim, binDir: dir, onPath, addedPath, stateFile }
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) }
+  }
+}
+
+function removeCliLink(configDir) {
+  const removed = []
+  const stateFile = path.join(configDir, CLI_LINK_STATE_FILE)
+  let state
+  try {
+    state = JSON.parse(fs.readFileSync(stateFile, "utf8"))
+  } catch {}
+  const candidates = []
+  if (state && typeof state.command === "string") candidates.push(state.command)
+  candidates.push(path.join(cliBinDir(), process.platform === "win32" ? "atool.cmd" : "atool"))
+  for (const candidate of new Set(candidates)) {
+    const base = path.basename(candidate)
+    if (base !== "atool" && base !== "atool.cmd") continue
+    try {
+      if (!fs.existsSync(candidate)) continue
+      const text = fs.readFileSync(candidate, "utf8")
+      if (!/atool\.mjs/i.test(text)) continue
+      fs.rmSync(candidate, { force: true })
+      removed.push(candidate)
+    } catch {}
+  }
+  try {
+    fs.rmSync(stateFile, { force: true })
+  } catch {}
+  return removed
+}
+
+function linkCli(options) {
+  const configDir = resolveConfigDir(options.configDir)
+  const target = path.join(configDir, "antigravity-local")
+  if (!fs.existsSync(path.join(target, "scripts", "atool.mjs"))) {
+    throw new Error(`ATool is not installed at ${target}. Run install first.`)
+  }
+  const result = installCliLink(target, configDir, options)
+  if (result.skipped) {
+    console.log("[--] CLI command skipped (ATOOL_NO_CLI_LINK=1 or --no-cli-link).")
+    return
+  }
+  if (!result.ok) throw new Error(`Could not create the atool command: ${result.error}`)
+  console.log(`[OK] atool command: ${result.path}`)
+  if (result.addedPath) {
+    console.log(`[OK] Added ${result.binDir} to your user PATH. Open a new terminal to use "atool".`)
+  } else if (!result.onPath) {
+    console.log(`[!] Add ${result.binDir} to PATH to run "atool" from any terminal.`)
+  }
+}
+
+function resolveOpenCodeCli() {
+  const direct = runCommand("opencode", ["--version"])
+  if (direct.ok) return { command: "opencode", version: direct.stdout.trim().split(/\r?\n/).at(-1) || "found", desktop: false }
+  const home = process.env.USERPROFILE || process.env.HOME || os.homedir()
+  const localAppData = process.env.LOCALAPPDATA || path.join(home, "AppData", "Local")
+  const bundledCandidates =
+    process.platform === "win32"
+      ? [path.join(localAppData, "Programs", "ai.opencode.desktop", "opencode-cli.exe")]
+      : process.platform === "darwin"
+        ? ["/Applications/OpenCode.app/Contents/MacOS/opencode-cli", "/Applications/OpenCode.app/Contents/Resources/opencode-cli"]
+        : [path.join(home, ".local", "bin", "opencode"), "/usr/local/bin/opencode", "/opt/opencode/opencode"]
+  for (const bundled of bundledCandidates) {
+    if (!fs.existsSync(bundled)) continue
+    const result = runCommand(bundled, ["--version"])
+    if (result.ok) {
+      return {
+        command: bundled,
+        version: result.stdout.trim().split(/\r?\n/).at(-1) || "found",
+        desktop: process.platform === "win32" && /ai\.opencode\.desktop/i.test(bundled),
+      }
+    }
+  }
+  return undefined
 }
 
 function install(options) {
@@ -905,6 +1086,10 @@ function install(options) {
   } catch {}
   if (fs.existsSync(target)) fs.rmSync(target, { recursive: true, force: true })
   fs.cpSync(APP_SOURCE, target, { recursive: true })
+  try {
+    // Lets the installed CLI run check/link/uninstall through this same installer.
+    fs.copyFileSync(fileURLToPath(import.meta.url), path.join(target, "install.mjs"))
+  } catch {}
 
   const providerPath = path.join(target, PROVIDER_REL)
   if (!fs.existsSync(providerPath)) throw new Error(`The provider was not copied to ${providerPath}`)
@@ -1035,6 +1220,15 @@ function install(options) {
   )
   syncTuiCliPlugin(configDir, target, "install")
 
+  const cliLink = installCliLink(target, configDir, options)
+  if (cliLink.ok) {
+    console.log(`[OK] atool command: ${cliLink.path}`)
+    if (cliLink.addedPath) console.log(`[OK] Added ${cliLink.binDir} to your user PATH. Open a new terminal to use "atool".`)
+    else if (!cliLink.onPath) console.log(`[!] Add ${cliLink.binDir} to PATH to run "atool" from any terminal.`)
+  } else if (cliLink.error) {
+    console.log(`[!] Could not create the atool command (${cliLink.error}). Run "node install.mjs link" to retry.`)
+  }
+
   checkOpenCodeAndAgy(options.noReload)
 
   console.log("")
@@ -1079,6 +1273,8 @@ function uninstall(options) {
   const target = path.join(configDir, "antigravity-local")
 
   console.log("== ATool - Uninstall Antigravity from OpenCode ==")
+  const removedCli = removeCliLink(configDir)
+  if (removedCli.length > 0) console.log(`[OK] atool command removed: ${removedCli.join(", ")}`)
   removeChatGptPlan(target, configPath)
 
   if (fs.existsSync(configPath)) {
@@ -1244,12 +1440,19 @@ function check(options) {
 
   console.log("== ATool - Diagnostics (antigravity provider + companion plugin) ==")
 
-  const opencodeVersion = runCommand("opencode", ["--version"])
-  const hasOpenCode = opencodeVersion.ok
+  const opencodeInfo = resolveOpenCodeCli()
+  const hasOpenCode = Boolean(opencodeInfo)
   if (hasOpenCode) {
-    console.log(`[OK] OpenCode: ${opencodeVersion.stdout.trim().split(/\r?\n/).at(-1) || "found"}`)
+    console.log(`[OK] OpenCode: ${opencodeInfo.version || "found"}${opencodeInfo.desktop ? " (bundled with OpenCode Desktop)" : ""}`)
   } else {
-    console.log("[!] opencode is not in PATH.")
+    console.log("[!] OpenCode was not found in PATH or its Desktop app.")
+  }
+  try {
+    const cliState = JSON.parse(fs.readFileSync(path.join(configDir, CLI_LINK_STATE_FILE), "utf8"))
+    if (cliState?.command && fs.existsSync(cliState.command)) console.log(`[OK] atool command: ${cliState.command}`)
+    else console.log('[!] atool command is not linked; run "node install.mjs link".')
+  } catch {
+    console.log('[!] atool command is not linked; run "node install.mjs link".')
   }
 
   if (fs.existsSync(configPath)) {
@@ -1502,7 +1705,7 @@ function check(options) {
 }
 
 function parseArgs(argv) {
-  const options = { command: undefined, configDir: undefined, transport: undefined, noReload: false, nativeOnly: false, help: false }
+  const options = { command: undefined, configDir: undefined, transport: undefined, noReload: false, nativeOnly: false, noCliLink: false, help: false }
   const args = [...argv]
   if (args.length > 0 && !args[0].startsWith("-")) {
     options.command = args.shift()
@@ -1515,6 +1718,8 @@ function parseArgs(argv) {
       options.noReload = true
     } else if (arg === "--native-only") {
       options.nativeOnly = true
+    } else if (arg === "--no-cli-link") {
+      options.noCliLink = true
     } else if (arg === "--config-dir") {
       const value = args.shift()
       if (!value) throw new Error("--config-dir requires a path")
@@ -1575,6 +1780,7 @@ export function main(argv = process.argv.slice(2)) {
     if (options.command === "install") install(options)
     else if (options.command === "uninstall") uninstall(options)
     else if (options.command === "check") check(options)
+    else if (options.command === "link") linkCli(options)
     else {
       console.error(`Unknown command: ${options.command}`)
       console.error("")
