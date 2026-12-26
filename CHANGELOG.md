@@ -2,6 +2,12 @@
 
 All notable changes to ATool are documented in this file.
 
+## [0.6.2] - 2026-12-26
+
+### Fixed
+
+- **Symlinked entrypoints on macOS and Unix**: `atool` (`app/scripts/atool.mjs`) and the installer (`install.mjs`) now compare real paths with `fs.realpathSync` when deciding whether they were invoked directly. The installed CLI and installer work when started through a symlinked directory (for example `/var` -> `/private/var` on macOS or a symlinked config folder), instead of silently exiting without running. The CLI smoke test covers symlinked entrypoints on Unix/macOS.
+
 ## [0.6.1] - 2026-12-26
 
 ### Added

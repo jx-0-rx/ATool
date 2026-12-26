@@ -1792,7 +1792,18 @@ export function main(argv = process.argv.slice(2)) {
   }
 }
 
-// Allow importing helpers in tests without running the CLI.
-const invokedDirectly =
-  process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url))
-if (invokedDirectly) main()
+// Allow importing helpers in tests without running the CLI. Compare real paths
+// so symlinked install/shortcut directories (for example /var -> /private/var
+// on macOS) still recognize the entrypoint.
+function isEntrypoint() {
+  if (!process.argv[1]) return false
+  const self = fileURLToPath(import.meta.url)
+  try {
+    const entry = fs.realpathSync(process.argv[1])
+    const realSelf = fs.realpathSync(self)
+    return process.platform === "win32" ? entry.toLowerCase() === realSelf.toLowerCase() : entry === realSelf
+  } catch {
+    return path.resolve(process.argv[1]) === path.resolve(self)
+  }
+}
+if (isEntrypoint()) main()

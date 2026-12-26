@@ -315,7 +315,16 @@ test("atool installs, links, updates, rolls back, bootstraps and uninstalls offl
   fs.rmSync(shim, { force: true })
   result = await runCli([path.join(target, "scripts", "atool.mjs"), "link", "--config-dir", cfg], env)
   assert.equal(result.status, 0, result.output)
-  assert.ok(fs.existsSync(shim))
+  assert.ok(fs.existsSync(shim), `link did not recreate the CLI shim at ${shim}:\n${result.output}`)
+  // Entrypoints invoked through a symlinked directory must still run (macOS
+  // /var -> /private/var, symlinked config folders, etc.).
+  if (process.platform !== "win32") {
+    const linkedCfg = path.join(work, "config-link")
+    fs.symlinkSync(cfg, linkedCfg, "dir")
+    result = await runCli([path.join(linkedCfg, "antigravity-local", "scripts", "atool.mjs"), "version"], env)
+    assert.equal(result.status, 0, result.output)
+    assert.ok(result.stdout.includes(`ATool CLI v${repoVersion}`), result.output)
+  }
   result = runShim(shim, ["version"], env)
   assert.equal(result.status, 0, result.stderr)
   assert.ok(result.stdout.includes(`ATool CLI v${repoVersion}`), result.stdout)
