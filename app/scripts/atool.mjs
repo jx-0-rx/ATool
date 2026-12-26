@@ -507,8 +507,17 @@ export async function main(argv = process.argv.slice(2)) {
   }
 }
 
-const invokedDirectly = process.argv[1] && path.resolve(process.argv[1]) === path.resolve(SCRIPT_FILE)
-if (invokedDirectly) {
+function isEntrypoint() {
+  if (!process.argv[1]) return false
+  try {
+    const entry = fs.realpathSync(process.argv[1])
+    const self = fs.realpathSync(SCRIPT_FILE)
+    return process.platform === "win32" ? entry.toLowerCase() === self.toLowerCase() : entry === self
+  } catch {
+    return path.resolve(process.argv[1]) === path.resolve(SCRIPT_FILE)
+  }
+}
+if (isEntrypoint()) {
   main().then((code) => {
     if (typeof code === "number" && code !== 0) process.exitCode = code
   })
