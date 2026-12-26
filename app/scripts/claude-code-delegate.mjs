@@ -8,6 +8,7 @@ import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { spawnPortable } from "./windows-shim.mjs"
+import { resolveClaudeBinary as findInstalledClaude } from "./atool-apps.mjs"
 
 const MAX_DEPTH = 4
 const PERMISSION_MODES = new Set(["acceptEdits", "auto", "plan", "manual", "dontAsk", "default"])
@@ -162,6 +163,9 @@ function resolveClaudeBinary(env = process.env) {
   for (const candidate of fallbacks) {
     if (isExecutable(candidate)) return candidate
   }
+  // Claude Desktop downloads a bundled Claude Code binary under %APPDATA%\Claude\claude-code.
+  const discovered = findInstalledClaude(env)
+  if (discovered) return discovered
   return process.platform === "win32" ? "claude.cmd" : "claude"
 }
 

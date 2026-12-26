@@ -36,6 +36,7 @@ const required = [
   "demo/opencode/README.md",
   "install-online.ps1",
   "install-online.sh",
+  "atool-bootstrap.mjs",
   "llms.txt",
   "agent-install.md",
   "intro.svg",
@@ -134,6 +135,7 @@ check(game.includes("<canvas") && game.includes("requestAnimationFrame") && game
 check(sh.includes("ATOOL_TRANSPORT") && sh.includes('--transport "$ATOOL_TRANSPORT"'), "docs/install-online.sh must forward ATOOL_TRANSPORT");
 check(ps1.includes("$env:ATOOL_TRANSPORT") && ps1.includes('"--transport", $env:ATOOL_TRANSPORT'), "docs/install-online.ps1 must forward ATOOL_TRANSPORT");
 check(js.includes("ATOOL_TRANSPORT") && js.includes("ATOOL_CONFIG_DIR"), "install configurator must generate env-based online commands");
+check(js.includes("atool-bootstrap.mjs") && js.includes('method === "cli"'), "install configurator must offer the cross-shell atool CLI bootstrap");
 
 // ---- Real OpenCode UI demo (static bundle + in-browser mock backend) ----
 const openCodeIndex = read("demo/opencode/index.html");

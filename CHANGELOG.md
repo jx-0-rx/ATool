@@ -4,6 +4,16 @@ All notable changes to ATool are documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **Unified `atool` CLI and Node.js-only bootstrap** (`atool.mjs`, `app/scripts/atool.mjs`, `atool-update.mjs`, `atool-archive.mjs`, `atool-apps.mjs`, `atool-bootstrap.mjs` -> `docs/atool-bootstrap.mjs`):
+  - Commands: `install`, `update [--check] [--tag TAG] [--force]`, `rollback [--list]`, `uninstall`, `link`, `status [--json]`, `doctor`, `launch <opencode|antigravity|ide|claude|codex|agy>`, `models [--json]`, `gateway ...`, `conversations ...`, `login <agy|chatgpt>`, `version` and `help`.
+  - `atool update` requires the release `ATool-<tag>.sha256` asset, verifies SHA-256, extracts `ATool.zip`/`ATool.tar.gz` in pure Node.js (no PowerShell, `tar.exe` or `unzip`), validates `app/package.json` against the release version, keeps up to three backups (with `atool rollback`) and restores the previous install if the bundled installer fails. Release URLs must use HTTPS (loopback HTTP is allowed only for testing), redirects are manual with a five-hop limit and credentials are stripped across origins.
+  - The Node.js-only bootstrap (`app/scripts/atool-bootstrap.mjs` -> `docs/atool-bootstrap.mjs`) installs the latest release and works from `cmd.exe`/PowerShell/Linux/macOS via `curl` (or `curl.exe`) + `node` with no shell-specific installer. `atool install` from an installed copy reinstalls the latest release. `install.mjs` now copies itself to `<config>/antigravity-local/install.mjs`, supports `install.mjs link`, and creates the `atool` command (`atool.cmd` in `%APPDATA%\npm` or `%LOCALAPPDATA%\Programs\ATool\bin`, adding it to `HKCU\Environment\Path` on Windows when missing; `~/.local/bin/atool` on Unix). `--no-cli-link`/`ATOOL_NO_CLI_LINK=1` skips the shortcut, and `uninstall` removes it.
+  - Pure-JS ZIP/TAR.GZ archive extractor (`app/scripts/atool-archive.mjs`) also replaces the PowerShell/tar/unzip extraction in `app/src/update.ts`; rejects traversal paths, absolute paths, symlinks/hardlinks, encrypted ZIPs, oversized entries and ZIP64.
+  - `atool status` / `atool doctor` detect apps installed as desktop bundles even when not on `PATH`: OpenCode Desktop `opencode-cli`, Claude Desktop's bundled `claude.exe` (also used by `claude-code-delegate`, `claude-launch`, conversations), the Codex App / Windows Store `codex.exe` (also used by `codex-runtime`, `codex-delegate`, conversations) and Antigravity 2.0/IDE paths. `atool` reports the honest capability split: Antigravity models in OpenCode/Claude Code/Codex still require the official `agy` CLI (Antigravity 2.0/IDE ship no CLI/ACP equivalent), while ATool's plugin/panel files, conversations and OpenCode models inside Antigravity work without `agy`.
+- **CLI regression coverage**: `.github/scripts/smoke-cli.mjs` tests ZIP/TAR.GZ extraction and rejection rules, version/checksum helpers, desktop-bundle discovery, and an offline end-to-end mock release flow (install, `link`, shim, `status --json`, `doctor`, update, checksum mismatch refusal, rollback, bootstrap, uninstall); wired into `.github/workflows/validate.yml` on Ubuntu, Windows and macOS. `app/package.json`, `docs/llms.txt`, `docs/agent-install.md`, `README.md`, `AGENTS.md` and the website document the CLI and desktop-app matrix.
+
 ### Fixed
 
 - **Security hardening from the v0.6.0 review**:

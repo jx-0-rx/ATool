@@ -11,6 +11,7 @@ ATool is an unofficial community project, not affiliated with Google or OpenCode
 - Latest release: https://github.com/jx-0-rx/ATool/releases/latest
 - Windows ZIP: https://github.com/jx-0-rx/ATool/releases/latest/download/ATool.zip
 - Unix TAR.GZ: https://github.com/jx-0-rx/ATool/releases/latest/download/ATool.tar.gz
+- Unified CLI bootstrap (Node.js only, any shell): https://jx-0-rx.github.io/ATool/atool-bootstrap.mjs
 - Windows online installer: https://jx-0-rx.github.io/ATool/install-online.ps1
 - Linux/macOS online installer: https://jx-0-rx.github.io/ATool/install-online.sh
 - Agent installation guide: https://jx-0-rx.github.io/ATool/agent-install.md
@@ -22,28 +23,47 @@ ATool is an unofficial community project, not affiliated with Google or OpenCode
 ## Requirements
 
 - Windows, Linux or macOS
-- Node.js 18 or newer (used by the installer and the Google login helper)
-- OpenCode V2 (tested with 2.6.5; Desktop GUI validated with OpenCode 2.6.6 + OpenCode Desktop 1.1.1)
+- Node.js 18 or newer (used by the `atool` CLI, bootstrap, installer and Google login helper)
+- OpenCode V2 (tested with 2.6.5; Desktop GUI validated with OpenCode 2.6.6 + OpenCode Desktop 1.1.1). `atool` also discovers the `opencode-cli` bundled with OpenCode Desktop when `opencode` is not on `PATH`
 - OpenCode Desktop (optional): native GUI plugin via `./gui-experimental` (Rune contract 1.22)
-- Antigravity CLI `agy` >= 1.5.x on `PATH`, signed in (`agy login --status` returns success). ATool detects and displays the installed `agy` version at runtime (validated against a recent release) and uses it in Direct/model-catalog User-Agent headers; `1.5.x` is the minimum requirement, not a fixed version
+- Antigravity CLI `agy` >= 1.5.x, signed in (`agy login --status` returns success). It is **required for Antigravity models inside OpenCode, Claude Code and Codex** and for Antigravity-to-OpenCode/Claude delegation. It is **not** required for the ATool plugin/panel files, conversations, or OpenCode models inside Antigravity 2.0/IDE. Antigravity 2.0 and Antigravity IDE do not bundle `agy` and their language server has no CLI/ACP mode; `atool status` prints this capability split explicitly. ATool detects and displays the installed `agy` version at runtime (validated against a recent release) and uses it in Direct/model-catalog User-Agent headers; `1.5.x` is the minimum requirement, not a fixed version
 - On Linux, `secret-tool` from `libsecret-tools` is used to read the `agy` credential (or set `ANTIGRAVITY_CREDENTIAL_JSON`)
+- Claude Desktop and the Codex App are optional: their bundled CLIs (`claude.exe`, Store `codex.exe`) are discovered automatically when the standalone CLI is not on `PATH`
 - No administrator rights required
 
 ## Install (recommended for AI agents)
 
-**Windows PowerShell:**
+The unified `atool` CLI installs, updates, rolls back, diagnoses and launches everything. Install it from a repository clone/archive with `node atool.mjs install`, or bootstrap a release with Node.js only (no PowerShell, `tar.exe` or `unzip`):
 
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://jx-0-rx.github.io/ATool/install-online.ps1 | iex"
+**Windows (`cmd.exe` or PowerShell, using built-in `curl.exe`):**
+
+```bat
+curl.exe -fsSL https://jx-0-rx.github.io/ATool/atool-bootstrap.mjs -o atool-bootstrap.mjs
+node atool-bootstrap.mjs
 ```
 
 **Linux / macOS:**
 
 ```bash
-curl -fsSL https://jx-0-rx.github.io/ATool/install-online.sh | bash
+curl -fsSL https://jx-0-rx.github.io/ATool/atool-bootstrap.mjs -o atool-bootstrap.mjs
+node atool-bootstrap.mjs
 ```
 
-The bootstrap downloads the latest release archive (`ATool.zip` on Windows, `ATool.tar.gz` on Unix), extracts it to a temporary folder, runs the cross-platform `install.mjs`, and removes temporary files.
+The bootstrap downloads the latest GitHub release, requires its SHA-256 checksum asset, extracts `ATool.zip` or `ATool.tar.gz` in pure Node.js, runs `install.mjs` and leaves the `atool` command ready. Forward installer options directly: `--config-dir PATH`, `--transport acp|direct`, `--native-only`, `--no-reload`, `--no-cli-link`.
+
+**Shell one-liners (optional; same installer):**
+
+Windows PowerShell:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://jx-0-rx.github.io/ATool/install-online.ps1 | iex"
+```
+
+Linux / macOS:
+
+```bash
+curl -fsSL https://jx-0-rx.github.io/ATool/install-online.sh | bash
+```
 
 Manual alternative (from an extracted archive or repository clone):
 
@@ -54,28 +74,54 @@ node install.mjs install
 # Linux/macOS: bash install.sh
 ```
 
+The installer backs up `opencode.json`/`opencode.jsonc`, installs `app/` (including the Desktop `gui/` part) to `<config>/antigravity-local`, links the package into `<config>/node_modules/opencode-antigravity-local`, copies `install.mjs` into the installed folder, and creates the `atool` command (`atool.cmd` in `%APPDATA%\npm` or `%LOCALAPPDATA%\Programs\ATool\bin` with user PATH update on Windows; `~/.local/bin/atool` on Unix). `--no-cli-link` or `ATOOL_NO_CLI_LINK=1` skips the shortcut.
+
+## atool CLI
+
+```
+atool install [options]                 Install or repair (installed copy reinstalls latest release)
+atool update [--check] [--tag TAG] [--force]
+atool rollback [--list]                 Restore latest backup or list backups
+atool uninstall [options]               Remove ATool, plugins, install folder and atool command
+atool link                              Recreate the atool command
+atool status [--json]                   Detected apps, connections and capability split
+atool doctor                            Status plus detailed installer checks
+atool launch <opencode|antigravity|ide|claude|codex|agy> [args...]
+atool models [--json]                   Models visible in each app
+atool gateway [opencode-gateway options...]
+atool conversations [...]               list/read/export/import/send/sync across four apps
+atool login <agy|chatgpt>
+```
+
+`atool update` requires the release checksum, extracts in pure JS, validates `app/package.json` against the release tag, backs up the installed app (up to 3), runs the bundled installer with `--no-reload`, and restores the backup if installation fails. `atool rollback` restores the newest backup. `atool` discovers desktop-bundled CLIs: OpenCode Desktop `opencode-cli`, Claude Desktop `claude.exe`, Codex App `codex.exe`/Windows Store package, Antigravity 2.0 and Antigravity IDE. Antigravity 2.0/IDE still cannot supply `antigravity/*` models without `agy`.
+
 ## Verify after install
 
 ```bash
+atool status
+atool doctor
 opencode models
 opencode run -m "antigravity/gemini-helium" "Reply with OK"
 opencode api post "/api/rpc/antigravity-local/status?location[directory]=." --data '{"input":{}}'
 ```
 
-Expected: `antigravity/*` models are listed (which models appear depends on the Antigravity plan), the prompt footer shows the active `Direct` or `ACP` mode, and TUI commands `/agy-mode`, `/agy-task`, `/agy-import`, `/agy-sync`, `/agy-usage`, `/agy-stats`, `/agy-status`, `/agy-reload`, `/agy-update`, `/agy-ui` and `/agy-sidebar` are available. In OpenCode Desktop, approve the **ATool** plugin once (it requests only `server-rpc`), then look for the titlebar pill, composer control, ATool panel, Home card and Settings -> ATool page. From a repository clone or extracted archive, `node install.mjs check` (or `check.ps1` / `check.sh`) adds local diagnostics, including whether the Desktop GUI package link is present.
+Expected: `atool status` lists detected apps, installed version, connections and which capabilities need `agy`; `opencode models` lists `antigravity/*` models (availability depends on the Antigravity plan; requires `agy`). The prompt footer shows the active `Direct` or `ACP` mode, and TUI commands `/agy-mode`, `/agy-task`, `/agy-import`, `/agy-sync`, `/agy-usage`, `/agy-stats`, `/agy-status`, `/agy-reload`, `/agy-update`, `/agy-ui` and `/agy-sidebar` are available. In OpenCode Desktop, approve the **ATool** plugin once (it requests only `server-rpc`), then look for the titlebar pill, composer control, ATool panel, Home card and Settings -> ATool page.
 
 ## Uninstall
 
 ```bash
-node install.mjs uninstall
+atool uninstall
+# or from a repository/archive: node install.mjs uninstall
 # or: uninstall.ps1 (Windows) / uninstall.sh (Linux/macOS)
 ```
 
-The TUI equivalent is `/agy-update uninstall` (RPC `antigravity-local/uninstallAtool`); it removes the provider/plugin entries, `cli.json` registration, Desktop GUI package link, installed folder and runtime sidecars while keeping local update backups and `antigravity-update.log`.
+`atool uninstall` also removes the `atool` command. The TUI equivalent is `/agy-update uninstall` (RPC `antigravity-local/uninstallAtool`); it removes the provider/plugin entries, `cli.json` registration, Desktop GUI package link, installed folder and runtime sidecars while keeping local update backups and `antigravity-update.log`.
 
 ## CLI options and environment
 
-- `node install.mjs install|uninstall|check [--config-dir PATH] [--transport direct|acp] [--no-reload]`
+- `atool install|uninstall|check|link [--config-dir PATH] [--transport direct|acp] [--no-reload] [--no-cli-link]`
+- `atool update [--check] [--tag TAG] [--force] [--json for --check]` uses `ATOOL_RELEASE_API_URL` only for testing (HTTPS except loopback) and `GITHUB_TOKEN`/`GH_TOKEN` for rate limits
+- `node install.mjs install|uninstall|check|link [--config-dir PATH] [--transport direct|acp] [--no-reload] [--no-cli-link]`
 - `node install.mjs gateway [opencode-gateway.mjs options...]`: forward to `app/scripts/opencode-gateway.mjs` (local gateway or direct Native Mode; see "Direct Native Mode" and "OpenCode models inside Antigravity" below). `node install.mjs check` reports the installed gateway script and an active Antigravity gateway configuration. `node install.mjs install --native-only` skips the optional Antigravity/Claude Code bridge plugins and skills (the OpenCode provider/Desktop GUI stays installed); uninstall also removes ATool-owned direct Antigravity configs/env and restores Claude Code direct settings.
 - `OPENCODE_CONFIG_DIR` / `ATOOL_CONFIG_DIR`: override OpenCode config directory
 - `ANTIGRAVITY_CREDENTIAL_JSON`: override the `agy` keychain credential (JSON)

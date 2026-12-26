@@ -18,7 +18,7 @@ function run(args) {
     cwd: ROOT,
     encoding: "utf8",
     windowsHide: true,
-    env: { ...process.env, HOME: fakeHome, USERPROFILE: fakeHome, APPDATA: path.join(fakeHome, "AppData", "Roaming") },
+    env: { ...process.env, HOME: fakeHome, USERPROFILE: fakeHome, APPDATA: path.join(fakeHome, "AppData", "Roaming"), ATOOL_NO_CLI_LINK: "1" },
   })
   if (result.status !== 0) {
     throw new Error(`install.mjs ${args.join(" ")} failed (${result.status}):\n${result.stdout}\n${result.stderr}`)

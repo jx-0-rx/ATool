@@ -5,7 +5,8 @@ import os from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { defaultConfigPath, readConfigFile } from "./mode.ts"
-import { resolveNodeBinary, resolvePowerShell } from "./runtime.ts"
+import { resolveNodeBinary } from "./runtime.ts"
+import { extractArchive } from "../scripts/atool-archive.mjs"
 
 export const DEFAULT_RELEASE_API_URL = "https://api.github.com/repos/jx-0-rx/ATool/releases/latest"
 export const DEFAULT_RELEASE_TAG_API_URL = "https://api.github.com/repos/jx-0-rx/ATool/releases/tags"
@@ -889,76 +890,16 @@ export async function downloadLatestUpdate(options: UpdateOptions = {}): Promise
   return pending
 }
 
-function quotePowerShell(value: string): string {
-  return `'${String(value).replace(/'/g, "''")}'`
-}
-
-function runExtractCommand(
-  spawn: typeof spawnSync,
-  command: string,
-  args: readonly string[],
-): { ok: boolean; detail: string; missing: boolean } {
-  const result = spawn(command, [...args], {
-    encoding: "utf8",
-    timeout: 90_000,
-    windowsHide: true,
-    stdio: ["ignore", "pipe", "pipe"],
-  })
-  const error = result.error as NodeJS.ErrnoException | undefined
-  const stderr = typeof result.stderr === "string" ? result.stderr.trim() : ""
-  const stdout = typeof result.stdout === "string" ? result.stdout.trim() : ""
-  return {
-    ok: !error && result.status === 0,
-    detail: stderr || stdout || (error ? error.message : `exit ${String(result.status)}`),
-    missing: Boolean(error && error.code === "ENOENT"),
-  }
-}
-
 export function extractUpdateArchive(
   archivePath: string,
   destination: string,
-  options: { readonly platform?: NodeJS.Platform; readonly spawn?: typeof spawnSync } = {},
+  _options: { readonly platform?: NodeJS.Platform; readonly spawn?: typeof spawnSync } = {},
 ): void {
-  fs.mkdirSync(destination, { recursive: true })
-  const spawn = options.spawn ?? spawnSync
-  const platform = options.platform ?? process.platform
-  const isZip = archivePath.toLowerCase().endsWith(".zip")
-
-  if (platform === "win32") {
-    let lastError = ""
-    for (const tar of ["tar.exe", "tar"]) {
-      const result = runExtractCommand(spawn, tar, ["-xf", archivePath, "-C", destination])
-      if (result.ok) return
-      if (result.missing) continue
-      lastError = result.detail
-      break
-    }
-    const powershell = resolvePowerShell() ?? "powershell.exe"
-    const script =
-      "$ErrorActionPreference='Stop'; " +
-      `Expand-Archive -LiteralPath ${quotePowerShell(archivePath)} -DestinationPath ${quotePowerShell(destination)} -Force`
-    const result = runExtractCommand(spawn, powershell, [
-      "-NoProfile",
-      "-NonInteractive",
-      "-ExecutionPolicy",
-      "Bypass",
-      "-Command",
-      script,
-    ])
-    if (result.ok) return
-    throw new Error(`Could not extract ${path.basename(archivePath)}: ${result.detail || lastError || "unknown error"}`)
-  }
-
-  if (isZip) {
-    const unzip = runExtractCommand(spawn, "unzip", ["-q", archivePath, "-d", destination])
-    if (unzip.ok) return
-    const tar = runExtractCommand(spawn, "tar", ["-xf", archivePath, "-C", destination])
-    if (tar.ok) return
-    throw new Error(`Could not extract ${path.basename(archivePath)}: ${unzip.detail || tar.detail || "unknown error"}`)
-  }
-  const result = runExtractCommand(spawn, "tar", ["-xzf", archivePath, "-C", destination])
-  if (!result.ok) {
-    throw new Error(`Could not extract ${path.basename(archivePath)}: ${result.detail || "unknown error"}`)
+  // Pure Node extraction: no PowerShell, tar.exe or unzip dependency.
+  try {
+    extractArchive(archivePath, destination)
+  } catch (error) {
+    throw new Error(`Could not extract ${path.basename(archivePath)}: ${error instanceof Error ? error.message : String(error)}`)
   }
 }
 

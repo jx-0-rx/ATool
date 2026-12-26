@@ -381,7 +381,7 @@ After the tool returns, verify the game files exist and reply with the tool's an
       terminal: [],
       install: {
         os: "windows",
-        method: "online",
+        method: "cli",
         transport: "current",
         configDir: "",
         checklist: { install: false, models: false, desktop: false, settings: false, tos: false },
@@ -856,7 +856,7 @@ After the tool returns, verify the game files exist and reply with the tool's an
       if (saved.install && typeof saved.install === "object") {
         const i = saved.install;
         if (["windows", "linux", "macos"].includes(i.os)) state.install.os = i.os;
-        if (["online", "git", "archive"].includes(i.method)) state.install.method = i.method;
+        if (["cli", "online", "git", "archive"].includes(i.method)) state.install.method = i.method;
         if (["current", "acp", "direct"].includes(i.transport)) state.install.transport = i.transport;
         if (typeof i.configDir === "string") state.install.configDir = i.configDir.slice(0, 160);
         if (i.checklist && typeof i.checklist === "object") {
@@ -2362,6 +2362,13 @@ After the tool returns, verify the game files exist and reply with the tool's an
     const shQuote = (v) => `'${String(v).replace(/'/g, "'\\''")}'`;
     const winFlags = `${cfg ? ` --config-dir "${cfg.replace(/"/g, '\\"')}"` : ""}${i.transport !== "current" ? ` --transport ${i.transport}` : ""}`;
     const unixFlags = `${cfg ? ` --config-dir ${shQuote(cfg)}` : ""}${i.transport !== "current" ? ` --transport ${i.transport}` : ""}`;
+    if (i.method === "cli") {
+      const flags = i.os === "windows" ? winFlags : unixFlags;
+      const download = i.os === "windows"
+        ? "curl.exe -fsSL https://jx-0-rx.github.io/ATool/atool-bootstrap.mjs -o atool-bootstrap.mjs"
+        : "curl -fsSL https://jx-0-rx.github.io/ATool/atool-bootstrap.mjs -o atool-bootstrap.mjs";
+      return `${download}\nnode atool-bootstrap.mjs${flags}`;
+    }
     if (i.method === "online") {
       if (i.os === "windows") {
         const env = [];
@@ -2397,7 +2404,9 @@ After the tool returns, verify the game files exist and reply with the tool's an
       const i = state.install;
       const hasOnlineOptions = i.transport !== "current" || i.configDir.trim() !== "";
       note.textContent =
-        i.method === "online"
+        i.method === "cli"
+          ? "The atool bootstrap uses Node.js only (no PowerShell, tar.exe or unzip): it downloads the latest release, requires and verifies its SHA-256 checksum, extracts the archive in pure JavaScript, installs ATool and leaves the atool command ready. Works from cmd.exe, PowerShell, Linux and macOS; change the transport later with atool or /agy-mode."
+          : i.method === "online"
           ? hasOnlineOptions
             ? `The one-line script receives your choices as environment variables (${[i.transport !== "current" ? `ATOOL_TRANSPORT=${i.transport}` : "", i.configDir.trim() ? "ATOOL_CONFIG_DIR" : ""].filter(Boolean).join(" + ")}), so this exact command installs with those options. Change the transport later with /agy-mode or the Desktop pill.`
             : "The one-line installer needs no flags. Pick a transport or custom config directory to pass them as environment variables, or change the mode later with /agy-mode or the Desktop pill."
@@ -2649,7 +2658,7 @@ After the tool returns, verify the game files exist and reply with the tool's an
       renderInstall();
     },
     "install-method": (d) => {
-      state.install.method = ["online", "git", "archive"].includes(d.method) ? d.method : "online";
+      state.install.method = ["cli", "online", "git", "archive"].includes(d.method) ? d.method : "cli";
       savePersisted();
       renderInstall();
     },

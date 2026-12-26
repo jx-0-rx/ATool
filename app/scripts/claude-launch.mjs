@@ -13,6 +13,7 @@ import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { spawnPortable } from "./windows-shim.mjs"
+import { resolveClaudeBinary as findInstalledClaude } from "./atool-apps.mjs"
 
 // `.invalid` never resolves, so a Claude Code version that ignored the socket
 // would fail instead of sending the session somewhere else.
@@ -44,8 +45,10 @@ export function resolveClaudeBinary(env = process.env) {
   const windows = process.platform === "win32"
   const names = windows ? ["claude.exe", "claude.cmd"] : ["claude"]
   const found = [...onPath(names, env), path.join(os.homedir(), ".local", "bin", names[0])].find(isFile)
-  if (!found) throw new Error("Claude Code was not found. Install it, or set ATOOL_CLAUDE_BIN.")
-  return found
+  if (found) return found
+  const installed = findInstalledClaude(env)
+  if (installed) return installed
+  throw new Error("Claude Code was not found. Install Claude Code or Claude Desktop, or set ATOOL_CLAUDE_BIN.")
 }
 
 function resolveBun(env) {
