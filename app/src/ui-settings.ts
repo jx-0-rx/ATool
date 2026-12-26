@@ -17,6 +17,9 @@ export type SidebarVisibility = (typeof SIDEBAR_VISIBILITY_MODES)[number]
 export const SIDEBAR_PERCENT_FORMATS = ["normal", "rounded", "exact"] as const
 export type SidebarPercentFormat = (typeof SIDEBAR_PERCENT_FORMATS)[number]
 
+export const SIDEBAR_QUOTA_SCOPES = ["auto", "all"] as const
+export type SidebarQuotaScope = (typeof SIDEBAR_QUOTA_SCOPES)[number]
+
 export const SIDEBAR_RING_WIDTH = { min: 15, max: 35, default: 23 } as const
 export const SIDEBAR_RING_HEIGHT = { min: 7, max: 23, default: 11 } as const
 export const SIDEBAR_RING_SIZES = {
@@ -43,6 +46,7 @@ export interface UiSettings {
   readonly sidebarSessionPercent?: boolean
   readonly sidebarResetTime?: boolean
   readonly sidebarPercentFormat?: SidebarPercentFormat
+  readonly sidebarQuotaScope?: SidebarQuotaScope
   readonly sidebarRingWidth?: number
   readonly sidebarRingHeight?: number
   readonly modelPanel?: boolean
@@ -67,6 +71,10 @@ function isSidebarVisibility(value: unknown): value is SidebarVisibility {
 
 function isSidebarPercentFormat(value: unknown): value is SidebarPercentFormat {
   return typeof value === "string" && (SIDEBAR_PERCENT_FORMATS as readonly string[]).includes(value)
+}
+
+function isSidebarQuotaScope(value: unknown): value is SidebarQuotaScope {
+  return typeof value === "string" && (SIDEBAR_QUOTA_SCOPES as readonly string[]).includes(value)
 }
 
 function normalizeRingDimension(value: unknown, min: number, max: number): number | undefined {
@@ -131,6 +139,9 @@ export function readUiSettings(options: UiSettingsOptions = {}): UiSettings {
       ...(typeof parsed.sidebarResetTime === "boolean" ? { sidebarResetTime: parsed.sidebarResetTime } : {}),
       ...(isSidebarPercentFormat(parsed.sidebarPercentFormat)
         ? { sidebarPercentFormat: parsed.sidebarPercentFormat }
+        : {}),
+      ...(isSidebarQuotaScope(parsed.sidebarQuotaScope)
+        ? { sidebarQuotaScope: parsed.sidebarQuotaScope }
         : {}),
       ...(normalizeRingDimension(parsed.sidebarRingWidth, SIDEBAR_RING_WIDTH.min, SIDEBAR_RING_WIDTH.max) !== undefined
         ? {
@@ -210,6 +221,9 @@ export function writeUiSettings(settings: Omit<UiSettings, "version" | "updatedA
       : {}),
     ...(isSidebarPercentFormat(settings.sidebarPercentFormat)
       ? { sidebarPercentFormat: settings.sidebarPercentFormat }
+      : {}),
+    ...(isSidebarQuotaScope(settings.sidebarQuotaScope)
+      ? { sidebarQuotaScope: settings.sidebarQuotaScope }
       : {}),
     ...(normalizeRingDimension(settings.sidebarRingWidth, SIDEBAR_RING_WIDTH.min, SIDEBAR_RING_WIDTH.max) !== undefined
       ? {

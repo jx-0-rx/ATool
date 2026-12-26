@@ -9,6 +9,9 @@ import {
   formatPercentFraction,
   formatReleaseNotes,
   formatUsageView,
+  quotaGroupKey,
+  quotaGroupSource,
+  sidebarBucketLabel,
   type UsageViewOptions,
 } from "./ui-format.ts"
 import {
@@ -22,6 +25,7 @@ import {
   SIDEBAR_RING_WIDTH,
   type SidebarColorName,
   type SidebarPercentFormat,
+  type SidebarQuotaScope,
   type SidebarRingSize,
   type SidebarStyle,
   type SidebarVisibility,
@@ -47,6 +51,15 @@ import {
   wasUpdateNotified,
 } from "./update.ts"
 import { resolveTuiOptions, TUI_COMMAND_DEFAULTS, type TuiCommandKey } from "./tui-options.ts"
+import {
+  compactSelection,
+  expandSelection,
+  loadVisibilityCatalog,
+  providersForApp,
+  saveVisibility,
+  type VisibilityApp,
+  type VisibleProvider,
+} from "./model-visibility.ts"
 import { markIntroShown, shouldShowIntro } from "./intro-state.ts"
 import {
   loadAntigravitySessionImport,
@@ -67,7 +80,7 @@ import {
 const UPDATE_RECHECK_INTERVAL_MS = 5 * 60 * 1000
 
 function transportLabel(transport: string): string {
-  return transport === "direct" ? "Direct (OpenCode harness)" : "ACP (agy acp, fallback)"
+  return transport === "direct" ? "Direct (opt-in, OpenCode harness)" : "ACP (default, agy acp)"
 }
 
 function isPlainTabEvent(event: any): boolean {
@@ -154,6 +167,11 @@ const SIDEBAR_PERCENT_FORMAT_LABELS: Readonly<Record<SidebarPercentFormat, strin
   exact: "Exact (up to 4 decimals)",
 }
 
+const SIDEBAR_QUOTA_SCOPE_LABELS: Readonly<Record<SidebarQuotaScope, string>> = {
+  auto: "Auto (active model)",
+  all: "All providers",
+}
+
 const SIDEBAR_RING_PRESET_LABELS: Readonly<Record<SidebarRingSize, string>> = {
   small: "Small",
   medium: "Medium",
@@ -163,18 +181,6 @@ const SIDEBAR_RING_PRESET_LABELS: Readonly<Record<SidebarRingSize, string>> = {
 
 const SIDEBAR_RING_WIDTH_OPTIONS = [15, 17, 19, 21, 23, 25, 27, 29, 31, 33, 35] as const
 const SIDEBAR_RING_HEIGHT_OPTIONS = [7, 9, 11, 13, 15, 17, 19, 21, 23] as const
-
-function shortQuotaLabel(bucket: any): string {
-  const raw = `${String(bucket?.name ?? "")} ${String(bucket?.id ?? "")} ${String(bucket?.window ?? "")}`.toLowerCase()
-  if (/week|7.?day/.test(raw)) return "Weekly"
-  if (/5.?hour|five.?hour|5h/.test(raw)) return "5-hour"
-  if (/day|daily/.test(raw)) return "Daily"
-  const cleaned = String(bucket?.name ?? bucket?.id ?? "Quota")
-    .replace(/limit remaining|limit|remaining|quota/gi, "")
-    .replace(/\s+/g, " ")
-    .trim()
-  return cleaned ? cleaned.slice(0, 14) : "Quota"
-}
 
 interface RingCell {
   readonly char: string
@@ -422,6 +428,7 @@ export default Plugin.define({
       sidebarSessionPercent: boolean
       sidebarResetTime: boolean
       sidebarPercentFormat: SidebarPercentFormat
+      sidebarQuotaScope: SidebarQuotaScope
       sidebarRingWidth: number
       sidebarRingHeight: number
       modelPanel: boolean
@@ -439,6 +446,7 @@ export default Plugin.define({
         sidebarSessionPercent: initialUiSettings.sidebarSessionPercent ?? true,
         sidebarResetTime: initialUiSettings.sidebarResetTime ?? true,
         sidebarPercentFormat: initialUiSettings.sidebarPercentFormat ?? "normal",
+        sidebarQuotaScope: initialUiSettings.sidebarQuotaScope ?? "auto",
         sidebarRingWidth: initialUiSettings.sidebarRingWidth ?? SIDEBAR_RING_WIDTH.default,
         sidebarRingHeight: initialUiSettings.sidebarRingHeight ?? SIDEBAR_RING_HEIGHT.default,
         modelPanel: initialUiSettings.modelPanel ?? true,
@@ -459,6 +467,7 @@ export default Plugin.define({
         sidebarSessionPercent: current.sidebarSessionPercent ?? true,
         sidebarResetTime: current.sidebarResetTime ?? true,
         sidebarPercentFormat: current.sidebarPercentFormat ?? ("normal" as SidebarPercentFormat),
+        sidebarQuotaScope: current.sidebarQuotaScope ?? ("auto" as SidebarQuotaScope),
         sidebarRingWidth: current.sidebarRingWidth ?? SIDEBAR_RING_WIDTH.default,
         sidebarRingHeight: current.sidebarRingHeight ?? SIDEBAR_RING_HEIGHT.default,
         modelPanel: current.modelPanel ?? true,
@@ -476,6 +485,7 @@ export default Plugin.define({
         next.sidebarSessionPercent === uiSettings.sidebarSessionPercent &&
         next.sidebarResetTime === uiSettings.sidebarResetTime &&
         next.sidebarPercentFormat === uiSettings.sidebarPercentFormat &&
+        next.sidebarQuotaScope === uiSettings.sidebarQuotaScope &&
         next.sidebarRingWidth === uiSettings.sidebarRingWidth &&
         next.sidebarRingHeight === uiSettings.sidebarRingHeight &&
         next.modelPanel === uiSettings.modelPanel &&
@@ -495,6 +505,7 @@ export default Plugin.define({
         draft.sidebarSessionPercent = next.sidebarSessionPercent
         draft.sidebarResetTime = next.sidebarResetTime
         draft.sidebarPercentFormat = next.sidebarPercentFormat
+        draft.sidebarQuotaScope = next.sidebarQuotaScope
         draft.sidebarRingWidth = next.sidebarRingWidth
         draft.sidebarRingHeight = next.sidebarRingHeight
         draft.modelPanel = next.modelPanel
@@ -513,6 +524,7 @@ export default Plugin.define({
       sidebarSessionPercent: boolean
       sidebarResetTime: boolean
       sidebarPercentFormat: SidebarPercentFormat
+      sidebarQuotaScope: SidebarQuotaScope
       sidebarRingWidth: number
       sidebarRingHeight: number
       modelPanel: boolean
@@ -532,6 +544,7 @@ export default Plugin.define({
         sidebarSessionPercent: patch.sidebarSessionPercent ?? base.sidebarSessionPercent ?? true,
         sidebarResetTime: patch.sidebarResetTime ?? base.sidebarResetTime ?? true,
         sidebarPercentFormat: patch.sidebarPercentFormat ?? base.sidebarPercentFormat ?? "normal",
+        sidebarQuotaScope: patch.sidebarQuotaScope ?? base.sidebarQuotaScope ?? "auto",
         sidebarRingWidth: patch.sidebarRingWidth ?? base.sidebarRingWidth ?? SIDEBAR_RING_WIDTH.default,
         sidebarRingHeight: patch.sidebarRingHeight ?? base.sidebarRingHeight ?? SIDEBAR_RING_HEIGHT.default,
         modelPanel: patch.modelPanel ?? base.modelPanel ?? true,
@@ -617,6 +630,8 @@ export default Plugin.define({
       buckets: Array<{
         id: string
         label: string
+        group: string
+        source: "antigravity" | "opencode-go"
         remaining: number
         resetAt?: string
         sessionUsed: number
@@ -635,6 +650,8 @@ export default Plugin.define({
                   .map((bucket: any) => ({
                     id: typeof bucket.id === "string" ? bucket.id : String(bucket.label),
                     label: String(bucket.label),
+                    group: typeof bucket.group === "string" ? bucket.group : "",
+                    source: bucket.source === "opencode-go" ? "opencode-go" : "antigravity",
                     remaining: Number.isFinite(bucket.remaining) ? Number(bucket.remaining) : 0,
                     ...(typeof bucket.resetAt === "string" && bucket.resetAt ? { resetAt: bucket.resetAt } : {}),
                     sessionUsed: Number.isFinite(bucket.sessionUsed) ? Number(bucket.sessionUsed) : 0,
@@ -668,11 +685,16 @@ export default Plugin.define({
         const buckets: Array<{
           id: string
           label: string
+          group: string
+          source: "antigravity" | "opencode-go"
           remaining: number
           resetAt?: string
           sessionUsed: number
         }> = []
         for (const group of groups) {
+          const groupName =
+            typeof group?.name === "string" && group.name.trim() ? group.name.trim() : "Antigravity"
+          const source = quotaGroupSource(groupName)
           for (const bucket of Array.isArray(group?.buckets) ? group.buckets : []) {
             if (bucket?.disabled) continue
             if (typeof bucket?.remaining !== "number" || !Number.isFinite(bucket.remaining)) continue
@@ -680,7 +702,9 @@ export default Plugin.define({
             const resetAt = typeof bucket.resetAt === "string" && bucket.resetAt ? bucket.resetAt : undefined
             buckets.push({
               id,
-              label: shortQuotaLabel(bucket),
+              label: sidebarBucketLabel(groupName, bucket),
+              group: groupName,
+              source,
               remaining: Math.max(0, Math.min(1, bucket.remaining)),
               ...(resetAt ? { resetAt } : {}),
               sessionUsed: 0,
@@ -696,6 +720,32 @@ export default Plugin.define({
               : 0
           }
         } catch {}
+        let visibleBuckets = buckets
+        if ((uiSettings.sidebarQuotaScope ?? "auto") === "auto") {
+          let currentModel: { providerID?: string; modelID?: string } | undefined
+          try {
+            const current = context.ui.model.current()
+            if (current) currentModel = { providerID: current.providerID, modelID: current.modelID }
+          } catch {}
+          if (currentModel?.providerID === "opencode-go") {
+            const matched = buckets.filter((bucket) => bucket.source === "opencode-go")
+            if (matched.length > 0) visibleBuckets = matched
+          } else if (currentModel?.providerID === "antigravity") {
+            const modelID = String(currentModel.modelID ?? "").toLowerCase()
+            const wanted =
+              modelID.startsWith("claude") || modelID.startsWith("gpt") || modelID.includes("openai")
+                ? "claude-gpt"
+                : modelID.includes("gemini") || modelID.includes("orchestrator")
+                  ? "gemini"
+                  : ""
+            const matched = wanted
+              ? buckets.filter(
+                  (bucket) => bucket.source === "antigravity" && quotaGroupKey(bucket.group) === wanted,
+                )
+              : buckets.filter((bucket) => bucket.source === "antigravity")
+            if (matched.length > 0) visibleBuckets = matched
+          }
+        }
         const sessions: any[] = Array.isArray(usage?.sessions) ? usage.sessions : []
         let rootID = sessionID
         try {
@@ -725,7 +775,7 @@ export default Plugin.define({
               : undefined
         const snapshot = {
           sessionID,
-          buckets: buckets.slice(0, 2),
+          buckets: visibleBuckets.slice(0, 8),
           session: stat
             ? {
                 found: true,
@@ -1776,8 +1826,8 @@ export default Plugin.define({
                     </box>
                   </box>
                   <text fg={introSecondaryColor} wrapMode="word">
-                    <span style={{ fg: introTextColor }}>Direct (default):</span> OpenCode runs the turn through ATool.{" "}
-                    <span style={{ fg: introTextColor }}>ACP (fallback):</span>{" "}
+                    <span style={{ fg: introTextColor }}>Direct (opt-in):</span> OpenCode runs the turn through ATool.{" "}
+                    <span style={{ fg: introTextColor }}>ACP (default):</span>{" "}
                     <span style={{ fg: introTextColor }}>agy acp</span> runs its own agent loop.
                   </text>
                 </box>
@@ -3225,7 +3275,7 @@ export default Plugin.define({
       try {
         const client = context.client as any
         const status = await client.rpc(AntigravityRpc).status({})
-        const active: AntigravityTransport = status?.transport === "acp" ? "acp" : "direct"
+        const active: AntigravityTransport = status?.transport === "direct" ? "direct" : "acp"
         setModeIndicator(active)
         const lines = [
           `ATool: v${currentVersionLabel()}`,
@@ -3283,7 +3333,7 @@ export default Plugin.define({
     const applyMode = async (choice: AntigravityTransport, current?: AntigravityTransport) => {
       const client = context.client as any
       const activeCurrent =
-        current ?? ((await client.rpc(AntigravityRpc).mode({}))?.transport === "acp" ? "acp" : "direct")
+        current ?? ((await client.rpc(AntigravityRpc).mode({}))?.transport === "direct" ? "direct" : "acp")
       if (choice === activeCurrent) {
         setModeIndicator(activeCurrent)
         context.ui.toast.show({
@@ -3332,16 +3382,16 @@ export default Plugin.define({
           current,
           options: [
             {
-              title: "Direct (OpenCode harness)",
-              value: "direct",
-              description:
-                "OpenCode controls context, tools, plans, compaction, and exact usage. Antigravity only provides the model (requires an `agy` session).",
-            },
-            {
-              title: "ACP (agy acp, fallback)",
+              title: "ACP (default, official agy acp)",
               value: "acp",
               description:
-                "Antigravity runs its native agent with its own tools and context. Kept as a fallback and for comparison.",
+                "Antigravity runs its unmodified agent runtime with its own tools and context (ToS-compliant default).",
+            },
+            {
+              title: "Direct (opt-in, OpenCode harness)",
+              value: "direct",
+              description:
+                "Experimental opt-in (non-ToS caveat): OpenCode controls context, tools, plans, compaction, and exact usage while Antigravity supplies the model.",
             },
           ],
         })
@@ -3544,6 +3594,7 @@ export default Plugin.define({
           const sessionPercent = current.sidebarSessionPercent ?? true
           const resetTime = current.sidebarResetTime ?? true
           const percentFormat = current.sidebarPercentFormat ?? "normal"
+          const quotaScope = current.sidebarQuotaScope ?? "auto"
           const ringWidth = current.sidebarRingWidth ?? SIDEBAR_RING_WIDTH.default
           const ringHeight = current.sidebarRingHeight ?? SIDEBAR_RING_HEIGHT.default
           const ringPreset = sidebarRingPreset(ringWidth, ringHeight)
@@ -3552,6 +3603,7 @@ export default Plugin.define({
           type SidebarAction =
             | "toggle"
             | "visibility"
+            | "quotaScope"
             | "style"
             | "ringSize"
             | "ringWidth"
@@ -3607,6 +3659,12 @@ export default Plugin.define({
                 title: `Visibility: ${SIDEBAR_VISIBILITY_LABELS[visibility]}`,
                 value: "visibility",
                 description: "Always show the block, only with an Antigravity model selected, or only when toggled with the sidebar shortcut (/agy-sidebar, configurable via tui.shortcuts.sidebar).",
+              },
+              {
+                title: `Quota groups: ${SIDEBAR_QUOTA_SCOPE_LABELS[quotaScope]}`,
+                value: "quotaScope",
+                description:
+                  "Auto follows the active model's quota group (Gemini, Claude/GPT, or OpenCode Go); All shows every available provider group.",
               },
               {
                 title: `Style: ${styleLabel}`,
@@ -3665,6 +3723,29 @@ export default Plugin.define({
                   draft.visible = false
                 })
               }
+            }
+            continue
+          }
+          if (action === "quotaScope") {
+            const picked = await showSelect<SidebarQuotaScope>({
+              title: "Antigravity - Sidebar quota groups",
+              current: quotaScope,
+              options: [
+                {
+                  title: "Auto (active model)",
+                  value: "auto",
+                  description: "Show the quota windows for the active model's group: Gemini, Claude/GPT, or OpenCode Go.",
+                },
+                {
+                  title: "All providers",
+                  value: "all",
+                  description: "Show every enabled quota bucket from Antigravity groups and OpenCode Go.",
+                },
+              ],
+            })
+            if (picked) {
+              persistUiSettings({ sidebarQuotaScope: picked })
+              void refreshSidebarContext()
             }
             continue
           }
@@ -3776,6 +3857,95 @@ export default Plugin.define({
       }
     }
 
+    const chooseProviderModels = async (provider: VisibleProvider, selected: Set<string>) => {
+      let cursor = ""
+      while (true) {
+        const picked = await showSelect<string>({
+          title: `${provider.name} - ${provider.models.filter((model) => selected.has(model.id)).length} of ${provider.models.length}`,
+          placeholder: "Search models; Enter shows or hides one",
+          ...(cursor ? { current: cursor } : {}),
+          options: [
+            { title: "Done", value: "" },
+            { title: "Show all", value: "*" },
+            { title: "Hide all", value: "-" },
+            ...provider.models.map((model) => ({
+              title: `${selected.has(model.id) ? "[x]" : "[ ]"} ${model.name}`,
+              value: model.id,
+            })),
+          ],
+        })
+        if (!picked) return
+        if (picked === "*") for (const model of provider.models) selected.add(model.id)
+        else if (picked === "-") for (const model of provider.models) selected.delete(model.id)
+        else if (!selected.delete(picked)) selected.add(picked)
+        cursor = picked
+      }
+    }
+
+    // Chooses which OpenCode providers and models each external app lists.
+    const openProviderSelector = async () => {
+      const toast = (message: string, variant: "info" | "success" | "error") =>
+        context.ui.toast.show({ title: "Antigravity", message, variant })
+      try {
+        toast("Loading OpenCode providers...", "info")
+        while (true) {
+          const catalog = await loadVisibilityCatalog()
+          const app = await showSelect<VisibilityApp>({
+            title: "Models from OpenCode - choose an app",
+            options: (Object.keys(catalog.apps) as VisibilityApp[]).map((id) => {
+              const info = catalog.apps[id]
+              const count = expandSelection(providersForApp(catalog, id), info.selection).size
+              return {
+                title: `${info.name}: ${count}${info.limit ? ` of ${info.limit}` : ""} models`,
+                value: id,
+                description: info.limit && count > info.limit ? `${count - info.limit} do not fit; choose which ones to show.` : "",
+              }
+            }),
+          })
+          if (!app) return
+          const { name, limit, selection } = catalog.apps[app]
+          const providers = providersForApp(catalog, app)
+          const selected = expandSelection(providers, selection)
+          let cursor: string | undefined
+          while (true) {
+            const picked = await showSelect<string>({
+              title: `${name} - ${selected.size}${limit ? ` of ${limit}` : ""} models`,
+              ...(cursor ? { current: cursor } : {}),
+              options: [
+                { title: "Save", value: "save" },
+                ...providers.map((provider) => ({
+                  title: `${provider.name}: ${provider.models.filter((model) => selected.has(model.id)).length} of ${provider.models.length}`,
+                  value: `provider:${provider.id}`,
+                  description: provider.textOnly ? `Text only: cannot use ${name}'s tools.` : `Uses ${name}'s own tools.`,
+                })),
+              ],
+            })
+            if (!picked) break
+            if (picked !== "save") {
+              cursor = picked
+              const provider = providers.find((item) => `provider:${item.id}` === picked)
+              if (provider) await chooseProviderModels(provider, selected)
+              continue
+            }
+            if (selected.size === 0 || (limit && selected.size > limit)) {
+              await showAlert({
+                title: name,
+                message:
+                  selected.size === 0
+                    ? "Select at least one model."
+                    : `${name} accepts up to ${limit} models. Hide ${selected.size - limit!} more to save.`,
+              })
+              continue
+            }
+            toast(await saveVisibility(app, compactSelection(providers, selected)), "success")
+            break
+          }
+        }
+      } catch (error) {
+        toast(`Could not choose models: ${error instanceof Error ? error.message : String(error)}`, "error")
+      }
+    }
+
     const openUiSettings = async () => {
       try {
         while (true) {
@@ -3814,7 +3984,7 @@ export default Plugin.define({
               {
                 title: `Sidebar context info: ${sidebarContext ? "On" : "Off"} · ${styleLabel}`,
                 value: "sidebar",
-                description: "Optional limit/spend block under Context with visibility, Text/Bars/Ring styles, ring sizes, colors, percent formats, session % and reset countdown.",
+                description: "Optional limit/spend block under Context with visibility, quota groups (Gemini, Claude/GPT, OpenCode Go), Text/Bars/Ring styles, ring sizes, colors, percent formats, session % and reset countdown.",
               },
               {
                 title: `Model picker: ${modelPanel ? "On" : "Off"}`,
@@ -3881,6 +4051,7 @@ export default Plugin.define({
               sidebarSessionPercent: true,
               sidebarResetTime: true,
               sidebarPercentFormat: "normal",
+              sidebarQuotaScope: "auto",
               sidebarRingWidth: SIDEBAR_RING_WIDTH.default,
               sidebarRingHeight: SIDEBAR_RING_HEIGHT.default,
               modelPanel: true,
@@ -4013,6 +4184,13 @@ export default Plugin.define({
         slash: { name: "agy-ui", aliases: ["antigravity-ui", "agy-settings"] },
         run: () => openUiSettings(),
       }),
+      tuiCommand("providers", {
+        title: "Antigravity: models in other apps",
+        description: "Choose which OpenCode providers and models Antigravity, Claude Code and Codex list",
+        group: "Antigravity",
+        slash: { name: "agy-providers", aliases: ["antigravity-providers"] },
+        run: () => openProviderSelector(),
+      }),
       tuiCommand("sidebar", {
         title: "Antigravity: sidebar limits",
         description: "Toggle the Antigravity limits block in the sidebar (shortcut-only visibility)",
@@ -4068,7 +4246,7 @@ export default Plugin.define({
         extras.push(`Session ${quotaPercent(bucket.sessionUsed, { minVisible: true })} used`)
       }
       if (uiSettings.sidebarResetTime) {
-        if (bucket.remaining >= 0.99995) {
+        if (bucket.remaining >= 0.99995 && bucket.source !== "opencode-go") {
           extras.push("resets: enter first message to start")
         } else if (bucket.resetAt) {
           const countdown = formatResetCountdown(bucket.resetAt, sidebarNow())

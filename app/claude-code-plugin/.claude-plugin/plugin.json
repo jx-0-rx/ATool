@@ -1,0 +1,8 @@
+{
+  "name": "atool-bridge",
+  "description": "ATool delegation bridge for Claude Code: delegate self-contained tasks to Google Antigravity CLI, OpenCode and OpenAI Codex without MCP.",
+  "version": "0.5.6",
+  "author": {
+    "name": "ATool"
+  }
+}

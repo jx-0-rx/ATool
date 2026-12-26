@@ -5,6 +5,7 @@ import path from "node:path"
 import type { LanguageModelV3Usage } from "@ai-sdk/provider"
 import type { AcpPromptUsage } from "./acp.ts"
 import { calculateApiCost, roundUsd, type ApiCostResult } from "./pricing.ts"
+import { googleAgyArgs } from "../scripts/agy-google-dir.mjs"
 
 export const PROVIDER_STATS_FILE =
   process.env.ANTIGRAVITY_PROVIDER_STATS_FILE?.trim() ||
@@ -112,10 +113,15 @@ function startUsageRequest(binary: string, options?: RunAgyUsageOptions): Promis
   if (inflight) return inflight
 
   let request: Promise<UsageGroup[]>
+  let agyArgs: string[] = []
+  try {
+    agyArgs = googleAgyArgs(options?.env)
+  } catch {}
   request = new Promise<UsageGroup[]>((resolve) => {
     execFile(
       binary,
-      ["usage", "--json"],
+      // Gateway mode makes `agy usage` fail; the Google directory keeps it working.
+      [...agyArgs, "usage", "--json"],
       {
         windowsHide: true,
         timeout: options?.timeoutMs ?? DEFAULT_USAGE_TIMEOUT_MS,

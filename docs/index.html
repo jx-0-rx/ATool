@@ -3,11 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>ATool — Google Antigravity inside OpenCode V2 · Interactive site + Beta demo</title>
-  <meta name="description" content="ATool brings Google Antigravity models, quota and cost visibility into OpenCode V2. Explore the Visual Lab Beta with the official OpenCode App and phone layouts plus the real ATool plugin, guided walkthroughs, TUI simulator, delegation chain and install configurator — all in your browser.">
+  <title>ATool — OpenCode, Claude Code, Codex and Antigravity share models and conversations · v0.6</title>
+  <meta name="description" content="ATool v0.6 connects OpenCode V2, Google Antigravity, Claude Code and Codex: shared models and conversations, ACP by default, no localhost. Explore the Visual Lab Beta with the official OpenCode UI and the real ATool plugin, guided walkthroughs, TUI simulator, delegation chain and install configurator — all in your browser.">
   <meta name="theme-color" content="#070d19">
-  <meta property="og:title" content="ATool — Google Antigravity inside OpenCode V2">
-  <meta property="og:description" content="Interactive website and Visual Lab Beta: try the official OpenCode App and phone layouts with the real ATool plugin in your browser, then build your install command.">
+  <meta property="og:title" content="ATool v0.6 — OpenCode, Claude Code, Codex and Antigravity: one shared history">
+  <meta property="og:description" content="Four coding agents can read, message, copy and sync each other's conversations, and use each other's models — with ACP by default and no localhost. Try the Visual Lab Beta and build your install command.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://jx-0-rx.github.io/ATool/">
   <meta property="og:image" content="https://jx-0-rx.github.io/ATool/social-preview.png">
@@ -23,7 +23,7 @@
     <a class="brand" href="#top" aria-label="ATool home">
       <img src="atool.svg" width="28" height="28" alt="">
       ATool
-      <span class="brand-ver">v0.5.6</span>
+      <span class="brand-ver">v0.6.0</span>
     </a>
     <nav class="nav-links" aria-label="Main navigation">
       <a href="#demo">Beta demo</a>
@@ -47,13 +47,13 @@
 
   <section class="hero" aria-label="Introduction">
     <div>
-      <div class="eyebrow"><span class="dot"></span> v0.5.6 · live update rechecks while TUI stays open + legacy runtime cleanup + official OpenCode Visual Lab</div>
-      <h1>Google Antigravity, <span class="grad">inside OpenCode.</span> Try it in your browser.</h1>
-      <p class="lead">ATool is a local provider runtime and companion plugin for <strong>OpenCode V2</strong>: Antigravity models, quota and equivalent API cost stay visible in the TUI and in OpenCode Desktop. This site is your playground — the <strong>Visual Lab Beta</strong> runs the <strong>official OpenCode V2 web UI</strong> with the <strong>real ATool desktop plugin</strong> in desktop and phone layouts on one in-browser mock backend: no install, no server, no credentials, and no preloaded chats or quota data. Explore the ATool panel, guided walkthroughs, the 5-hop delegation chain and an install configurator.</p>
+      <div class="eyebrow"><span class="dot"></span> v0.6.0 · shared conversations across four apps · ACP by default · no localhost</div>
+      <h1>Four coding agents. <span class="grad">One shared history.</span> Try it in your browser.</h1>
+      <p class="lead">ATool v0.6 connects <strong>OpenCode V2, Google Antigravity, Claude Code and Codex</strong>: they share models, quota visibility and conversations, with <strong>ACP</strong> (<code>agy acp</code>) as the default and no localhost server opened by ATool. This site is your playground — the <strong>Visual Lab Beta</strong> runs the <strong>official OpenCode V2 web UI</strong> with the <strong>real ATool desktop plugin</strong> in desktop and phone layouts on one in-browser mock backend: no install, no server, no credentials, and no preloaded chats or quota data. Explore the ATool panel, guided walkthroughs, the 5-hop delegation chain and an install configurator.</p>
       <div class="actions">
         <a class="btn primary" href="#demo">▶ Open the Visual Lab Beta</a>
         <a class="btn" href="#install">Install locally</a>
-        <a class="btn ghost" href="https://github.com/jx-0-rx/ATool/releases/latest" target="_blank" rel="noreferrer">Download v0.5.6</a>
+        <a class="btn ghost" href="https://github.com/jx-0-rx/ATool/releases/latest" target="_blank" rel="noreferrer">Download v0.6.0</a>
       </div>
       <div class="pills" aria-label="Project facts">
         <span class="pill"><strong>OpenCode</strong> V2 · 2.6.x</span>
@@ -84,6 +84,12 @@
 
   <section class="section" id="feature-map" aria-label="Interactive features on this site">
     <div class="feature-grid">
+      <article class="card">
+        <div class="card-kicker">New · v0.6 · Conversations</div>
+        <h3>Four apps, one shared history</h3>
+        <p>OpenCode, Claude Code, Codex and Antigravity read, message, copy, export/import and keep each other's conversations in sync — about two seconds per finished reply, with a Conversations panel inside Antigravity.</p>
+        <div class="actions" style="margin-top:8px"><a class="btn small primary" href="https://github.com/jx-0-rx/ATool#conversations-across-apps" target="_blank" rel="noreferrer">How it works</a></div>
+      </article>
       <article class="card">
         <div class="card-kicker">01 · Visual Lab · Beta</div>
         <h3>Official OpenCode UI · App &amp; phone layouts</h3>
@@ -477,7 +483,7 @@
         <p>Windows, Linux and macOS. Node.js 18+ required, no administrator rights. Choose your options and copy a ready-to-run command. The configurator generates the exact command for your selection; nothing is executed on this page.</p>
       </div>
       <div class="badge-row">
-        <span class="badge accent">v0.5.6</span>
+        <span class="badge accent">v0.6.0</span>
         <span class="badge">No admin required</span>
       </div>
     </div>
@@ -512,7 +518,7 @@
           <input class="text-input" id="install-config-dir" type="text" placeholder="e.g. /home/me/.config/opencode (default: OpenCode config dir)" autocomplete="off" spellcheck="false">
         </div>
         <p class="small muted" id="install-transport-note" style="margin:0">The one-line installer needs no flags. Pick a transport or custom config directory to pass them as environment variables, or change the mode later with /agy-mode or the Desktop pill.</p>
-        <div class="callout small" style="margin-top:0">Direct is the default on a fresh install, but it is <strong>not ToS-compliant</strong> with Antigravity OAuth. Choose <strong>ACP</strong> to stay within Antigravity's terms, or use an official Gemini API key for a direct-style loop.</div>
+        <div class="callout small" style="margin-top:0"><strong>ACP</strong> is the default on a fresh install and stays within Antigravity's terms. <strong>Direct</strong> is opt-in only and is <strong>not ToS-compliant</strong> with Antigravity OAuth; use an official Gemini API key for a compliant direct-style loop.</div>
       </div>
       <div class="stack">
         <div class="card code-card">
@@ -619,7 +625,7 @@ node install.mjs check</pre>
           <a class="doc-card" href="llms.txt"><span class="doc-tag">TXT</span><h3>llms.txt</h3><p>Machine-readable install and feature guide for AI agents.</p></a>
           <a class="doc-card" href="agent-install.md"><span class="doc-tag">MD</span><h3>Agent install guide</h3><p>Step-by-step install and verification instructions for coding agents.</p></a>
           <a class="doc-card" href="https://github.com/jx-0-rx/ATool/blob/main/README.md" target="_blank" rel="noreferrer"><span class="doc-tag">README</span><h3>Full reference</h3><p>Every command, RPC, feature and compatibility note.</p></a>
-          <a class="doc-card" href="https://github.com/jx-0-rx/ATool/blob/main/CHANGELOG.md" target="_blank" rel="noreferrer"><span class="doc-tag">CHANGELOG</span><h3>Release history</h3><p>What changed in v0.5.6 and earlier releases.</p></a>
+          <a class="doc-card" href="https://github.com/jx-0-rx/ATool/blob/main/CHANGELOG.md" target="_blank" rel="noreferrer"><span class="doc-tag">CHANGELOG</span><h3>Release history</h3><p>What changed in v0.6.0 and earlier releases.</p></a>
           <a class="doc-card" href="icons-preview.html"><span class="doc-tag">ICONS</span><h3>Icon preview</h3><p>Monochrome 24×24 provider marks (Antigravity, Gemini, Claude, OpenAI) with copyable SVG.</p></a>
           <a class="doc-card" href="https://github.com/jx-0-rx/ATool/blob/main/AGENTS.md" target="_blank" rel="noreferrer"><span class="doc-tag">AGENTS</span><h3>Agent guide</h3><p>Repository rules and install notes for AI coding agents.</p></a>
         </div>
@@ -689,7 +695,7 @@ node install.mjs check</pre>
       <article class="card mode-card" style="border-color:rgba(248,113,113,.42)">
         <div class="badge-row"><span class="badge danger">Not ToS-compliant</span></div>
         <h3>Direct mode (Antigravity OAuth)</h3>
-        <p>Direct keeps OpenCode's harness, tools, MCP, plans, compaction and cache affinity, then calls Antigravity Cloud Code endpoints with the local Antigravity OAuth credential. It still exists in ATool as the technical default, but it is your choice and your risk.</p>
+        <p>Direct keeps OpenCode's harness, tools, MCP, plans, compaction and cache affinity, then calls Antigravity Cloud Code endpoints with the local Antigravity OAuth credential. It is opt-in only (OpenCode only) and is your choice and your risk.</p>
         <ul>
           <li>Antigravity Additional Terms §6 prohibit using those credentials in third-party software outside the official runtime</li>
           <li>Header changes or client spoofing do not fix this; ATool does not claim otherwise</li>
@@ -785,7 +791,7 @@ node install.mjs check</pre>
 
 <footer class="site-footer">
   <div class="wrap foot-row">
-    <span>ATool v0.5.6 · MIT License · unofficial community project · not affiliated with Google or OpenCode</span>
+    <span>ATool v0.6.0 · MIT License · unofficial community project · not affiliated with Google or OpenCode</span>
     <span class="foot-links">
       <a href="https://github.com/jx-0-rx/ATool" target="_blank" rel="noreferrer">GitHub</a>
       <a href="https://github.com/jx-0-rx/ATool/releases" target="_blank" rel="noreferrer">Releases</a>

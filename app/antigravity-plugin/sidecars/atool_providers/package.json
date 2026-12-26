@@ -1,0 +1,6 @@
+{
+  "name": "atool_providers",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "ATool native UI sidecar for managing OpenCode providers and models inside Antigravity."
+}

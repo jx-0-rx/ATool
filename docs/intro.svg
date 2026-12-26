@@ -111,8 +111,8 @@
     <text x="1084" y="381" text-anchor="middle" font-size="11.5" fill="#94A3B8">agy · Cloud Code</text>
   </g>
   <g font-family="'Segoe UI', Inter, system-ui, -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="12.5" fill="#8FA4BF">
-    <text x="680" y="428"><tspan fill="#DBEAFE" font-weight="600">Direct (default):</tspan> OpenCode runs the turn through ATool.</text>
-    <text x="680" y="445"><tspan fill="#DBEAFE" font-weight="600">ACP (fallback):</tspan> <tspan font-family="ui-monospace, 'Cascadia Mono', Consolas, monospace" font-size="12" fill="#BFDBFE">agy acp</tspan> runs its own agent loop.</text>
+    <text x="680" y="428"><tspan fill="#DBEAFE" font-weight="600">ACP (default):</tspan> <tspan font-family="ui-monospace, 'Cascadia Mono', Consolas, monospace" font-size="12" fill="#BFDBFE">agy acp</tspan> runs its official agent loop.</text>
+    <text x="680" y="445"><tspan fill="#DBEAFE" font-weight="600">Direct (opt-in):</tspan> OpenCode runs the turn through ATool.</text>
   </g>
 
   <!-- ============ WHAT YOU GET ============ -->

@@ -1,0 +1,240 @@
+// Runs one Claude Code session on ATool's gateway without localhost or an open
+// port. The gateway listens on a private Unix socket (a file only this user can
+// reach), which Claude Code supports through ANTHROPIC_UNIX_SOCKET. Everything
+// is passed to that one process: ~/.claude/settings.json is not configured, and
+// the gateway ends with the session.
+//
+// Node.js cannot create Unix sockets on Windows (it only offers named pipes), so
+// there the gateway runs on the Bun runtime that ships inside OpenCode.
+
+import { spawn, spawnSync } from "node:child_process"
+import crypto from "node:crypto"
+import fs from "node:fs"
+import os from "node:os"
+import path from "node:path"
+
+// `.invalid` never resolves, so a Claude Code version that ignored the socket
+// would fail instead of sending the session somewhere else.
+const SOCKET_BASE_URL = "http://atool.invalid"
+const MODEL_CHECK_MS = 1_500
+const SOCKET_DIR_PREFIX = "atool-cc-"
+// Other credentials or cloud providers would take precedence over the socket.
+const CONFLICTING_ENV =
+  /^(ANTHROPIC_(API_KEY|AUTH_TOKEN|BASE_URL|MODEL|SMALL_FAST_MODEL|CUSTOM_HEADERS|UNIX_SOCKET|DEFAULT_\w+)|CLAUDECODE|CLAUDE_CODE_(OAUTH_TOKEN|USE_\w+|ENTRYPOINT|SSE_PORT|SESSION_ID|ENABLE_GATEWAY_MODEL_DISCOVERY)|BUN_BE_BUN)$/i
+
+function isFile(file) {
+  try {
+    return fs.statSync(file).isFile()
+  } catch {
+    return false
+  }
+}
+
+function onPath(names, env) {
+  return (env.PATH ?? env.Path ?? "")
+    .split(path.delimiter)
+    .filter(Boolean)
+    .flatMap((dir) => names.map((name) => path.join(dir, name)))
+}
+
+export function resolveClaudeBinary(env = process.env) {
+  const override = env.ATOOL_CLAUDE_BIN?.trim()
+  if (override) return override
+  const windows = process.platform === "win32"
+  const names = windows ? ["claude.exe", "claude.cmd"] : ["claude"]
+  const found = [...onPath(names, env), path.join(os.homedir(), ".local", "bin", names[0])].find(isFile)
+  if (!found) throw new Error("Claude Code was not found. Install it, or set ATOOL_CLAUDE_BIN.")
+  return found
+}
+
+function resolveBun(env) {
+  const npmDirs = onPath(["node_modules"], env)
+  const candidates = [
+    env.ATOOL_BUN_BIN?.trim(),
+    ...npmDirs.map((dir) => path.join(dir, "@opencode", "cli", "bin", "opencode.exe")),
+    ...onPath(["opencode.exe", "bun.exe"], env),
+    path.join(os.homedir(), ".opencode", "bin", "opencode.exe"),
+    path.join(os.homedir(), ".bun", "bin", "bun.exe"),
+  ]
+  for (const candidate of candidates) {
+    if (!candidate || !isFile(candidate)) continue
+    const check = spawnSync(candidate, ["-e", "console.log(process.versions.bun)"], {
+      env: { ...env, BUN_BE_BUN: "1" },
+      encoding: "utf8",
+      windowsHide: true,
+      timeout: 15_000,
+    })
+    if (check.status === 0 && /^\d+\.\d+/.test(check.stdout.trim())) return candidate
+  }
+  throw new Error("Claude Code with ATool models needs OpenCode installed (its runtime provides the private connection).")
+}
+
+export function needsBunRuntime() {
+  return process.platform === "win32" && !process.versions.bun
+}
+
+function waitForExit(child, label) {
+  // Ctrl+C belongs to Claude Code; the parents only wait for it.
+  const ignore = () => {}
+  process.on("SIGINT", ignore)
+  return new Promise((resolve, reject) => {
+    child.on("error", (error) => reject(new Error(`Could not start ${label}: ${error.message}`)))
+    child.on("close", (code) => {
+      process.off("SIGINT", ignore)
+      resolve(code ?? 0)
+    })
+  })
+}
+
+export function relaunchWithBun(script, argv, env = process.env) {
+  const child = spawn(resolveBun(env), [script, ...argv], { stdio: "inherit", env: { ...env, BUN_BE_BUN: "1" } })
+  return waitForExit(child, "the ATool runtime")
+}
+
+function isRunning(pid) {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (error) {
+    return error.code === "EPERM"
+  }
+}
+
+// A closed terminal window ends the process before it can delete its folder.
+function removeStaleSockets() {
+  for (const name of fs.readdirSync(os.tmpdir())) {
+    if (!name.startsWith(SOCKET_DIR_PREFIX)) continue
+    const dir = path.join(os.tmpdir(), name)
+    try {
+      const pid = Number(fs.readFileSync(path.join(dir, "pid"), "utf8"))
+      if (pid > 0 && !isRunning(pid)) fs.rmSync(dir, { recursive: true, force: true })
+    } catch {}
+  }
+}
+
+/** Creates the private folder that holds the socket and the session settings. */
+export function createPrivateSocket() {
+  removeStaleSockets()
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), SOCKET_DIR_PREFIX))
+  fs.writeFileSync(path.join(dir, "pid"), String(process.pid))
+  return { dir, socket: path.join(dir, "g.sock"), token: crypto.randomBytes(24).toString("base64url") }
+}
+
+export function listenOnSocket(server, socket) {
+  return new Promise((resolve, reject) => {
+    server.once("error", reject)
+    server.listen(socket, () => {
+      server.off("error", reject)
+      resolve()
+    })
+  })
+}
+
+function readSettings(file) {
+  try {
+    return JSON.parse(fs.readFileSync(file, "utf8").replace(/^\uFEFF/, ""))
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * `/model` saves its choice for every Claude Code session. An ATool model would
+ * break the normal `claude`, so the previous value is put back and the choice is
+ * handed to ATool instead.
+ */
+export function keepClaudeDefaultModel({ file, isAtoolModel, onChosen }) {
+  const initial = readSettings(file)?.model
+  const previous = isAtoolModel(initial) ? undefined : initial
+  const check = () => {
+    const settings = readSettings(file)
+    if (!settings || !isAtoolModel(settings.model)) return
+    onChosen(settings.model)
+    if (previous === undefined) delete settings.model
+    else settings.model = previous
+    const temp = `${file}.atool-${process.pid}.tmp`
+    try {
+      fs.writeFileSync(temp, `${JSON.stringify(settings, null, 2)}\n`)
+      fs.renameSync(temp, file)
+    } catch {
+      fs.rmSync(temp, { force: true })
+    }
+  }
+  check()
+  const timer = setInterval(check, MODEL_CHECK_MS)
+  return () => {
+    clearInterval(timer)
+    check()
+  }
+}
+
+export function claudeSessionEnv({ source = process.env, socket, token, models }) {
+  const env = {}
+  for (const [key, value] of Object.entries(source)) if (!CONFLICTING_ENV.test(key)) env[key] = value
+  return {
+    ...env,
+    ANTHROPIC_UNIX_SOCKET: socket,
+    ANTHROPIC_BASE_URL: SOCKET_BASE_URL,
+    ANTHROPIC_AUTH_TOKEN: token,
+    ANTHROPIC_MODEL: models.main,
+    ANTHROPIC_DEFAULT_OPUS_MODEL: models.main,
+    ANTHROPIC_DEFAULT_SONNET_MODEL: models.main,
+    ANTHROPIC_DEFAULT_HAIKU_MODEL: models.fast,
+  }
+}
+
+export function runClaude({ dir, env, modelPicker, args }) {
+  const settings = path.join(dir, "settings.json")
+  fs.writeFileSync(settings, JSON.stringify({ modelPicker }), { mode: 0o600 })
+  const binary = resolveClaudeBinary(env)
+  const child = spawn(binary, ["--settings", settings, ...args], {
+    stdio: "inherit",
+    env,
+    ...(/\.cmd$/i.test(binary) ? { shell: true } : {}),
+  })
+  return waitForExit(child, "Claude Code")
+}
+
+const SHORTCUTS = [
+  { name: "Claude Code + ATool", script: "opencode-gateway.mjs", args: " --launch-claude" },
+  { name: "Codex + ATool", script: "opencode-gateway.mjs", args: " --launch-codex" },
+]
+
+function shortcutFile(name, env) {
+  return path.join(env.APPDATA, "Microsoft", "Windows", "Start Menu", "Programs", `${name}.lnk`)
+}
+
+export function createShortcuts(scriptsDir, env = process.env) {
+  if (process.platform !== "win32") throw new Error("--shortcuts works on Windows only.")
+  for (const { name, script, args } of SHORTCUTS) {
+    // Values travel as environment variables, so paths need no PowerShell quoting.
+    const result = spawnSync(
+      "powershell.exe",
+      [
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        "$l=(New-Object -ComObject WScript.Shell).CreateShortcut($env:ATOOL_LNK);$l.TargetPath=$env:ComSpec;$l.Arguments=$env:ATOOL_LNK_ARGS;$l.WorkingDirectory=$env:USERPROFILE;$l.Save()",
+      ],
+      {
+        env: {
+          ...env,
+          ATOOL_LNK: shortcutFile(name, env),
+          // Keeps the window open only when something fails, so the message can be read.
+          ATOOL_LNK_ARGS: `/d /c "title ${name}& "${process.execPath}" "${path.join(scriptsDir, script)}"${args} || pause"`,
+        },
+        windowsHide: true,
+        encoding: "utf8",
+      },
+    )
+    if (result.status !== 0) throw new Error(`Could not create the shortcut '${name}': ${result.stderr.trim()}`)
+  }
+  return SHORTCUTS.map(({ name }) => name)
+}
+
+export function removeShortcuts(env = process.env) {
+  if (process.platform !== "win32") return []
+  const existing = SHORTCUTS.map(({ name }) => name).filter((name) => isFile(shortcutFile(name, env)))
+  for (const name of existing) fs.rmSync(shortcutFile(name, env), { force: true })
+  return existing
+}

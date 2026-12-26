@@ -11,6 +11,7 @@ export const TUI_COMMAND_KEYS = [
   "update",
   "sidebar",
   "ui",
+  "providers",
 ] as const
 export type TuiCommandKey = (typeof TUI_COMMAND_KEYS)[number]
 
@@ -35,6 +36,7 @@ export const TUI_COMMAND_DEFAULTS: Readonly<Record<TuiCommandKey, TuiCommandDefa
   update: { key: "update", id: "antigravity.update", defaultBind: "<leader>shift+u", defaultPalette: true },
   sidebar: { key: "sidebar", id: "antigravity.sidebar", defaultBind: "<leader>shift+l", defaultPalette: false },
   ui: { key: "ui", id: "antigravity.ui", defaultBind: "<leader>shift+g", defaultPalette: true },
+  providers: { key: "providers", id: "antigravity.providers", defaultBind: false, defaultPalette: true },
 }
 
 export interface TuiCommandSettings {

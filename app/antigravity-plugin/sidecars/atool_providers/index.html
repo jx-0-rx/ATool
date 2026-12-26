@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>ATool Providers</title>
+  <script src="/preload.js"></script>
+  <script>
+    // Antigravity sends its colors only when the panel loads, not on the next page.
+    // Scroll bars and menus follow the background.
+    const matchScheme = () => {
+      const paint = document.createElement("canvas").getContext("2d", { willReadFrequently: true })
+      paint.fillStyle = getComputedStyle(document.body).backgroundColor
+      paint.fillRect(0, 0, 1, 1)
+      const [red, green, blue] = paint.getImageData(0, 0, 1, 1).data
+      document.documentElement.style.colorScheme = red + green + blue < 384 ? "dark" : "light"
+    }
+    addEventListener("DOMContentLoaded", matchScheme)
+    addEventListener("message", (event) => { if (event.data?.type === "theme-change") matchScheme() })
+    try {
+      const root = document.documentElement.style
+      for (const [name, value] of Object.entries(JSON.parse(sessionStorage.getItem("atool-theme") || "{}"))) root.setProperty(name, value)
+      addEventListener("message", (event) => {
+        if (event.source === parent && event.data?.type === "theme-change") sessionStorage.setItem("atool-theme", JSON.stringify(event.data.payload.cssVariables))
+      })
+    } catch {}
+  </script>
+  <style>
+    * { box-sizing: border-box; }
+    /* The panel's script sets these on the body itself, so they need !important. */
+    body {
+      margin: 0 auto !important;
+      max-width: 720px;
+      padding: 16px 16px calc(16px + env(safe-area-inset-bottom, 0px)) !important;
+      background: var(--background, #0f1117) !important;
+      color: var(--foreground, #f0f6fc) !important;
+      font: 14px/1.45 system-ui, sans-serif;
+    }
+    header, .bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+    h1 { font-size: 16px; margin: 0; }
+    h2 { font-size: 14px; margin: 0; }
+    section { margin-top: 20px; }
+    .muted { color: var(--muted-foreground, #9da7b3); font-size: 12px; }
+    p { margin: 8px 0 0; }
+    button, input[type="search"] {
+      font: inherit;
+      min-height: 36px;
+      padding: 6px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--card-border, #3a3f4b);
+      background: var(--card, #1a1d26);
+      color: var(--foreground, #f0f6fc);
+    }
+    button { cursor: pointer; }
+    button:disabled { opacity: .5; cursor: default; }
+    button.primary, button[aria-pressed="true"] {
+      background: var(--primary, #58a6ff);
+      color: var(--primary-foreground, #0b1220);
+      border-color: transparent;
+      font-weight: 600;
+    }
+    #sources { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 8px; }
+    #search { width: 100%; margin: 8px 0; }
+    #models { max-height: 45vh; overflow-y: auto; }
+    #models label { display: flex; align-items: center; gap: 10px; padding: 6px 4px; cursor: pointer; }
+    #models input { width: 18px; height: 18px; flex: none; accent-color: var(--primary, #58a6ff); }
+    #notice { margin-top: 12px; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--warning, #d29922); white-space: pre-wrap; overflow-wrap: anywhere; }
+    #notice.error { border-color: var(--error, #f85149); }
+    [hidden] { display: none !important; }
+    @media (max-width: 480px) {
+      #sources { grid-template-columns: 1fr; }
+      button, input[type="search"] { min-height: 44px; font-size: 16px; }
+      #models label { min-height: 44px; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>ATool Providers</h1>
+    <span><button id="conversations" type="button">Conversations</button> <button id="refresh" type="button">Refresh</button></span>
+  </header>
+  <p id="current" class="muted">Loading&hellip;</p>
+  <div id="notice" role="status" hidden></div>
+  <section id="restart" class="bar" hidden>
+    <span class="muted">Antigravity closes and opens again. Anything it is running now stops.</span>
+    <button id="restart-now" class="primary" type="button">Restart Antigravity now</button>
+  </section>
+
+  <section>
+    <h2>Models shown in Antigravity</h2>
+    <div id="sources">
+      <button type="button" data-source="google">Google</button>
+      <button type="button" data-source="opencode-go">OpenCode Go</button>
+      <button type="button" data-source="opencode">OpenCode Console</button>
+    </div>
+    <p id="explain" class="muted"></p>
+  </section>
+
+  <section id="picker" hidden>
+    <div class="bar"><h2>Choose models</h2><span id="count" class="muted"></span></div>
+    <input id="search" type="search" placeholder="Filter models" aria-label="Filter models">
+    <div id="models"></div>
+  </section>
+
+  <section id="cli" class="bar" hidden>
+    <span class="muted">Opens these models in Antigravity CLI. This app stays as it is, with no restart.</span>
+    <button id="open-cli" class="primary" type="button">Open in a new window</button>
+  </section>
+
+  <section class="bar">
+    <span id="apply-note" class="muted"></span>
+    <button id="apply" type="button" disabled>Apply</button>
+  </section>
+
+  <section class="muted">
+    LM Studio, Claude Agent, Codex and free OpenCode models can't be listed in Antigravity without a local server.
+    To use them, send <code>/opencode-delegate</code> in the chat with the model you want.
+  </section>
+
+  <script>
+    const $ = (id) => document.getElementById(id)
+    const request = (url, options) => (window.sidecar?.fetch ? window.sidecar.fetch(url, options) : fetch(url, options))
+    const NAMES = { google: "Google", "opencode-go": "OpenCode Go", opencode: "OpenCode Console", other: "another gateway" }
+    let state = null
+    let source = "google"
+    let chosen = new Set()
+
+    const sourceInfo = () => state.sources.find((entry) => entry.id === source)
+
+    function notice(text, isError) {
+      $("notice").hidden = !text
+      $("notice").textContent = text || ""
+      $("notice").className = isError ? "error" : ""
+    }
+
+    function pickSource(next) {
+      source = next
+      const info = sourceInfo()
+      const ids = (info?.models || []).map((model) => model.id)
+      const wanted = state.mode === source ? state.active : info?.selection
+      const kept = wanted ? ids.filter((id) => wanted.includes(id)) : []
+      chosen = new Set(kept.length ? kept : ids.slice(0, state.limit))
+      render()
+    }
+
+    function hasChanges() {
+      if (source !== state.mode) return true
+      return source !== "google" && (chosen.size !== state.active.length || state.active.some((id) => !chosen.has(id)))
+    }
+
+    function renderCount() {
+      $("count").textContent = chosen.size + " of " + state.limit
+      $("apply").disabled = !hasChanges() || (source !== "google" && chosen.size === 0)
+      $("open-cli").disabled = chosen.size === 0
+      $("apply").textContent = source === "google" ? "Use Google in this app" : "Use in this app (" + chosen.size + ")"
+    }
+
+    function renderModels() {
+      const query = $("search").value.trim().toLowerCase()
+      const rows = (sourceInfo()?.models || []).filter((model) => (model.id + " " + model.name).toLowerCase().includes(query))
+      $("models").replaceChildren(...rows.map((model) => {
+        const label = document.createElement("label")
+        const box = document.createElement("input")
+        box.type = "checkbox"
+        box.checked = chosen.has(model.id)
+        box.onchange = () => {
+          if (box.checked && chosen.size >= state.limit) {
+            box.checked = false
+            notice("You can show up to " + state.limit + " models. Clear one first.", true)
+            return
+          }
+          box.checked ? chosen.add(model.id) : chosen.delete(model.id)
+          renderCount()
+        }
+        const name = document.createElement("span")
+        name.textContent = model.name
+        label.append(box, name)
+        return label
+      }))
+      if (!rows.length) $("models").textContent = "No models match."
+    }
+
+    function render() {
+      $("current").textContent = "Antigravity is set to " + NAMES[state.mode] + (state.active.length ? ", " + state.active.length + " models" : "") + "."
+      document.querySelectorAll("[data-source]").forEach((button) => {
+        button.setAttribute("aria-pressed", String(button.dataset.source === source))
+      })
+      const info = sourceInfo()
+      $("explain").textContent = source === "google"
+        ? "Uses your Google sign-in and its models."
+        : info?.error
+          ? "Could not read these models: " + info.error
+          : source === "opencode" ? "Billed from your OpenCode balance." : "Uses your OpenCode Go limits."
+      $("picker").hidden = source === "google" || !info?.models.length
+      $("cli").hidden = $("picker").hidden
+      $("apply-note").textContent = source === "google"
+        ? "Loads right away. Anything Antigravity is running now stops."
+        : "Replaces Google in this app right away. Anything it is running now stops. Remote and Android go offline until you switch back on this PC."
+      if (!$("picker").hidden) renderModels()
+      renderCount()
+    }
+
+    function show(next) {
+      state = next
+      pickSource(NAMES[state.mode] && state.mode !== "other" ? state.mode : "google")
+    }
+
+    async function busy(task, blocked = "button") {
+      document.querySelectorAll(blocked).forEach((button) => { button.disabled = true })
+      try {
+        await task()
+      } catch (error) {
+        notice(String(error), true)
+      } finally {
+        document.querySelectorAll("button").forEach((button) => { button.disabled = false })
+        if (state) renderCount()
+      }
+    }
+
+    const load = () => busy(async () => {
+      const next = await (await request("/api/state", { method: "GET" })).json()
+      notice(next.error, true)
+      show(next)
+    }, "button:not(#conversations)")
+
+    document.querySelectorAll("[data-source]").forEach((button) => {
+      button.onclick = () => { if (state) { notice(""); pickSource(button.dataset.source) } }
+    })
+    $("search").oninput = renderModels
+    $("conversations").onclick = () => { location.href = "/conversations" + location.search }
+    $("refresh").onclick = load
+    $("open-cli").onclick = () => busy(async () => {
+      const response = await request("/api/open-cli", { method: "POST", body: JSON.stringify({ source, models: [...chosen] }) })
+      const result = await response.json()
+      notice(result.ok ? "Opened in a new window. Type /model there to choose a model." : result.error, !result.ok)
+    })
+    $("apply").onclick = () => busy(async () => {
+      const response = await request("/api/apply", { method: "POST", body: JSON.stringify({ source, models: [...chosen] }) })
+      const result = await response.json()
+      show(result.state)
+      if (!result.ok) return notice(result.error, true)
+      notice("Loading the models...")
+      let reload
+      try {
+        const answer = await request("/api/reload", { method: "POST", body: "{}" })
+        reload = await answer.json()
+      } catch {
+        // This panel's server restarts together with the models.
+        reload = { ok: true }
+      }
+      if (reload.ok) return notice("Done. Open the model picker to choose one.")
+      $("restart").hidden = !result.state.canRestart
+      notice("Saved, but the models could not be loaded now (" + (reload.error || "unknown error") + "). " + (result.state.canRestart ? "Restart" : "Quit and reopen") + " Antigravity.", true)
+    })
+    $("restart-now").onclick = () => busy(async () => {
+      const result = await (await request("/api/restart", { method: "POST", body: "{}" })).json()
+      notice(result.ok ? "Restarting Antigravity..." : result.error, !result.ok)
+    })
+    load()
+  </script>
+</body>
+</html>

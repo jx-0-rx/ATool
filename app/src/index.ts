@@ -35,10 +35,29 @@ import {
   runAgyDelegate,
   type AgyDelegateInput,
 } from "./antigravity-delegate.ts"
+import {
+  CLAUDE_CODE_DELEGATE_TOOL,
+  CLAUDE_DELEGATE_MAX_DEPTH,
+  normalizeClaudeDelegateTimeout,
+  runClaudeDelegate,
+  type ClaudeDelegateInput,
+} from "./claude-code-delegate.ts"
+import {
+  CODEX_DELEGATE_MAX_DEPTH,
+  CODEX_DELEGATE_SANDBOX_MODES,
+  CODEX_DELEGATE_TOOL,
+  normalizeCodexDelegateTimeout,
+  runCodexDelegate,
+  type CodexDelegateInput,
+} from "./codex-delegate.ts"
+import { conversationsTool } from "./conversations-tool.ts"
 import { startPermissionBridge, type PermissionBridgeHandle } from "./permission-bridge.ts"
 import { AntigravityRpc } from "./rpc.ts"
+import { GatewayContextBridge } from "./gateway-bridge.ts"
+import { setupInProcessProviders, type InProcessProvidersHandle } from "./inprocess-providers.ts"
 import { normalizeTransport, readTransport, resolveTransport, writeTransport } from "./mode.ts"
 import {
+  chosenVariant,
   canonicalProviderForFamily,
   defaultVariantFor,
   modelCapabilitiesFor,
@@ -57,7 +76,8 @@ import {
   writeUiSettings,
   type OrchestratorPreset,
 } from "./ui-settings.ts"
-import { readProviderStats, runAgyUsage } from "./usage.ts"
+import { readProviderStats, runAgyUsage, type UsageGroup } from "./usage.ts"
+import { readOpenCodeGoUsage } from "./opencode-go-usage.ts"
 import { createAntigravityLanguageModel } from "./direct-language-model.ts"
 import { resolveNodeBinary, resolvePowerShell } from "./runtime.ts"
 import {
@@ -127,11 +147,20 @@ function quotaBaselineBuckets(groups: readonly any[]): Array<{ id: string; remai
   return buckets
 }
 
+/** Reads Antigravity quota plus the OpenCode Go allowance (when available). */
+async function readUsageGroups(binary: string, env: NodeJS.ProcessEnv): Promise<UsageGroup[]> {
+  const [antigravity, opencodeGo] = await Promise.all([
+    runAgyUsage(binary, { env }).catch(() => [] as UsageGroup[]),
+    readOpenCodeGoUsage({ env }).catch(() => undefined),
+  ])
+  return opencodeGo ? [...antigravity, opencodeGo] : antigravity
+}
+
 /** Waits briefly for quota data so the first request of a session can record its baseline before consuming quota. */
 async function usageGroupsWithin(binary: string, env: NodeJS.ProcessEnv, timeoutMs: number): Promise<any[] | undefined> {
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
-    const pending = runAgyUsage(binary, { env })
+    const pending = readUsageGroups(binary, env)
     const timeout = new Promise<undefined>((resolve) => {
       timer = setTimeout(() => resolve(undefined), timeoutMs)
       timer.unref?.()
@@ -201,6 +230,7 @@ export default Plugin.define({
     const taskTransports = new TaskTransportStore()
     let permissionBridge: PermissionBridgeHandle | undefined
     let disposeMcpTransform: (() => Promise<void>) | undefined
+    let inProcessProviders: InProcessProvidersHandle | undefined
     let disposeRemoteCommands: (() => Promise<void>) | undefined
     let disposeDelegateTool: (() => Promise<void>) | undefined
     let sessionSyncWatcher: SessionSyncWatcher | undefined
@@ -281,7 +311,7 @@ export default Plugin.define({
           setTransport: writeTransport,
           taskTransports,
           getUsage: async () =>
-            runAgyUsage(resolveAgyBinary({ command: options.command }), { env: buildAgyEnv() }),
+            readUsageGroups(resolveAgyBinary({ command: options.command }), buildAgyEnv()),
           log: (action, ok, message) => {
             appendUpdateLog({ action, ok, message })
           },
@@ -318,24 +348,25 @@ export default Plugin.define({
     try {
       if (ctx.tool && typeof (ctx.tool as any).transform === "function") {
         const registration = await ctx.tool.transform((editor: any) => {
+          editor.add(conversationsTool)
           editor.add({
             name: ANTIGRAVITY_DELEGATE_TOOL,
             options: { codemode: false },
             description:
               "Delegate a self-contained task to Google Antigravity CLI (`agy --print`) running its own agent loop, tools and Antigravity quota. " +
-              "Returns Antigravity's final text and metadata. Use it when the user explicitly asks for OpenCode -> Antigravity delegation, or for the chain " +
-              "OpenCode -> Antigravity -> OpenCode -> Antigravity -> OpenCode. " +
-              "For Gemini Helium Low pass model `gemini-helium-low`. Antigravity can delegate back to OpenCode through the installed `opencode-delegate` Antigravity skill " +
-              "(it runs `scripts/opencode-delegate.mjs` in its terminal); that needs `allowCommands: true`. " +
+              "Returns Antigravity's final text and metadata. Use it when the user explicitly asks for OpenCode -> Antigravity delegation, or for a chain such as " +
+              "OpenCode -> Antigravity -> Claude Code -> OpenCode or OpenCode -> Antigravity -> OpenCode -> Antigravity -> OpenCode. " +
+              "For Gemini Helium Low pass model `gemini-helium-low`. Antigravity can delegate onward through the installed `opencode-delegate`, `claude-code-delegate` or `codex-delegate` Antigravity skills " +
+              "(they run `scripts/opencode-delegate.mjs`, `scripts/claude-code-delegate.mjs` or `scripts/codex-delegate.mjs` in its terminal); that needs `allowCommands: true`. " +
               "Keep `depth` increasing on each hop (1, 2, 3...); calls above depth 4 are refused to prevent infinite loops. " +
-              "Always pass the absolute `workdir` so both agents edit the same project.",
+              "Always pass the absolute `workdir` so all agents edit the same project.",
             input: {
               type: "object",
               properties: {
                 prompt: {
                   type: "string",
                   description:
-                    "Complete, self-contained task for Antigravity. Include the hop role, working directory, exact deliverable, and whether Antigravity must delegate back to OpenCode.",
+                    "Complete, self-contained task for Antigravity. Include the hop role, working directory, exact deliverable, and whether Antigravity must delegate to OpenCode or Claude Code.",
                 },
                 model: {
                   type: "string",
@@ -351,7 +382,7 @@ export default Plugin.define({
                 allowCommands: {
                   type: "boolean",
                   description:
-                    "Allow Antigravity to run terminal commands (adds --dangerously-skip-permissions). Set true only when the user explicitly asked for a chain that requires Antigravity to invoke OpenCode via `scripts/opencode-delegate.mjs`.",
+                    "Allow Antigravity to run terminal commands (adds --dangerously-skip-permissions). Set true only when the user explicitly asked for a chain that requires Antigravity to invoke OpenCode (`opencode-delegate`) or Claude Code (`claude-code-delegate`).",
                 },
                 timeoutSec: {
                   type: "integer",
@@ -419,6 +450,223 @@ export default Plugin.define({
               }
             },
           })
+          editor.add({
+            name: CLAUDE_CODE_DELEGATE_TOOL,
+            options: { codemode: false },
+            description:
+              "Delegate a self-contained task to Claude Code CLI (`claude -p --output-format json`) running its own agent loop, tools and Claude plan/API credentials. " +
+              "Returns Claude Code's final text and metadata. Use it when the user explicitly asks for OpenCode -> Claude Code delegation, or for a chain such as " +
+              "OpenCode -> Antigravity -> Claude Code -> OpenCode or OpenCode -> Claude Code -> Antigravity -> OpenCode. " +
+              "Claude Code can delegate onward through the installed `antigravity-delegate`, `opencode-delegate` and `codex-delegate` Claude Code skills " +
+              "(they run `scripts/antigravity-delegate.mjs`, `scripts/opencode-delegate.mjs` and `scripts/codex-delegate.mjs`); that needs `allowCommands: true`. " +
+              "Keep `depth` increasing on each hop (1, 2, 3...); calls above depth 4 are refused to prevent infinite loops. " +
+              "Always pass the absolute `workdir` so all agents edit the same project.",
+            input: {
+              type: "object",
+              properties: {
+                prompt: {
+                  type: "string",
+                  description:
+                    "Complete, self-contained task for Claude Code. Include the hop role, working directory, exact deliverable, and whether Claude Code must delegate to Antigravity or OpenCode.",
+                },
+                model: {
+                  type: "string",
+                  description:
+                    "Optional Claude Code model alias or full id, e.g. sonnet, opus, haiku, or claude-sonnet-5-5. Omit for the Claude Code default.",
+                },
+                permissionMode: {
+                  type: "string",
+                  enum: ["acceptEdits", "auto", "plan", "manual", "dontAsk", "default"],
+                  description:
+                    "Claude Code permission mode: acceptEdits (default; may edit files, terminal commands still need approval unless allowCommands is true), auto, plan, manual, dontAsk, or default.",
+                },
+                allowCommands: {
+                  type: "boolean",
+                  description:
+                    "Allow Claude Code to run terminal commands (adds --dangerously-skip-permissions). Set true only when the user explicitly asked for a chain that requires Claude Code to invoke OpenCode (`opencode-delegate`), Antigravity (`antigravity-delegate`) or Codex (`codex-delegate`).",
+                },
+                maxTurns: {
+                  type: "integer",
+                  minimum: 1,
+                  description: "Optional maximum number of Claude Code turns.",
+                },
+                timeoutSec: {
+                  type: "integer",
+                  minimum: 10,
+                  maximum: 1800,
+                  description: "Timeout for the Claude Code turn in seconds (default 600).",
+                },
+                depth: {
+                  type: "integer",
+                  minimum: 1,
+                  maximum: CLAUDE_DELEGATE_MAX_DEPTH,
+                  description:
+                    "Delegation hop number, starting at 1 for the first OpenCode -> Claude Code call; nested hops use 2, and so on. Maximum 4.",
+                },
+                workdir: {
+                  type: "string",
+                  description: "Absolute workspace directory where Claude Code runs and edits files.",
+                },
+              },
+              required: ["prompt"],
+              additionalProperties: false,
+            },
+            execute: async (rawInput: unknown, context: any) => {
+              const input = (rawInput && typeof rawInput === "object" ? rawInput : {}) as ClaudeDelegateInput
+              const depth = Number.isFinite(Number(input.depth)) ? Math.round(Number(input.depth)) : 1
+              if (depth > CLAUDE_DELEGATE_MAX_DEPTH) {
+                throw new Error(
+                  `Delegation depth ${depth} exceeds the maximum of ${CLAUDE_DELEGATE_MAX_DEPTH}; return the result to the caller instead of delegating again.`,
+                )
+              }
+              const signal =
+                context && context.signal && typeof context.signal.addEventListener === "function"
+                  ? (context.signal as AbortSignal)
+                  : undefined
+              const result = await runClaudeDelegate(
+                { ...input, timeoutSec: normalizeClaudeDelegateTimeout(input.timeoutSec), depth },
+                {
+                  signal,
+                  onProgress: async (status) => {
+                    try {
+                      if (context && typeof context.progress === "function") {
+                        await context.progress({ status, depth })
+                      }
+                    } catch {}
+                  },
+                },
+              )
+              return {
+                content: result.text,
+                metadata: {
+                  source: "claude-code",
+                  tool: CLAUDE_CODE_DELEGATE_TOOL,
+                  depth,
+                  permissionMode: result.permissionMode,
+                  allowCommands: result.allowCommands,
+                  ...(result.model ? { model: result.model } : {}),
+                  ...(result.sessionId ? { sessionId: result.sessionId } : {}),
+                  ...(result.subtype ? { subtype: result.subtype } : {}),
+                  ...(result.numTurns !== undefined ? { numTurns: result.numTurns } : {}),
+                  ...(result.totalCostUsd !== undefined ? { totalCostUsd: result.totalCostUsd } : {}),
+                  ...(result.durationMs !== undefined ? { durationMs: result.durationMs } : {}),
+                  ...(result.models ? { models: result.models } : {}),
+                  ...(result.permissionDenials ? { permissionDenials: result.permissionDenials } : {}),
+                  workdir: result.workdir,
+                  elapsedMs: result.elapsedMs,
+                },
+              }
+            },
+          })
+          editor.add({
+            name: CODEX_DELEGATE_TOOL,
+            options: { codemode: false },
+            description:
+              "Delegate a self-contained task to OpenAI Codex CLI (`codex exec --json`) running its own agent loop and tools. " +
+              "Returns Codex's final text and metadata. Use it when the user explicitly asks for OpenCode -> Codex delegation, or for a chain that includes Codex. " +
+              "Pass profile `atool-opencode` to run Codex on OpenCode gateway models without an OpenAI/Codex account (for example `claude-agent/sonnet` or `opencode-go/deepseek-v4.1-flash`), " +
+              "or a model/model override otherwise. Codex can delegate onward through its installed `opencode-delegate`, `antigravity-delegate` or `claude-code-delegate` skills " +
+              "(they run the ATool wrapper scripts in its terminal); that needs `allowCommands: true`. " +
+              "Keep `depth` increasing on each hop (1, 2, 3...); calls above depth 4 are refused to prevent infinite loops. " +
+              "Always pass the absolute `workdir` so all agents edit the same project.",
+            input: {
+              type: "object",
+              properties: {
+                prompt: {
+                  type: "string",
+                  description:
+                    "Complete, self-contained task for Codex. Include the hop role, working directory, exact deliverable, and whether Codex must delegate to OpenCode, Antigravity or Claude Code.",
+                },
+                model: {
+                  type: "string",
+                  description:
+                    "Optional Codex model override, e.g. claude-agent/sonnet or opencode-go/deepseek-v4.1-flash when using profile atool-opencode.",
+                },
+                profile: {
+                  type: "string",
+                  description:
+                    "Optional Codex config profile name from $CODEX_HOME/<name>.config.toml (for example atool-opencode to use the local OpenCode gateway without an OpenAI account).",
+                },
+                sandbox: {
+                  type: "string",
+                  enum: [...CODEX_DELEGATE_SANDBOX_MODES],
+                  description:
+                    "Codex sandbox policy: workspace-write (default; may edit files), read-only (plan/inspect only), or danger-full-access.",
+                },
+                allowCommands: {
+                  type: "boolean",
+                  description:
+                    "Run Codex with --dangerously-bypass-approvals-and-sandbox. Set true only when the user explicitly asked for a chain that requires Codex to invoke OpenCode/Antigravity/Claude Code wrappers.",
+                },
+                addDirs: {
+                  type: "array",
+                  items: { type: "string" },
+                  description: "Extra directories Codex may access alongside the workspace.",
+                },
+                timeoutSec: {
+                  type: "integer",
+                  minimum: 10,
+                  maximum: 1800,
+                  description: "Timeout for the Codex turn in seconds (default 600).",
+                },
+                depth: {
+                  type: "integer",
+                  minimum: 1,
+                  maximum: CODEX_DELEGATE_MAX_DEPTH,
+                  description:
+                    "Delegation hop number, starting at 1 for the first OpenCode -> Codex call; nested hops use 2, and so on. Maximum 4.",
+                },
+                workdir: {
+                  type: "string",
+                  description: "Absolute workspace directory where Codex runs and edits files.",
+                },
+              },
+              required: ["prompt"],
+              additionalProperties: false,
+            },
+            execute: async (rawInput: unknown, context: any) => {
+              const input = (rawInput && typeof rawInput === "object" ? rawInput : {}) as CodexDelegateInput
+              const depth = Number.isFinite(Number(input.depth)) ? Math.round(Number(input.depth)) : 1
+              if (depth > CODEX_DELEGATE_MAX_DEPTH) {
+                throw new Error(
+                  `Delegation depth ${depth} exceeds the maximum of ${CODEX_DELEGATE_MAX_DEPTH}; return the result to the caller instead of delegating again.`,
+                )
+              }
+              const signal =
+                context && context.signal && typeof context.signal.addEventListener === "function"
+                  ? (context.signal as AbortSignal)
+                  : undefined
+              const result = await runCodexDelegate(
+                { ...input, timeoutSec: normalizeCodexDelegateTimeout(input.timeoutSec), depth },
+                {
+                  signal,
+                  onProgress: async (status) => {
+                    try {
+                      if (context && typeof context.progress === "function") {
+                        await context.progress({ status, depth })
+                      }
+                    } catch {}
+                  },
+                },
+              )
+              return {
+                content: result.text,
+                metadata: {
+                  source: "codex",
+                  tool: CODEX_DELEGATE_TOOL,
+                  depth,
+                  sandbox: result.sandbox,
+                  allowCommands: result.allowCommands,
+                  ...(result.model ? { model: result.model } : {}),
+                  ...(result.profile ? { profile: result.profile } : {}),
+                  ...(result.threadId ? { threadId: result.threadId } : {}),
+                  ...(result.usage ? { usage: result.usage } : {}),
+                  workdir: result.workdir,
+                  elapsedMs: result.elapsedMs,
+                },
+              }
+            },
+          })
         })
         if (typeof (registration as any)?.dispose === "function") {
           disposeDelegateTool = () => Promise.resolve((registration as any).dispose()).catch(() => {})
@@ -434,6 +682,7 @@ export default Plugin.define({
     const bridge = new AntigravityBridge({
       ctx,
       options,
+      isDirectEnabled: () => readTransport() === "direct",
       onCatalogChanged: () => {
         if (companionOnly) {
           void ctx.model.reload().catch(() => {})
@@ -518,10 +767,7 @@ export default Plugin.define({
       const canonical =
         typeof model?.canonical === "string" && model.canonical ? model.canonical : PROVIDER_ID
       const settings = model?.settings && typeof model.settings === "object" ? model.settings : {}
-      const rawVariant =
-        typeof settings.reasoningEffort === "string" && settings.reasoningEffort
-          ? settings.reasoningEffort
-          : undefined
+      const rawVariant = chosenVariant(settings.reasoningEffort) || undefined
       // Orchestrator variants are Switch Model presets for the planner/executor
       // pair, not Direct reasoning-effort IDs; never pass them to the API model.
       const variant = isOrchestratorModel(modelID) ? undefined : rawVariant
@@ -663,7 +909,7 @@ export default Plugin.define({
         const taskPlan = taskTransports.resolveForRequest(sessionID, kind)
         const transport = taskPlan ? taskPlanCurrent(taskPlan) : resolveTransport(options.transport)
         const inputModelID = String((input.model as any)?.modelID ?? (input.model as any)?.id ?? "")
-        const inputVariant = String((input.model as any)?.variant ?? "")
+        const inputVariant = chosenVariant((input.model as any)?.variant)
         const orchestratorPreset = resolveOrchestratorPreset(inputModelID, inputVariant)
         if (orchestratorPreset) applyOrchestratorPreset(orchestratorPreset)
         input.headers["x-opencode-agent"] = agent
@@ -730,15 +976,45 @@ export default Plugin.define({
       })
     })
 
-    // Local titles: we do not spend an Antigravity turn auto-titling.
-    await ctx.session.hook(
-      "title",
-      (input) => {
-        if ((input.model as any)?.providerID !== PROVIDER_ID) return
-        bridge.handleTitleHook(input)
-      },
-      { providerID: PROVIDER_ID as any } as any,
-    )
+    // Gateway context bridge: allows ATool's local gateway to run OpenCode
+    // models (Console free-tier, Claude Agent, etc.) with the calling harness's
+    // exact system prompt, messages and tools for gateway-owned sessions only.
+    const gatewayBridge = new GatewayContextBridge()
+    if (ctx.tool && typeof (ctx.tool as any).transform === "function") {
+      try {
+        const gwToolReg = await ctx.tool.transform((editor: any) => {
+          gatewayBridge.applyToolTransform(editor)
+        })
+        if (gwToolReg && typeof (gwToolReg as any).dispose === "function") {
+          disposers.push(async () => {
+            await (gwToolReg as any).dispose()
+          })
+        }
+      } catch {}
+    }
+    await ctx.session.hook("context", (input) => {
+      gatewayBridge.applyContext(input)
+    })
+    if (ctx.tool && typeof (ctx.tool as any).hook === "function") {
+      try {
+        await (ctx.tool as any).hook("execute.before", (event: any) => {
+          if (gatewayBridge.has(String(event?.sessionID || ""))) {
+            throw new Error("ATool gateway tool execution is delegated back to the calling harness.")
+          }
+        })
+      } catch {}
+    }
+
+    // Local titles: we do not spend an Antigravity turn auto-titling, and
+    // temporary gateway sessions never need a model-generated title.
+    await ctx.session.hook("title", (input) => {
+      if (gatewayBridge.has(String(input.sessionID || ""))) {
+        ;(input as any).result = "ATool gateway"
+        return
+      }
+      if ((input.model as any)?.providerID !== PROVIDER_ID) return
+      bridge.handleTitleHook(input)
+    })
 
     const orchestratorSnapshot = () => {
       const models = bridge.getModels()
@@ -796,7 +1072,7 @@ export default Plugin.define({
     await ctx.rpc.register(AntigravityRpc, {
       usage: async (input: unknown) => {
         const includeQuota = (input as { includeQuota?: unknown } | undefined)?.includeQuota !== false
-        const groups = includeQuota ? await runAgyUsage(binary, { env: buildAgyEnv() }) : []
+        const groups = includeQuota ? await readUsageGroups(binary, buildAgyEnv()) : []
         return {
           groups,
           sessions: readProviderStats() as any,
@@ -964,7 +1240,7 @@ export default Plugin.define({
         if (typeof sessionApi?.synthetic !== "function") {
           throw new Error("Synthetic session notices are not supported by this OpenCode server")
         }
-        const groups = await runAgyUsage(binary, { env: buildAgyEnv() })
+        const groups = await readUsageGroups(binary, buildAgyEnv())
         const notices = buildQuotaNotices(groups as any)
         if (notices.length === 0) throw new Error("No Antigravity quota buckets were reported.")
         let posted = 0
@@ -1063,6 +1339,17 @@ export default Plugin.define({
       },
       readUpdateLog: async () => readUpdateLog(),
       openUpdateLog: async () => openUpdateLog(),
+      gatewaySetContext: async (input: unknown) => {
+        const { needsToolReload } = gatewayBridge.set(input as any)
+        if (needsToolReload && ctx.tool && typeof (ctx.tool as any).reload === "function") {
+          await (ctx.tool as any).reload()
+        }
+        return { ok: true }
+      },
+      gatewayClearContext: async (input: unknown) => {
+        gatewayBridge.clear(String((input as any)?.sessionID || ""))
+        return { ok: true }
+      },
     })
 
     // Start the real-time Antigravity -> OpenCode session sync watcher in the
@@ -1079,7 +1366,7 @@ export default Plugin.define({
     let usageWarmup: ReturnType<typeof setTimeout> | undefined
     if (process.env.ANTIGRAVITY_DISABLE_USAGE_WARMUP !== "1") {
       usageWarmup = setTimeout(() => {
-        void runAgyUsage(binary, { env: buildAgyEnv() })
+        void readUsageGroups(binary, buildAgyEnv())
       }, 750)
       usageWarmup.unref?.()
     }
@@ -1156,6 +1443,17 @@ export default Plugin.define({
       } catch {}
     })()
 
+    // Register in-process zero-localhost providers (`codex/*` via `codex app-server`
+    // stdio and `chatgpt/*` via direct HTTPS) when their local sessions exist.
+    try {
+      inProcessProviders = await setupInProcessProviders(ctx)
+    } catch (error) {
+      console.warn(
+        "[antigravity] In-process providers unavailable:",
+        error instanceof Error ? error.message : String(error),
+      )
+    }
+
     console.log(
       `[antigravity] plugin loaded (${bridge.getModels().length} models, mode=${companionOnly ? "companion" : "provider"}, transport=${readTransport()})`,
     )
@@ -1164,6 +1462,7 @@ export default Plugin.define({
       abort.abort()
       if (usageWarmup) clearTimeout(usageWarmup)
       stopServerSyncWatcher()
+      await inProcessProviders?.dispose().catch(() => {})
       await disposeDelegateTool?.().catch(() => {})
       await disposeRemoteCommands?.().catch(() => {})
       await disposeMcpTransform?.().catch(() => {})

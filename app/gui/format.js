@@ -34,13 +34,13 @@ function normalizeMode(value) {
 }
 
 function modeLabel(value) {
-  return normalizeMode(value) === "acp" ? "ACP" : "Direct";
+  return normalizeMode(value) === "direct" ? "Direct" : "ACP";
 }
 
 function modeDescription(value) {
-  return normalizeMode(value) === "acp"
-    ? "ACP (fallback): agy acp runs its own agent loop, tools and session."
-    : "Direct (default): OpenCode keeps its harness, tools, MCP, plans and context.";
+  return normalizeMode(value) === "direct"
+    ? "Direct (opt-in): OpenCode keeps its harness, tools, MCP, plans and context (non-ToS caveat)."
+    : "ACP (default): agy acp runs its own agent loop, tools and session.";
 }
 
 function percentText(fraction, digits) {
@@ -54,7 +54,8 @@ function bucketLabel(bucket) {
   const window = String((bucket && bucket.window) || "").trim();
   const raw = (name + " " + id + " " + window).toLowerCase();
   if (/week|7.?day/.test(raw)) return "Weekly";
-  if (/5.?hour|five.?hour|5h/.test(raw)) return "5-hour";
+  if (/5.?hour|five.?hour|5h|rolling/.test(raw)) return "5-hour";
+  if (/month|30.?day/.test(raw)) return "Monthly";
   if (/day|daily/.test(raw)) return "Daily";
   const cleaned = (name || id || "Quota")
     .replace(/limit remaining|limit|remaining|quota/gi, "")
@@ -117,7 +118,8 @@ function bucketKind(rawBucket, label) {
     .join(" ")
     .toLowerCase();
   if (/week|7.?day/.test(raw)) return "weekly";
-  if (/5.?hour|five.?hour|5h/.test(raw)) return "fiveHour";
+  if (/5.?hour|five.?hour|5h|rolling/.test(raw)) return "fiveHour";
+  if (/month|30.?day/.test(raw)) return "monthly";
   if (/day|daily/.test(raw)) return "daily";
   return "other";
 }
@@ -276,7 +278,7 @@ function describeTaskState(taskMode) {
     active: Boolean(active),
     plan: active ? String(taskMode.plan) : "",
     planLabel: active ? planLabel(taskMode.plan) : "",
-    effective: normalizeMode(taskMode.effective) || normalizeMode(taskMode.transport) || "direct",
+    effective: normalizeMode(taskMode.effective) || normalizeMode(taskMode.transport) || "acp",
     pending: pending,
     pendingLabel: pending ? planLabel(pending) : "",
   };

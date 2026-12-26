@@ -1,0 +1,26 @@
+{
+  "command": "node",
+  "args": ["main.mjs"],
+  "env": {
+    "ATOOL_GATEWAY_SCRIPT": "{{OPENCODE_GATEWAY_WRAPPER}}"
+  },
+  "restart_policy": "always",
+  "display_name": "ATool Providers",
+  "description": "Panel to see, copy, message and sync the conversations of OpenCode, Claude Code, Codex and Antigravity, and to switch between Google AI Pro and OpenCode Direct HTTPS, toggle providers, and choose up to 32 models.",
+  "has_web_ui": true,
+  "ui_config": {
+    "display_name": "ATool Providers",
+    "views": [
+      {
+        "path": "/",
+        "entrypoint": "SIDECAR_UI_ENTRYPOINT_AUX_PANE",
+        "title": "ATool Providers"
+      },
+      {
+        "path": "/conversations",
+        "entrypoint": "SIDECAR_UI_ENTRYPOINT_AUX_PANE",
+        "title": "ATool Conversations"
+      }
+    ]
+  }
+}

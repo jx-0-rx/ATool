@@ -15,22 +15,38 @@ const PROVIDER_REL = path.join("provider", "provider.mjs")
 const PROVIDER_PACKAGE = "aisdk:antigravity-local"
 /** Package name in app/package.json, used by OpenCode to resolve ./gui-experimental. */
 const GUI_PACKAGE_NAME = "opencode-antigravity-local"
-/** Antigravity plugin that bridges Antigravity -> OpenCode without MCP. */
+/** Antigravity plugin that bridges Antigravity -> OpenCode/Claude Code without MCP. */
 const AGY_BRIDGE_PLUGIN_NAME = "atool-opencode-bridge"
+/** Claude Code skills-directory plugin that bridges Claude Code -> Antigravity/OpenCode without MCP. */
+const CLAUDE_BRIDGE_PLUGIN_NAME = "atool-bridge"
 const IS_WIN = process.platform === "win32"
 const MIN_NODE_MAJOR = 18
 
 const help = `ATool cross-platform installer
 
 Usage:
-  node install.mjs install   [--config-dir PATH] [--transport direct|acp] [--no-reload]
+  node install.mjs install   [--config-dir PATH] [--transport direct|acp] [--native-only] [--no-reload]
   node install.mjs uninstall [--config-dir PATH] [--no-reload]
   node install.mjs check     [--config-dir PATH]
+  node install.mjs gateway   [opencode-gateway.mjs options...]
   node install.mjs help
+
+The gateway subcommand runs app/scripts/opencode-gateway.mjs. Direct Native
+Mode writes native config only and never opens a local port:
+  node install.mjs gateway --direct-antigravity   (remote OpenCode endpoint in Antigravity)
+  node install.mjs gateway --direct-claude        (remote OpenCode endpoint in Claude Code)
+  node install.mjs gateway --gateway-claude       (all-provider gateway incl. Claude Agent in Claude Code)
+  node install.mjs gateway --configure-codex      (Codex profile using OpenCode via local gateway)
+  node install.mjs gateway --configure-opencode-codex (OpenCode 'codex' provider for native Codex/ChatGPT models)
+  node install.mjs gateway --provider codex       (gateway exposing only native Codex/ChatGPT models)
+  node install.mjs gateway --doctor [--json]      (diagnose every direction)
+The local gateway mode (--launch-agy/--configure-antigravity) remains available
+for protocol translation/aggregation when a direct endpoint cannot be used.
 
 Options:
   --config-dir PATH   OpenCode config directory (default: $OPENCODE_CONFIG_DIR, $ATOOL_CONFIG_DIR, or ~/.config/opencode)
-  --transport MODE    Set transport mode: direct (default) or acp; preserves an existing mode when omitted
+  --transport MODE    Set transport mode: acp (default, official agy acp) or direct (opt-in, OpenCode harness); preserves an existing mode when omitted
+  --native-only       Skip optional Antigravity/Claude Code/Codex bridge plugins and skills
   --no-reload         Do not run "opencode reload" after install/uninstall
   --help, -h          Show this help
 
@@ -109,41 +125,431 @@ function agyBridgePluginDir() {
   return path.join(os.homedir(), ".gemini", "config", "plugins", AGY_BRIDGE_PLUGIN_NAME)
 }
 
+function claudeBridgePluginDir() {
+  return path.join(os.homedir(), ".claude", "skills", CLAUDE_BRIDGE_PLUGIN_NAME)
+}
+
+function codexHomeDir() {
+  return process.env.CODEX_HOME?.trim()
+    ? path.resolve(process.env.CODEX_HOME.trim())
+    : path.join(os.homedir(), ".codex")
+}
+
+function codexBridgeSkillsDir() {
+  return path.join(codexHomeDir(), "skills")
+}
+
+const CODEX_BRIDGE_SKILLS = ["opencode-delegate", "antigravity-delegate", "claude-code-delegate", "atool-conversations"]
+
+function displayPath(filePath) {
+  return String(filePath).replace(/\\/g, "/")
+}
+
+function fillBridgeSkill(skillPath, replacements) {
+  if (!fs.existsSync(skillPath)) return
+  let text = fs.readFileSync(skillPath, "utf8")
+  for (const [placeholder, value] of Object.entries(replacements)) {
+    text = text.replace(new RegExp(`\\{\\{${placeholder}\\}\\}`, "g"), value)
+  }
+  text = text.replace(/\{\{DEPTH\}\}/g, "1")
+  fs.writeFileSync(skillPath, text, "utf8")
+}
+
 // Antigravity loads skills/rules from <config>/plugins/<name>. Installing the
-// bridge there lets Antigravity delegate back to OpenCode by running the
-// bundled wrapper script (no MCP server). The skill records the installed
+// bridge there lets Antigravity delegate to OpenCode or Claude Code by running
+// the bundled wrapper scripts (no MCP server). Each skill records the installed
 // wrapper path so it works regardless of the OpenCode config directory.
 function installAgyBridgePlugin(target) {
   const source = path.join(APP_SOURCE, "antigravity-plugin")
   if (!fs.existsSync(path.join(source, "plugin.json"))) {
     throw new Error(`missing Antigravity bridge plugin source at ${source}`)
   }
-  const wrapper = path.join(target, "scripts", "opencode-delegate.mjs")
-  if (!fs.existsSync(wrapper)) {
-    throw new Error(`missing delegation wrapper at ${wrapper}`)
+  const openCodeWrapper = path.join(target, "scripts", "opencode-delegate.mjs")
+  const claudeWrapper = path.join(target, "scripts", "claude-code-delegate.mjs")
+  const codexWrapper = path.join(target, "scripts", "codex-delegate.mjs")
+  const gatewayWrapper = path.join(target, "scripts", "opencode-gateway.mjs")
+  if (!fs.existsSync(openCodeWrapper)) {
+    throw new Error(`missing OpenCode delegation wrapper at ${openCodeWrapper}`)
+  }
+  if (!fs.existsSync(claudeWrapper)) {
+    throw new Error(`missing Claude Code delegation wrapper at ${claudeWrapper}`)
+  }
+  if (!fs.existsSync(codexWrapper)) {
+    throw new Error(`missing Codex delegation wrapper at ${codexWrapper}`)
+  }
+  if (!fs.existsSync(gatewayWrapper)) {
+    throw new Error(`missing OpenCode gateway wrapper at ${gatewayWrapper}`)
   }
   const dest = agyBridgePluginDir()
   fs.mkdirSync(path.dirname(dest), { recursive: true })
-  fs.rmSync(dest, { recursive: true, force: true })
-  fs.cpSync(source, dest, { recursive: true })
-  const skillPath = path.join(dest, "skills", "opencode-delegate", "SKILL.md")
-  if (fs.existsSync(skillPath)) {
-    const displayWrapper = wrapper.replace(/\\/g, "/")
-    const text = fs
-      .readFileSync(skillPath, "utf8")
-      .replace(/\{\{OPENCODE_DELEGATE_WRAPPER\}\}/g, displayWrapper)
-      .replace(/\{\{DEPTH\}\}/g, "1")
-    fs.writeFileSync(skillPath, text, "utf8")
+  try {
+    fs.rmSync(dest, { recursive: true, force: true })
+  } catch (error) {
+    // On Windows, a running Antigravity sidecar holds a directory handle on its cwd.
+    // Fall back to overwriting files in place so updates succeed while Antigravity is open.
+    if (error?.code !== "EPERM" && error?.code !== "EBUSY") throw error
+  }
+  fs.cpSync(source, dest, { recursive: true, force: true })
+  fillBridgeSkill(path.join(dest, "skills", "opencode-delegate", "SKILL.md"), {
+    OPENCODE_DELEGATE_WRAPPER: displayPath(openCodeWrapper),
+  })
+  fillBridgeSkill(path.join(dest, "skills", "claude-code-delegate", "SKILL.md"), {
+    CLAUDE_CODE_DELEGATE_WRAPPER: displayPath(claudeWrapper),
+  })
+  fillBridgeSkill(path.join(dest, "skills", "codex-delegate", "SKILL.md"), {
+    CODEX_DELEGATE_WRAPPER: displayPath(codexWrapper),
+  })
+  fillBridgeSkill(path.join(dest, "skills", "atool-conversations", "SKILL.md"), {
+    CONVERSATIONS_SCRIPT: displayPath(path.join(target, "scripts", "conversations.mjs")),
+  })
+  fillBridgeSkill(path.join(dest, "hooks.json"), {
+    CONVERSATIONS_HOOK: displayPath(path.join(dest, "hooks", "conversations-hook.mjs")),
+  })
+  const sidecarScriptPath = path.join(dest, "sidecars", "atool_providers", "main.mjs")
+  fillBridgeSkill(path.join(dest, "skills", "opencode-providers", "SKILL.md"), {
+    OPENCODE_GATEWAY_WRAPPER: displayPath(gatewayWrapper),
+    ATOOL_SIDECAR_SCRIPT: displayPath(sidecarScriptPath),
+  })
+  const sidecarJsonPath = path.join(dest, "sidecars", "atool_providers", "sidecar.json")
+  if (fs.existsSync(sidecarJsonPath)) {
+    fillBridgeSkill(sidecarJsonPath, {
+      OPENCODE_GATEWAY_WRAPPER: displayPath(gatewayWrapper).replace(/\\/g, "\\\\"),
+    })
   }
   // Registering through `agy plugin enable` is not needed when the plugin sits
   // enabled by default in the standard plugins root, so only files are copied.
-  return { ok: true, path: dest, wrapper }
+  return { ok: true, path: dest, wrapper: openCodeWrapper, claudeWrapper, codexWrapper, gatewayWrapper }
 }
 
 function removeAgyBridgePlugin() {
   const dest = agyBridgePluginDir()
   if (!fs.existsSync(dest)) return false
   fs.rmSync(dest, { recursive: true, force: true })
+  return true
+}
+
+// Claude Code loads personal skills-directory plugins from <home>/.claude/skills/<name>/
+// when the folder has .claude-plugin/plugin.json. Installing the bridge there lets
+// Claude Code delegate to Antigravity or OpenCode via the installed wrappers.
+function installClaudeBridgePlugin(target) {
+  const source = path.join(APP_SOURCE, "claude-code-plugin")
+  if (!fs.existsSync(path.join(source, ".claude-plugin", "plugin.json"))) {
+    throw new Error(`missing Claude Code bridge plugin source at ${source}`)
+  }
+  const openCodeWrapper = path.join(target, "scripts", "opencode-delegate.mjs")
+  const antigravityWrapper = path.join(target, "scripts", "antigravity-delegate.mjs")
+  const codexWrapper = path.join(target, "scripts", "codex-delegate.mjs")
+  if (!fs.existsSync(openCodeWrapper)) {
+    throw new Error(`missing OpenCode delegation wrapper at ${openCodeWrapper}`)
+  }
+  if (!fs.existsSync(antigravityWrapper)) {
+    throw new Error(`missing Antigravity delegation wrapper at ${antigravityWrapper}`)
+  }
+  if (!fs.existsSync(codexWrapper)) {
+    throw new Error(`missing Codex delegation wrapper at ${codexWrapper}`)
+  }
+  const dest = claudeBridgePluginDir()
+  fs.mkdirSync(path.dirname(dest), { recursive: true })
+  fs.rmSync(dest, { recursive: true, force: true })
+  fs.cpSync(source, dest, { recursive: true })
+  fillBridgeSkill(path.join(dest, "skills", "antigravity-delegate", "SKILL.md"), {
+    ANTIGRAVITY_DELEGATE_WRAPPER: displayPath(antigravityWrapper),
+  })
+  fillBridgeSkill(path.join(dest, "skills", "opencode-delegate", "SKILL.md"), {
+    OPENCODE_DELEGATE_WRAPPER: displayPath(openCodeWrapper),
+  })
+  fillBridgeSkill(path.join(dest, "skills", "codex-delegate", "SKILL.md"), {
+    CODEX_DELEGATE_WRAPPER: displayPath(codexWrapper),
+  })
+  fillBridgeSkill(path.join(dest, "skills", "atool-conversations", "SKILL.md"), {
+    CONVERSATIONS_SCRIPT: displayPath(path.join(target, "scripts", "conversations.mjs")),
+  })
+  return { ok: true, path: dest, wrappers: { openCodeWrapper, antigravityWrapper, codexWrapper } }
+}
+
+function removeClaudeBridgePlugin() {
+  const dest = claudeBridgePluginDir()
+  if (!fs.existsSync(dest)) return false
+  fs.rmSync(dest, { recursive: true, force: true })
+  removeEmptyDir(path.dirname(dest))
+  return true
+}
+
+// Codex discovers user skills in <CODEX_HOME>/skills/<name>/SKILL.md. Install
+// only ATool-owned skills there, and do not overwrite unrelated user skills.
+function installCodexBridgePlugin(target) {
+  const source = path.join(APP_SOURCE, "codex-plugin", "skills")
+  if (!fs.existsSync(source)) throw new Error(`missing Codex bridge skills source at ${source}`)
+  const wrappers = {
+    opencodeWrapper: path.join(target, "scripts", "opencode-delegate.mjs"),
+    antigravityWrapper: path.join(target, "scripts", "antigravity-delegate.mjs"),
+    claudeWrapper: path.join(target, "scripts", "claude-code-delegate.mjs"),
+  }
+  for (const [name, file] of Object.entries(wrappers)) {
+    if (!fs.existsSync(file)) throw new Error(`missing delegation wrapper (${name}) at ${file}`)
+  }
+  const root = codexBridgeSkillsDir()
+  fs.mkdirSync(root, { recursive: true })
+  const installed = []
+  const skipped = []
+  for (const skill of CODEX_BRIDGE_SKILLS) {
+    const src = path.join(source, skill)
+    const dest = path.join(root, skill)
+    const existing = path.join(dest, "SKILL.md")
+    if (fs.existsSync(existing)) {
+      let content = ""
+      try {
+        content = fs.readFileSync(existing, "utf8")
+      } catch {}
+      if (!/ATool/i.test(content)) {
+        skipped.push(skill)
+        continue
+      }
+    }
+    fs.rmSync(dest, { recursive: true, force: true })
+    fs.mkdirSync(dest, { recursive: true })
+    fs.cpSync(src, dest, { recursive: true })
+    fillBridgeSkill(path.join(dest, "SKILL.md"), {
+      OPENCODE_DELEGATE_WRAPPER: displayPath(wrappers.opencodeWrapper),
+      ANTIGRAVITY_DELEGATE_WRAPPER: displayPath(wrappers.antigravityWrapper),
+      CLAUDE_CODE_DELEGATE_WRAPPER: displayPath(wrappers.claudeWrapper),
+      CONVERSATIONS_SCRIPT: displayPath(path.join(target, "scripts", "conversations.mjs")),
+    })
+    installed.push(skill)
+  }
+  return { ok: true, path: root, skills: installed, skipped }
+}
+
+function removeCodexBridgePlugin() {
+  const root = codexBridgeSkillsDir()
+  let removed = false
+  for (const skill of CODEX_BRIDGE_SKILLS) {
+    const dir = path.join(root, skill)
+    try {
+      const content = fs.readFileSync(path.join(dir, "SKILL.md"), "utf8")
+      if (!/ATool/i.test(content)) continue
+      fs.rmSync(dir, { recursive: true, force: true })
+      removed = true
+    } catch {}
+  }
+  removeEmptyDir(root)
+  return removed
+}
+
+function removeAtoolCodexProfile() {
+  const file = path.join(codexHomeDir(), "atool-opencode.config.toml")
+  try {
+    if (!fs.existsSync(file)) return false
+    if (!fs.readFileSync(file, "utf8").includes("ATool OpenCode gateway profile for Codex")) return false
+    fs.rmSync(file, { force: true })
+    fs.rmSync(path.join(codexHomeDir(), "atool-opencode.models.json"), { force: true })
+    return true
+  } catch {
+    return false
+  }
+}
+
+// Remove the OpenCode provider 'codex' added by `--configure-opencode-codex`
+// (restoring any previous provider recorded in gateway state) while leaving
+// unrelated user providers untouched.
+function removeAtoolOpenCodeCodexProvider(providers, configDir) {
+  if (!providers || typeof providers !== "object" || Array.isArray(providers)) {
+    return { changed: false, restored: false }
+  }
+  if (!Object.prototype.hasOwnProperty.call(providers, "codex")) {
+    return { changed: false, restored: false }
+  }
+  const stateCandidates = [
+    process.env.ATOOL_OPENCODE_GATEWAY_STATE?.trim(),
+    path.join(configDir, "atool-opencode-gateway.json"),
+    path.join(os.homedir(), ".config", "opencode", "atool-opencode-gateway.json"),
+  ].filter(Boolean)
+  let info
+  let statePath
+  for (const candidate of stateCandidates) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(candidate, "utf8"))
+      if (parsed?.opencodeCodexProvider && typeof parsed.opencodeCodexProvider === "object") {
+        info = parsed.opencodeCodexProvider
+        statePath = candidate
+        break
+      }
+    } catch {}
+  }
+  let changed = false
+  let restored = false
+  if (info && Object.prototype.hasOwnProperty.call(info, "previous")) {
+    if (info.previous !== null && info.previous !== undefined) {
+      providers.codex = info.previous
+      restored = true
+    } else {
+      delete providers.codex
+    }
+    changed = true
+  } else {
+    const current = providers.codex
+    const owned =
+      current &&
+      typeof current === "object" &&
+      current.package === "@opencode/ai/providers/openai-compatible" &&
+      current.discovery?.path === "/v1/codex-models"
+    if (!owned) return { changed: false, restored: false }
+    delete providers.codex
+    changed = true
+  }
+  if (changed && statePath) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(statePath, "utf8"))
+      delete parsed.opencodeCodexProvider
+      writeJson(statePath, parsed)
+    } catch {}
+  }
+  return { changed, restored }
+}
+
+function isLoopbackGatewayUrl(rawUrl) {
+  try {
+    const parsed = new URL(String(rawUrl ?? ""))
+    const host = parsed.hostname
+    const pathname = parsed.pathname.replace(/\/+$/, "") || "/"
+    const loopback = host === "127.0.0.1" || host === "localhost" || host === "::1" || host === "[::1]"
+    return loopback && (pathname === "/" || pathname === "/v1")
+  } catch {
+    return false
+  }
+}
+
+function removeAtoolHeaderEnv() {
+  const name = "AGY_LLM_GATEWAY_HEADERS"
+  try {
+    if (IS_WIN) {
+      spawnSync("reg", ["delete", "HKCU\\Environment", "/v", name, "/f"], { windowsHide: true, timeout: 5000 })
+    } else if (process.platform === "darwin") {
+      spawnSync("launchctl", ["unsetenv", name], { windowsHide: true, timeout: 5000 })
+    } else if (process.platform === "linux") {
+      fs.rmSync(path.join(os.homedir(), ".config", "environment.d", "90-atool-opencode-gateway.conf"), { force: true })
+    }
+  } catch {}
+}
+
+// Restore Claude Code settings modified by --direct-claude before removing ATool.
+function removeAtoolClaudeDirectSettings() {
+  const statePath = path.join(os.homedir(), ".config", "opencode", "atool-opencode-gateway.json")
+  let state
+  try {
+    state = JSON.parse(fs.readFileSync(statePath, "utf8"))
+  } catch {
+    return false
+  }
+  const info = state?.claudeDirect
+  if (!info || typeof info !== "object" || !Array.isArray(info.envKeys) || info.envKeys.length === 0) return false
+  const settingsPath = path.join(os.homedir(), ".claude", "settings.json")
+  if (!fs.existsSync(settingsPath)) return false
+  let settings
+  try {
+    const raw = fs.readFileSync(settingsPath, "utf8").replace(/^\uFEFF/, "")
+    const parsed = JSON.parse(raw)
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return false
+    settings = parsed
+  } catch {
+    return false
+  }
+  const env = settings.env && typeof settings.env === "object" && !Array.isArray(settings.env) ? settings.env : {}
+  const previous = info.previous && typeof info.previous === "object" ? info.previous : {}
+  let changed = false
+  for (const key of info.envKeys) {
+    if (!Object.prototype.hasOwnProperty.call(env, key)) continue
+    if (Object.prototype.hasOwnProperty.call(previous, key)) {
+      if (previous[key] === null) delete env[key]
+      else env[key] = previous[key]
+    } else {
+      delete env[key]
+    }
+    changed = true
+  }
+  if (!changed) return false
+  backupConfig(settingsPath, "atool-uninstall")
+  const next = { ...settings }
+  if (Object.keys(env).length > 0) next.env = env
+  else delete next.env
+  writeJson(settingsPath, next)
+  delete state.claudeDirect
+  delete state.claudeDirectSessionId
+  try {
+    writeJson(statePath, state)
+  } catch {}
+  return true
+}
+
+// Remove the Antigravity gateway/models blocks only when they point to ATool's
+// local OpenCode gateway or ATool's direct remote config (verified by the token
+// saved in gateway state), so uninstalling does not leave Antigravity stuck.
+function removeAtoolAntigravityGatewayConfig() {
+  const configPath = path.join(os.homedir(), ".gemini", "config", "config.json")
+  if (!fs.existsSync(configPath)) return false
+  let config
+  try {
+    const raw = fs.readFileSync(configPath, "utf8").replace(/^\uFEFF/, "")
+    const parsed = JSON.parse(raw)
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return false
+    config = parsed
+  } catch {
+    return false
+  }
+  const gateway = config.gateway
+  if (
+    !gateway ||
+    typeof gateway !== "object" ||
+    gateway.enabled !== true ||
+    typeof gateway.url !== "string"
+  ) {
+    return false
+  }
+  const statePath = path.join(os.homedir(), ".config", "opencode", "atool-opencode-gateway.json")
+  let state = {}
+  try {
+    const parsed = JSON.parse(fs.readFileSync(statePath, "utf8"))
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) state = parsed
+  } catch {}
+  const stateToken = typeof state.token === "string" && state.token.trim() ? state.token : undefined
+  const apiKey = typeof gateway.apiKey === "string" ? gateway.apiKey : ""
+  const isDirect =
+    state.mode === "direct" &&
+    state.directUrl === gateway.url &&
+    typeof state.directToken === "string" &&
+    state.directToken &&
+    apiKey === state.directToken
+  const isLocal =
+    isLoopbackGatewayUrl(gateway.url) && (stateToken ? apiKey === stateToken : apiKey.startsWith("atool-oc-"))
+  if (!isDirect && !isLocal) return false
+  backupConfig(configPath, "atool-uninstall")
+  delete config.gateway
+  delete config.models
+  writeJson(configPath, config)
+  if (isDirect) {
+    if (state.directEnvManaged) removeAtoolHeaderEnv()
+    const next = { ...state }
+    delete next.mode
+    delete next.directUrl
+    delete next.directHeaders
+    delete next.directSessionId
+    delete next.directToken
+    delete next.directEnvManaged
+    delete next.directEnvPrevious
+    if (Object.keys(next).some((key) => key !== "updatedAt")) {
+      try {
+        writeJson(statePath, next)
+      } catch {}
+    } else {
+      try {
+        fs.rmSync(statePath, { force: true })
+      } catch {}
+    }
+  } else {
+    try {
+      fs.rmSync(statePath, { force: true })
+    } catch {}
+  }
   return true
 }
 
@@ -516,14 +922,50 @@ function install(options) {
     )
   }
 
-  try {
-    const bridgePlugin = installAgyBridgePlugin(target)
-    console.log(`[OK] Antigravity OpenCode bridge installed: ${bridgePlugin.path}`)
-  } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error)
-    console.log(
-      `[!] Could not install the Antigravity OpenCode bridge (${reason}). OpenCode -> Antigravity delegation still works; Antigravity -> OpenCode needs this bridge.`,
-    )
+  if (options.nativeOnly) {
+    try {
+      removeAgyBridgePlugin()
+    } catch {}
+    try {
+      removeClaudeBridgePlugin()
+    } catch {}
+    try {
+      removeCodexBridgePlugin()
+    } catch {}
+    console.log("[OK] Native-only install: optional Antigravity/Claude Code/Codex bridge plugins and skills are not installed.")
+  } else {
+    try {
+      const bridgePlugin = installAgyBridgePlugin(target)
+      console.log(`[OK] Antigravity bridge installed: ${bridgePlugin.path}`)
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error)
+      console.log(
+        `[!] Could not install the Antigravity bridge (${reason}). OpenCode -> Antigravity delegation still works; Antigravity -> OpenCode/Claude Code needs this bridge.`,
+      )
+    }
+
+    try {
+      const claudeBridge = installClaudeBridgePlugin(target)
+      console.log(`[OK] Claude Code bridge installed: ${claudeBridge.path}`)
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error)
+      console.log(
+        `[!] Could not install the Claude Code bridge (${reason}). OpenCode/Antigravity -> Claude Code delegation needs this bridge.`,
+      )
+    }
+
+    try {
+      const codexBridge = installCodexBridgePlugin(target)
+      console.log(`[OK] Codex bridge installed: ${codexBridge.path} (${codexBridge.skills.length} skills)`)
+      if (codexBridge.skipped.length > 0) {
+        console.log(`[!] Kept existing non-ATool Codex skills: ${codexBridge.skipped.join(", ")}`)
+      }
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error)
+      console.log(
+        `[!] Could not install the Codex bridge (${reason}). OpenCode/Antigravity/Claude Code -> Codex delegation needs this bridge.`,
+      )
+    }
   }
 
   if (!config.providers || typeof config.providers !== "object" || Array.isArray(config.providers)) {
@@ -542,7 +984,7 @@ function install(options) {
     models: {},
   }
 
-  let existingTransport = normalizeTransport(options.transport) ?? "direct"
+  let existingTransport = normalizeTransport(options.transport) ?? "acp"
   let existingPluginOptions
   const keptPlugins = []
   const plugins = Array.isArray(config.plugins) ? config.plugins : []
@@ -599,11 +1041,36 @@ function install(options) {
   console.log("Done. ATool restored the 'antigravity' provider and its companion plugin.")
   console.log("  - Models:  opencode models  ->  antigravity/...")
   console.log('  - Usage:   /models  or  opencode run -m "antigravity/gemini-helium" "your prompt"')
-  console.log("  - Mode:    /agy-mode  (Direct = OpenCode harness; ACP = fallback agy acp)")
+  console.log("  - Mode:    /agy-mode  (ACP = default agy acp; Direct = opt-in OpenCode harness)")
   console.log("  - Quota:   /agy-usage  (RPC antigravity-local/usage)")
   console.log("  - Desktop: titlebar pill, composer pill + limits popover, ATool panel, Home card and settings (approve ATool once)")
   console.log("  - Login:   /connect -> Antigravity -> Sign in with Google (uses the agy session)")
+  console.log("  - Bridges: Antigravity/Claude Code/Codex -> OpenCode and each other, plus codex_delegate, claude_code_delegate and antigravity_delegate tools")
   console.log('  - Diagnostics: /agy-status  (or "node install.mjs check" from the repository/archive)')
+}
+
+// Disconnects ATool's own ChatGPT sign-in and its OpenCode provider while the
+// installed gateway script still exists.
+function removeChatGptPlan(target, configPath) {
+  const script = path.join(target, "scripts", "opencode-gateway.mjs")
+  if (!fs.existsSync(path.join(target, "scripts", "chatgpt-plan.mjs")) || !fs.existsSync(script)) return
+  for (const flag of ["--remove-opencode-chatgpt", "--chatgpt-logout"]) {
+    const result = spawnSync(process.execPath, [script, flag], {
+      encoding: "utf8",
+      timeout: 60_000,
+      windowsHide: true,
+      env: { ...process.env, ATOOL_OPENCODE_CONFIG: configPath },
+    })
+    if (result.status !== 0) {
+      console.log(`[!] ChatGPT plan cleanup (${flag}) failed: ${String(result.stderr || result.error?.message || "").trim()}`)
+    } else if (!/^(No ATool|ChatGPT plan was not)/.test(result.stdout)) {
+      console.log(`[OK] ${result.stdout.trim()}`)
+    }
+  }
+}
+
+function conversationsStateDir() {
+  return process.env.ATOOL_CONVERSATIONS_DIR?.trim() || path.join(os.homedir(), ".config", "opencode", "atool-conversations")
 }
 
 function uninstall(options) {
@@ -612,6 +1079,7 @@ function uninstall(options) {
   const target = path.join(configDir, "antigravity-local")
 
   console.log("== ATool - Uninstall Antigravity from OpenCode ==")
+  removeChatGptPlan(target, configPath)
 
   if (fs.existsSync(configPath)) {
     backupConfig(configPath, "atool-uninstall")
@@ -631,6 +1099,7 @@ function uninstall(options) {
       })
     }
 
+    let codexProviderCleanup = { changed: false, restored: false }
     if (
       config.providers &&
       typeof config.providers === "object" &&
@@ -647,11 +1116,19 @@ function uninstall(options) {
           delete config.providers.antigravity
         }
       }
+      codexProviderCleanup = removeAtoolOpenCodeCodexProvider(config.providers, configDir)
       if (Object.keys(config.providers).length === 0) delete config.providers
     }
 
     writeJson(configPath, config)
     console.log("[OK] Configuration updated (backup .atool-uninstall.bak).")
+    if (codexProviderCleanup.changed) {
+      console.log(
+        codexProviderCleanup.restored
+          ? "[OK] OpenCode previous Codex provider restored."
+          : "[OK] OpenCode Codex provider removed.",
+      )
+    }
   }
 
   try {
@@ -662,15 +1139,74 @@ function uninstall(options) {
     )
   }
   try {
-    if (removeAgyBridgePlugin()) console.log("[OK] Antigravity OpenCode bridge plugin removed.")
+    if (removeAgyBridgePlugin()) console.log("[OK] Antigravity bridge plugin removed.")
   } catch (error) {
     console.log(
-      `[!] Could not remove Antigravity OpenCode bridge plugin: ${error instanceof Error ? error.message : String(error)}`,
+      `[!] Could not remove Antigravity bridge plugin: ${error instanceof Error ? error.message : String(error)}`,
+    )
+  }
+  try {
+    if (removeClaudeBridgePlugin()) console.log("[OK] Claude Code bridge plugin removed.")
+  } catch (error) {
+    console.log(
+      `[!] Could not remove Claude Code bridge plugin: ${error instanceof Error ? error.message : String(error)}`,
+    )
+  }
+  try {
+    if (removeCodexBridgePlugin()) console.log("[OK] Codex bridge skills removed.")
+  } catch (error) {
+    console.log(
+      `[!] Could not remove Codex bridge skills: ${error instanceof Error ? error.message : String(error)}`,
+    )
+  }
+  try {
+    if (removeAtoolCodexProfile()) console.log("[OK] Codex ATool gateway profile removed.")
+  } catch (error) {
+    console.log(
+      `[!] Could not remove Codex ATool gateway profile: ${error instanceof Error ? error.message : String(error)}`,
+    )
+  }
+  try {
+    if (removeAtoolClaudeDirectSettings()) {
+      console.log("[OK] Claude Code direct Native Mode settings restored.")
+    }
+  } catch (error) {
+    console.log(
+      `[!] Could not restore Claude Code direct settings: ${error instanceof Error ? error.message : String(error)}`,
+    )
+  }
+  try {
+    if (removeAtoolAntigravityGatewayConfig()) {
+      console.log("[OK] Antigravity gateway config removed (normal sign-in restored).")
+    }
+  } catch (error) {
+    console.log(
+      `[!] Could not remove Antigravity gateway config: ${error instanceof Error ? error.message : String(error)}`,
     )
   }
   if (fs.existsSync(target)) {
     fs.rmSync(target, { recursive: true, force: true })
     console.log(`[OK] Installed folder removed: ${target}`)
+  }
+  // Links to the user's Antigravity data plus a config copy; only the links go.
+  fs.rmSync(
+    process.env.ATOOL_ANTIGRAVITY_GOOGLE_DIR?.trim() ||
+      path.join(os.homedir(), ".local", "share", "atool", "antigravity-google"),
+    { recursive: true, force: true },
+  )
+  fs.rmSync(path.join(os.homedir(), ".config", "opencode", "atool-codex-turns"), { recursive: true, force: true })
+  // Which copies belong together and what is synced. The conversations stay in their apps.
+  const conversations = conversationsStateDir()
+  if (fs.existsSync(conversations)) {
+    fs.rmSync(conversations, { recursive: true, force: true })
+    console.log("[OK] Conversation sync stopped. Your conversations and their copies stay in each app.")
+  }
+  if (process.platform === "win32" && process.env.APPDATA) {
+    for (const name of ["Claude Code + ATool", "Codex + ATool"]) {
+      const link = path.join(process.env.APPDATA, "Microsoft", "Windows", "Start Menu", "Programs", `${name}.lnk`)
+      // Only this installation's shortcuts; another config directory may own them.
+      if (fs.existsSync(link) && fs.readFileSync(link).includes(Buffer.from(target, "utf16le"))) fs.rmSync(link, { force: true })
+    }
   }
   syncTuiCliPlugin(configDir, target, "uninstall")
 
@@ -738,6 +1274,22 @@ function check(options) {
         console.log("[!] providers.antigravity is missing from the configuration.")
       }
 
+      const codexProvider = config.providers?.codex
+      if (
+        codexProvider &&
+        typeof codexProvider === "object" &&
+        codexProvider.package === "@opencode/ai/providers/openai-compatible" &&
+        codexProvider.discovery?.path === "/v1/codex-models"
+      ) {
+        const codexBaseUrl =
+          typeof codexProvider.settings?.baseURL === "string" ? codexProvider.settings.baseURL : ""
+        console.log(`[OK] OpenCode Codex provider configured${codexBaseUrl ? ` (${codexBaseUrl})` : ""}.`)
+      } else {
+        console.log(
+          "[i] OpenCode Codex provider not configured; run 'node opencode-gateway.mjs --configure-opencode-codex' while the gateway is running to expose native Codex/ChatGPT models in OpenCode.",
+        )
+      }
+
       let hasCompanion = false
       let configuredTransport
       for (const entry of Array.isArray(config.plugins) ? config.plugins : []) {
@@ -748,11 +1300,11 @@ function check(options) {
           if (candidate) configuredTransport = candidate
         }
       }
-      let transport = configuredTransport ?? "direct"
+      let transport = configuredTransport ?? "acp"
       const live = readTransportState(configDir)
       if (live && live.configTransport === (configuredTransport ?? null)) transport = live.transport
       if (hasCompanion) {
-        const label = transport === "acp" ? "ACP (agy acp, fallback)" : "Direct (OpenCode harness)"
+        const label = transport === "acp" ? "ACP (default, agy acp)" : "Direct (opt-in, OpenCode harness)"
         console.log(`[OK] Companion plugin configured. Active mode: ${label}`)
         if (cliHasTuiPlugin(configDir)) {
           console.log("[OK] TUI plugin registered in cli.json.")
@@ -776,6 +1328,50 @@ function check(options) {
   } else {
     console.log(`[!] Installed app is missing at ${target}`)
   }
+
+  const openCodeGatewayScript = path.join(target, "scripts", "opencode-gateway.mjs")
+  const openCodeGatewayAdapters = path.join(target, "scripts", "opencode-gateway-adapters.mjs")
+  const codexRuntimeScript = path.join(target, "scripts", "codex-runtime.mjs")
+  const codexHarnessScript = path.join(target, "scripts", "codex-harness.mjs")
+  const openCodeHarnessScript = path.join(target, "scripts", "opencode-harness.mjs")
+  const antigravityHarnessScript = path.join(target, "scripts", "antigravity-harness.mjs")
+  if (
+    fs.existsSync(openCodeGatewayScript) &&
+    fs.existsSync(openCodeGatewayAdapters) &&
+    fs.existsSync(openCodeHarnessScript) &&
+    fs.existsSync(antigravityHarnessScript)
+  ) {
+    console.log(`[OK] OpenCode gateway script installed at ${openCodeGatewayScript}`)
+  } else {
+    console.log(
+      "[!] OpenCode gateway script is missing; run 'node install.mjs install' to enable OpenCode models in Antigravity.",
+    )
+  }
+  if (fs.existsSync(codexRuntimeScript) && fs.existsSync(codexHarnessScript)) {
+    console.log(`[OK] Codex runtime installed at ${codexRuntimeScript}`)
+  } else {
+    console.log(
+      "[!] Codex runtime is missing; run 'node install.mjs install' to enable native Codex/ChatGPT models in the gateway.",
+    )
+  }
+  const chatGptScript = path.join(target, "scripts", "chatgpt-plan.mjs")
+  if (fs.existsSync(chatGptScript)) {
+    const status = runCommand(process.execPath, [openCodeGatewayScript, "--chatgpt-status"])
+    console.log(`[i] ${status.stdout.trim().split(/\r?\n/)[0] || "ChatGPT plan status unavailable."}`)
+  } else {
+    console.log("[!] ChatGPT plan module is missing; run 'node install.mjs install' to enable chatgpt/* models.")
+  }
+  try {
+    const agyConfigPath = path.join(os.homedir(), ".gemini", "config", "config.json")
+    if (fs.existsSync(agyConfigPath)) {
+      const agyConfig = JSON.parse(fs.readFileSync(agyConfigPath, "utf8").replace(/^\uFEFF/, ""))
+      const gateway = agyConfig?.gateway
+      if (gateway && typeof gateway === "object" && gateway.enabled === true && typeof gateway.url === "string") {
+        const modelCount = Array.isArray(agyConfig?.models?.list) ? agyConfig.models.list.length : 0
+        console.log(`[OK] Antigravity gateway mode configured: ${gateway.url} (${modelCount} models)`)
+      }
+    }
+  } catch {}
 
   if (fs.existsSync(path.join(target, "gui", "plugin.toml"))) {
     const linkPath = guiLinkPath(configDir)
@@ -801,7 +1397,48 @@ function check(options) {
   if (fs.existsSync(path.join(bridgePluginDir, "plugin.json"))) {
     console.log(`[OK] Antigravity OpenCode bridge installed at ${bridgePluginDir}`)
   } else {
-    console.log("[!] Antigravity OpenCode bridge plugin is missing; run 'node install.mjs install' to enable Antigravity -> OpenCode delegation.")
+    console.log("[!] Antigravity bridge plugin is missing; run 'node install.mjs install' to enable Antigravity -> OpenCode/Claude Code delegation.")
+  }
+
+  const claudeBridgeDir = claudeBridgePluginDir()
+  if (
+    fs.existsSync(path.join(claudeBridgeDir, ".claude-plugin", "plugin.json")) &&
+    fs.existsSync(path.join(claudeBridgeDir, "skills", "antigravity-delegate", "SKILL.md")) &&
+    fs.existsSync(path.join(claudeBridgeDir, "skills", "codex-delegate", "SKILL.md"))
+  ) {
+    console.log(`[OK] Claude Code bridge plugin installed at ${claudeBridgeDir}`)
+  } else {
+    console.log("[!] Claude Code bridge plugin is missing; run 'node install.mjs install' to enable Claude Code -> Antigravity/OpenCode/Codex delegation.")
+  }
+
+  const codexSkillsDir = codexBridgeSkillsDir()
+  const codexInstalled = CODEX_BRIDGE_SKILLS.filter((skill) =>
+    fs.existsSync(path.join(codexSkillsDir, skill, "SKILL.md")),
+  )
+  if (codexInstalled.length === CODEX_BRIDGE_SKILLS.length) {
+    console.log(`[OK] Codex bridge skills installed at ${codexSkillsDir} (${codexInstalled.length} skills)`)
+  } else {
+    console.log("[!] Codex bridge skills are missing; run 'node install.mjs install' to enable Codex -> OpenCode/Antigravity/Claude Code delegation.")
+  }
+  if (
+    fs.existsSync(path.join(bridgePluginDir, "hooks", "conversations-hook.mjs")) &&
+    fs.existsSync(path.join(claudeBridgeDir, "hooks", "conversations-hook.mjs")) &&
+    fs.existsSync(path.join(target, "scripts", "conversations.mjs"))
+  ) {
+    let synced = 0
+    try {
+      const { links = [] } = JSON.parse(fs.readFileSync(path.join(conversationsStateDir(), "links.json"), "utf8"))
+      synced = links.filter((link) => link.sync).length
+    } catch {}
+    console.log(`[OK] Conversations across apps installed (${synced} synced)`)
+  } else {
+    console.log("[!] Conversations across apps are incomplete; run 'node install.mjs install'.")
+  }
+  const codexProfile = path.join(codexHomeDir(), "atool-opencode.config.toml")
+  if (fs.existsSync(codexProfile)) {
+    console.log(`[OK] Codex ATool gateway profile configured: ${codexProfile}`)
+  } else {
+    console.log("[i] Codex ATool gateway profile not configured; run 'node opencode-gateway.mjs --configure-codex' while the gateway is running.")
   }
 
   if (hasOpenCode) {
@@ -865,7 +1502,7 @@ function check(options) {
 }
 
 function parseArgs(argv) {
-  const options = { command: undefined, configDir: undefined, transport: undefined, noReload: false, help: false }
+  const options = { command: undefined, configDir: undefined, transport: undefined, noReload: false, nativeOnly: false, help: false }
   const args = [...argv]
   if (args.length > 0 && !args[0].startsWith("-")) {
     options.command = args.shift()
@@ -876,6 +1513,8 @@ function parseArgs(argv) {
       options.help = true
     } else if (arg === "--no-reload") {
       options.noReload = true
+    } else if (arg === "--native-only") {
+      options.nativeOnly = true
     } else if (arg === "--config-dir") {
       const value = args.shift()
       if (!value) throw new Error("--config-dir requires a path")
@@ -902,6 +1541,23 @@ export function main(argv = process.argv.slice(2)) {
   const nodeMajor = Number(process.versions.node.split(".")[0])
   if (!Number.isFinite(nodeMajor) || nodeMajor < MIN_NODE_MAJOR) {
     fail(`Node.js ${MIN_NODE_MAJOR} or newer is required (found ${process.versions.node}).`)
+    return
+  }
+  if (argv[0] === "gateway") {
+    const script = path.join(APP_SOURCE, "scripts", "opencode-gateway.mjs")
+    if (!fs.existsSync(script)) {
+      fail(`OpenCode gateway script was not found at ${script}`)
+      return
+    }
+    const result = spawnSync(process.execPath, [script, ...argv.slice(1)], {
+      stdio: "inherit",
+      windowsHide: false,
+    })
+    if (result.error) {
+      fail(`Could not run the OpenCode gateway: ${result.error.message}`)
+      return
+    }
+    if (typeof result.status === "number" && result.status !== 0) process.exitCode = result.status
     return
   }
   let options

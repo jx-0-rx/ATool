@@ -69,6 +69,47 @@ function usagePercent(value: unknown): string {
   return typeof value === "number" && Number.isFinite(value) ? `${value.toFixed(2)}%` : "?"
 }
 
+/** Compact sidebar label for a quota window (`5-hour`, `Weekly`, `Monthly`, ...). */
+export function shortQuotaLabel(bucket: any): string {
+  const raw = `${String(bucket?.name ?? "")} ${String(bucket?.id ?? "")} ${String(bucket?.window ?? "")}`.toLowerCase()
+  if (/month|30.?day/.test(raw)) return "Monthly"
+  if (/week|7.?day/.test(raw)) return "Weekly"
+  if (/5.?hour|five.?hour|5h|rolling/.test(raw)) return "5-hour"
+  if (/day|daily/.test(raw)) return "Daily"
+  const cleaned = String(bucket?.name ?? bucket?.id ?? "Quota")
+    .replace(/limit remaining|limit|remaining|quota/gi, "")
+    .replace(/\s+/g, " ")
+    .trim()
+  return cleaned ? cleaned.slice(0, 14) : "Quota"
+}
+
+export function shortQuotaGroupLabel(groupName: unknown): string {
+  const name = String(groupName ?? "").trim()
+  if (/opencode\s*go/i.test(name)) return "OpenCode Go"
+  if (/claude/i.test(name) && /gpt/i.test(name)) return "Claude/GPT"
+  if (/claude/i.test(name)) return "Claude"
+  if (/gpt|openai/i.test(name)) return "GPT"
+  if (/gemini/i.test(name)) return "Gemini"
+  const cleaned = name.replace(/\s+models?$/i, "").trim()
+  return cleaned ? cleaned.slice(0, 14) : "Quota"
+}
+
+export function sidebarBucketLabel(groupName: unknown, bucket: any): string {
+  return `${shortQuotaGroupLabel(groupName)} ${shortQuotaLabel(bucket)}`.trim()
+}
+
+export function quotaGroupSource(groupName: unknown): "opencode-go" | "antigravity" {
+  return /opencode\s*go/i.test(String(groupName ?? "")) ? "opencode-go" : "antigravity"
+}
+
+export function quotaGroupKey(groupName: unknown): string {
+  const name = String(groupName ?? "").toLowerCase()
+  if (/opencode\s*go/.test(name)) return "opencode-go"
+  if (/claude|gpt|openai/.test(name)) return "claude-gpt"
+  if (/gemini/.test(name)) return "gemini"
+  return name.trim()
+}
+
 /**
  * Formats a 0..1 quota fraction. `mode: "normal"` keeps up to one decimal
  * (with tiny values as "<0.1%" when `minVisible`), `"rounded"` rounds to a

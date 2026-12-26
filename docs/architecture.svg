@@ -88,5 +88,5 @@
 
   <!-- Legend -->
   <rect x="48" y="488" width="1182" height="46" rx="12" fill="#f1f5f9" stroke="#e2e8f0"/>
-  <text x="68" y="516" font-family="Segoe UI, system-ui, -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="13" fill="#334155">Direct (default): OpenCode owns prompt, tools/MCP, plans, compaction and usage. Antigravity provides the model.</text>
+  <text x="68" y="516" font-family="Segoe UI, system-ui, -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="13" fill="#334155">ACP (default): agy acp runs its official agent loop. Direct (opt-in): OpenCode owns prompt, tools/MCP, plans and compaction.</text>
 </svg>

@@ -152,7 +152,7 @@ module.exports = plugin.defineWindow((ctx) => {
     loaded: false,
     loading: false,
     refreshing: false,
-    mode: "direct",
+    mode: "acp",
     taskMode: null,
     usage: null,
     status: null,
@@ -871,7 +871,7 @@ module.exports = plugin.defineWindow((ctx) => {
   function showIntroDialog() {
     if (disposed) return Promise.resolve();
     const info = state.updateInfo || {};
-    const version = info.installedVersion || info.currentVersion || "0.5.6";
+    const version = info.installedVersion || info.currentVersion || "0.6.0";
     const agyVersion =
       state.status && typeof state.status.agyVersion === "string" ? state.status.agyVersion.trim() : "";
     const body = [

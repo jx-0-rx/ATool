@@ -1,0 +1,27 @@
+{
+  "description": "Delivers ATool messages and synced turns to open Claude Code conversations.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          { "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/conversations-hook.mjs", "start"], "timeout": 10 }
+        ]
+      }
+    ],
+    "FileChanged": [
+      {
+        "hooks": [
+          { "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/conversations-hook.mjs", "message"], "timeout": 10, "asyncRewake": true },
+          { "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/conversations-hook.mjs", "notice"], "timeout": 10 }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          { "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/conversations-hook.mjs", "prompt"], "timeout": 10 }
+        ]
+      }
+    ]
+  }
+}
