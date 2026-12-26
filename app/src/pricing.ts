@@ -665,18 +665,20 @@ export function calculateApiCost(
     readonly outputTokens?: number
     readonly reasoningTokens?: number
   },
-  options?: { readonly at?: number | string | Date },
+  options?: { readonly at?: number | string | Date; readonly longContext?: boolean },
 ): ApiCostResult | undefined {
   const model = resolveOfficialModelPrice(modelID)
   if (!model) return undefined
   const tokens = normalizeBillableTokens(usage)
   const atMs = toTimestamp(options?.at, Date.now())
   const schedule = selectSchedule(model, atMs)
-  const longContext = Boolean(
+  const overThreshold = Boolean(
     schedule.longContext &&
       schedule.longContextThreshold !== undefined &&
       tokens.inputTokens > schedule.longContextThreshold,
   )
+  const longContext =
+    options?.longContext === undefined ? overThreshold : options.longContext === true && Boolean(schedule.longContext)
   const activeRates = longContext && schedule.longContext ? schedule.longContext : schedule.rates
 
   const inputCostUsd = roundUsd((tokens.nonCachedInputTokens * activeRates.inputPerMillion) / 1_000_000)

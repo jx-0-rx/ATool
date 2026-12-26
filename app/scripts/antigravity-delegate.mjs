@@ -13,6 +13,7 @@ import os from "node:os"
 import path from "node:path"
 import readline from "node:readline"
 import { googleAgyArgs, withoutAtoolGatewayEnv } from "./agy-google-dir.mjs"
+import { spawnPortable } from "./windows-shim.mjs"
 
 const MAX_DEPTH = 4
 const MODES = new Set(["accept-edits", "auto", "plan"])
@@ -248,7 +249,7 @@ async function runHeadless(options, prompt, workdir) {
   args.push(`--print=${prompt}`)
 
   const started = Date.now()
-  const child = spawn(binary, args, {
+  const child = spawnPortable(binary, args, {
     cwd: workdir,
     env: buildAgyEnv({ ...process.env, ATOOL_DELEGATION_DEPTH: String(options.depth) }),
     windowsHide: true,
@@ -350,7 +351,7 @@ function acpChunkText(update) {
 }
 
 function createAcpClient({ binary, args, workdir, allowCommands }) {
-  const child = spawn(binary, args, {
+  const child = spawnPortable(binary, args, {
     cwd: workdir,
     env: buildAgyEnv(process.env),
     windowsHide: true,

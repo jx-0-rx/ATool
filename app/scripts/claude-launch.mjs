@@ -12,6 +12,7 @@ import crypto from "node:crypto"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
+import { spawnPortable } from "./windows-shim.mjs"
 
 // `.invalid` never resolves, so a Claude Code version that ignored the socket
 // would fail instead of sending the session somewhere else.
@@ -187,10 +188,9 @@ export function runClaude({ dir, env, modelPicker, args }) {
   const settings = path.join(dir, "settings.json")
   fs.writeFileSync(settings, JSON.stringify({ modelPicker }), { mode: 0o600 })
   const binary = resolveClaudeBinary(env)
-  const child = spawn(binary, ["--settings", settings, ...args], {
+  const child = spawnPortable(binary, ["--settings", settings, ...args], {
     stdio: "inherit",
     env,
-    ...(/\.cmd$/i.test(binary) ? { shell: true } : {}),
   })
   return waitForExit(child, "Claude Code")
 }

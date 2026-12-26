@@ -15,6 +15,7 @@ import {
   goneError,
   homeDir,
   isAlive,
+  isSafeConversationId,
   newTurn,
   oneLine,
   readJson,
@@ -516,9 +517,17 @@ export function antigravityDirs(env = process.env) {
 }
 
 function antigravityTranscript(dir, id) {
+  if (!isSafeConversationId(id)) return undefined
+  const conversationsDir = path.resolve(dir, "conversations")
+  const dbFile = path.resolve(conversationsDir, `${id}.db`)
+  const relativeDb = path.relative(conversationsDir, dbFile)
+  if (relativeDb.startsWith("..") || path.isAbsolute(relativeDb)) return undefined
   // Deleting a conversation in Antigravity CLI leaves its transcript behind.
-  if (!fs.existsSync(path.join(dir, "conversations", `${id}.db`))) return undefined
-  const logs = path.join(dir, "brain", id, ".system_generated", "logs")
+  if (!fs.existsSync(dbFile)) return undefined
+  const brainDir = path.resolve(dir, "brain")
+  const logs = path.resolve(brainDir, id, ".system_generated", "logs")
+  const relativeLogs = path.relative(brainDir, logs)
+  if (relativeLogs.startsWith("..") || path.isAbsolute(relativeLogs)) return undefined
   // The plain transcript shortens long messages.
   return ["transcript_full.jsonl", "transcript.jsonl"].map((name) => path.join(logs, name)).find((file) => fs.existsSync(file))
 }
@@ -625,7 +634,12 @@ const antigravity = {
       for (const id of ids) {
         const file = antigravityTranscript(dir, id)
         if (!file) continue
-        const stat = fs.statSync(file)
+        let stat
+        try {
+          stat = fs.statSync(file)
+        } catch {
+          continue // Removed while listing.
+        }
         files.push({ id, kind, file, size: stat.size, mtime: stat.mtimeMs })
       }
     }
@@ -658,7 +672,12 @@ const antigravity = {
 
 // ---------------------------------------------------------------- all four
 
-const samePath = (a, b) => path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase()
+const caseInsensitivePaths = process.platform === "win32" || process.platform === "darwin"
+const samePath = (a, b) => {
+  const left = path.resolve(a)
+  const right = path.resolve(b)
+  return caseInsensitivePaths ? left.toLowerCase() === right.toLowerCase() : left === right
+}
 
 function pickSummaries(files, build, { limit, query, directory, all }) {
   const wanted = String(query || "").toLowerCase()

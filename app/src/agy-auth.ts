@@ -6,8 +6,13 @@ import { promisify } from "node:util"
 const execFileAsync = promisify(execFile)
 
 const CREDENTIAL_TARGET = "gemini:antigravity-unified"
-const OAUTH_CLIENT_ID = "884354919052-36trc1jjb3tguiac32ov6cod268c5blh.apps.googleusercontent.com"
-const OAUTH_CLIENT_SECRET = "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"
+// Public installed-app OAuth client used by the official Antigravity CLI. Like
+// every Google desktop client secret this value is not confidential; it is needed
+// to refresh the session that `agy login` created. A custom client can override both.
+const OAUTH_CLIENT_ID =
+  process.env.ATOOL_ANTIGRAVITY_OAUTH_CLIENT_ID?.trim() ||
+  "884354919052-36trc1jjb3tguiac32ov6cod268c5blh.apps.googleusercontent.com"
+const OAUTH_CLIENT_SECRET = process.env.ATOOL_ANTIGRAVITY_OAUTH_CLIENT_SECRET?.trim() || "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"
 const OAUTH_TOKEN_URL = "https://oauth2.googleapis.com/token"
 const TOKEN_REFRESH_MARGIN_MS = 2 * 60 * 1000
 

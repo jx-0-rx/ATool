@@ -6,6 +6,7 @@ import { spawn, spawnSync } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
+import { spawnPortable, spawnSyncPortable } from "./windows-shim.mjs"
 
 export function isExecutable(file) {
   try {
@@ -109,16 +110,11 @@ function fallbackCatalog(env = process.env) {
 
 /**
  * Spawn the Codex CLI. On Windows, `.cmd`/`.bat` shims (npm/global installs and
- * the smoke test fakes) cannot be launched directly by CreateProcess without
- * quoting; run them through the shell with every argument quoted.
+ * the smoke test fakes) are resolved to their real .exe or Node script; no
+ * argument is ever passed through cmd.exe.
  */
 export function spawnCodexProcess(binary, args, options = {}) {
-  if (process.platform === "win32" && /\.(cmd|bat)$/i.test(binary)) {
-    const quote = (value) => `"${String(value).replace(/"/g, '\\"')}"`
-    const command = [quote(binary), ...args.map(quote)].join(" ")
-    return spawn(command, [], { ...options, shell: true })
-  }
-  return spawn(binary, args, options)
+  return spawnPortable(binary, args, options)
 }
 
 /**
@@ -129,9 +125,7 @@ export function spawnCodexProcess(binary, args, options = {}) {
 export function readBundledCodexCatalog(env = process.env) {
   const binary = resolveCodexBinary(env)
   const settings = { encoding: "utf8", env, windowsHide: true, timeout: 20_000, maxBuffer: 64 * 1024 * 1024 }
-  const result = /\.(cmd|bat)$/i.test(binary)
-    ? spawnSync(`"${binary}" debug models --bundled`, { ...settings, shell: true })
-    : spawnSync(binary, ["debug", "models", "--bundled"], settings)
+  const result = spawnSyncPortable(binary, ["debug", "models", "--bundled"], settings)
   try {
     const models = JSON.parse(result.stdout).models
     return Array.isArray(models) ? models : []
@@ -177,6 +171,7 @@ export async function discoverCodexModels(options = {}) {
         child.stdin.write(`${JSON.stringify(payload)}\n`)
       } catch {}
     }
+    child.stdin.on("error", () => {})
     child.stderr.setEncoding("utf8")
     child.stderr.on("data", (chunk) => {
       stderr = (stderr + chunk).slice(-2000)
@@ -197,6 +192,17 @@ export async function discoverCodexModels(options = {}) {
           message = JSON.parse(line)
         } catch {
           continue
+        }
+        if (message?.id === 1) {
+          if (message.error) {
+            const detail = message.error.message || JSON.stringify(message.error)
+            finish(() => reject(new Error(`Codex initialize failed: ${detail}`)))
+            return
+          }
+          // Wait for the initialize response before sending initialized/model/list.
+          send({ jsonrpc: "2.0", method: "initialized", params: {} })
+          send({ jsonrpc: "2.0", id: 2, method: "model/list", params: {} })
+          return
         }
         if (message?.id === 2) {
           if (message.error) {
@@ -244,13 +250,8 @@ export async function discoverCodexModels(options = {}) {
       jsonrpc: "2.0",
       id: 1,
       method: "initialize",
-      params: { clientInfo: { name: "atool", title: "ATool", version: "0.5.7" } },
+      params: { clientInfo: { name: "atool", title: "ATool", version: "0.6.0" } },
     })
-    setTimeout(() => {
-      if (settled) return
-      send({ jsonrpc: "2.0", method: "initialized", params: {} })
-      send({ jsonrpc: "2.0", id: 2, method: "model/list", params: {} })
-    }, 350)
   }).catch(async (error) => {
     const cached = fallbackCatalog(env)
     if (cached.length > 0) return cached

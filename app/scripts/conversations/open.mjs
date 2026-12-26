@@ -2,7 +2,7 @@
 
 import { spawn } from "node:child_process"
 import fs from "node:fs"
-import { homeDir } from "./common.mjs"
+import { homeDir, isSafeConversationId } from "./common.mjs"
 import { readers } from "./readers.mjs"
 
 const COMMANDS = {
@@ -14,6 +14,7 @@ const COMMANDS = {
 
 /** Returns {} when a window opened, or { command } for the user to run. */
 export async function openConversation({ harness, id }) {
+  if (!readers[harness] || !isSafeConversationId(id)) throw new Error("Invalid conversation reference.")
   const { directory } = await readers[harness].summary(id)
   const command = COMMANDS[harness](id)
   if (process.platform !== "win32") return { command: command.join(" ") }

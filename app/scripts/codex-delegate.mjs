@@ -7,6 +7,7 @@ import { spawn, spawnSync } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
+import { spawnPortable } from "./windows-shim.mjs"
 
 const MAX_DEPTH = 4
 const SANDBOX_MODES = new Set(["read-only", "workspace-write", "danger-full-access"])
@@ -200,12 +201,7 @@ function resolveCodexBinary(env = process.env) {
 }
 
 function spawnCodexProcess(binary, args, options) {
-  if (process.platform === "win32" && /\.(cmd|bat)$/i.test(binary)) {
-    const quote = (value) => `"${String(value).replace(/"/g, '\\"')}"`
-    const command = [quote(binary), ...args.map(quote)].join(" ")
-    return spawn(command, [], { ...options, shell: true })
-  }
-  return spawn(binary, args, options)
+  return spawnPortable(binary, args, options)
 }
 
 function killTree(child) {

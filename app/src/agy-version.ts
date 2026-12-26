@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process"
 import fs from "node:fs"
 import { resolveAgyBinary } from "./acp.ts"
+import { resolveSpawnTarget } from "../scripts/windows-shim.mjs"
 
 /** Fallback CLI version used only when the installed `agy` version cannot be detected. */
 export const AGY_USER_AGENT_FALLBACK_VERSION = "1.6.1"
@@ -82,21 +83,12 @@ function runAgyVersion(binary: string, env: NodeJS.ProcessEnv, timeoutMs: number
     }, timeoutMs)
     timer.unref?.()
     try {
-      if (process.platform === "win32" && /\.(cmd|bat)$/i.test(binary)) {
-        const comspec = env.ComSpec || env.COMSPEC || "cmd.exe"
-        child = spawn(comspec, ["/d", "/s", "/c", `""${binary}" --version"`], {
-          env,
-          windowsHide: true,
-          windowsVerbatimArguments: true,
-          stdio: ["ignore", "pipe", "ignore"],
-        })
-      } else {
-        child = spawn(binary, ["--version"], {
-          env,
-          windowsHide: true,
-          stdio: ["ignore", "pipe", "ignore"],
-        })
-      }
+      const target = resolveSpawnTarget(binary, ["--version"], { env })
+      child = spawn(target.command, target.args, {
+        env,
+        windowsHide: true,
+        stdio: ["ignore", "pipe", "ignore"],
+      })
     } catch {
       finish(undefined)
       return

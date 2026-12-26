@@ -1,3 +1,4 @@
+import { StringDecoder } from "node:string_decoder"
 import type {
   LanguageModelV3,
   LanguageModelV3CallOptions,
@@ -285,6 +286,7 @@ export class InProcessSseResponse {
   private toolCalls = new Map<number, { id: string; name: string; args: string }>()
   private finalized = false
   private closeListeners: Array<() => void> = []
+  private readonly decoder = new StringDecoder("utf8")
 
   private readonly enqueue: (part: LanguageModelV3StreamPart) => void
 
@@ -308,9 +310,8 @@ export class InProcessSseResponse {
     return this
   }
 
-  write(chunk: string | Uint8Array): boolean {
-    if (this.writableEnded || this.destroyed) return false
-    const text = typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8")
+  private consumeText(text: string): boolean {
+    if (!text) return true
     if (this.statusCode >= 400 || !this.contentType.includes("text/event-stream")) {
       this.jsonBuffer += text
       return true
@@ -325,9 +326,18 @@ export class InProcessSseResponse {
     return true
   }
 
+  write(chunk: string | Uint8Array): boolean {
+    if (this.writableEnded || this.destroyed) return false
+    // StringDecoder keeps incomplete multibyte UTF-8 sequences across chunks.
+    const text = typeof chunk === "string" ? chunk : this.decoder.write(chunk)
+    return this.consumeText(text)
+  }
+
   end(chunk?: string | Uint8Array): void {
-    if (chunk !== undefined) this.write(chunk)
     if (this.writableEnded) return
+    if (chunk !== undefined) this.write(chunk)
+    const tail = this.decoder.end()
+    if (tail) this.consumeText(tail)
     this.writableEnded = true
     if (this.sseBuffer.trim()) {
       this.handleSseLine(this.sseBuffer.trim())

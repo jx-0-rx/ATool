@@ -1,3 +1,4 @@
+import crypto from "node:crypto"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
@@ -196,13 +197,16 @@ export function writeSessionSyncState(
     updatedAt: finiteNumber(state.updatedAt, Date.now()),
   }
   fs.mkdirSync(path.dirname(file), { recursive: true })
-  const temp = `${file}.tmp-${process.pid}-${Date.now()}`
+  const temp = `${file}.tmp-${process.pid}-${Date.now()}-${crypto.randomBytes(4).toString("hex")}`
   const content = `${JSON.stringify(normalized, null, 2)}\n`
-  fs.writeFileSync(temp, content, "utf8")
   try {
-    fs.renameSync(temp, file)
-  } catch {
-    fs.copyFileSync(temp, file)
+    fs.writeFileSync(temp, content, { encoding: "utf8", mode: 0o600 })
+    try {
+      fs.renameSync(temp, file)
+    } catch {
+      fs.copyFileSync(temp, file)
+    }
+  } finally {
     try {
       fs.unlinkSync(temp)
     } catch {}

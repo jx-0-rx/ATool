@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process"
+import crypto from "node:crypto"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
@@ -81,7 +82,8 @@ async function reloadModels() {
 }
 
 async function requestServerRestart() {
-  const base = String(process.env.ANTIGRAVITY_LS_ADDRESS || "")
+  const base = String(process.env.ANTIGRAVITY_LS_ADDRESS || "").trim()
+  if (!base) return { ok: false, error: "Antigravity did not provide its language server address." }
   const url = `${/^https?:/.test(base) ? base : `http://${base}`}/exa.language_server_pb.LanguageServerService/Restart`
   let response
   try {
@@ -249,7 +251,7 @@ if (renderIndex >= 0) {
   app.api("/api/open", answer(({ reference }) => openConversation(parseReference(reference))))
 
   app.api("/api/import-file", answer(async ({ text, to }) => {
-    const file = path.join(os.tmpdir(), `atool-import-${process.pid}-${Date.now()}.json`)
+    const file = path.join(os.tmpdir(), `atool-import-${process.pid}-${Date.now()}-${crypto.randomBytes(6).toString("hex")}.json`)
     fs.writeFileSync(file, String(text || ""), { encoding: "utf8", mode: 0o600 })
     try {
       return { id: await importFile(file, parseReference(`${to}:x`).harness) }
@@ -262,9 +264,19 @@ if (renderIndex >= 0) {
   app.api("/api/send", answer(async ({ reference, text }) => {
     const to = parseReference(reference)
     const sending = sendMessage({ to, from: { harness: "antigravity", id: "panel" }, text, asUser: true })
-    const early = await Promise.race([sending.then(() => undefined, (error) => error), new Promise((resolve) => setTimeout(resolve, 4000))])
-    if (early) throw early
-    return {}
+    let timer
+    try {
+      const early = await Promise.race([
+        sending.then(() => undefined, (error) => error),
+        new Promise((resolve) => {
+          timer = setTimeout(() => resolve(undefined), 4000)
+        }),
+      ])
+      if (early) throw early
+      return {}
+    } finally {
+      clearTimeout(timer)
+    }
   }))
 
   await app.run()

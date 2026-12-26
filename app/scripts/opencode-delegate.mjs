@@ -6,6 +6,7 @@
 import { spawn } from "node:child_process"
 import fs from "node:fs"
 import path from "node:path"
+import { spawnPortable } from "./windows-shim.mjs"
 
 function usage() {
   return [
@@ -111,7 +112,7 @@ function isExecutable(file) {
  */
 function resolveOpencodeBinary(env = process.env) {
   const override = env.ATOOL_OPENCODE_BIN?.trim()
-  if (override && fs.existsSync(override)) return override
+  if (override && isExecutable(override)) return override
   const pathValue = env.PATH ?? env.Path ?? ""
   const dirs = pathValue.split(path.delimiter).filter(Boolean)
   if (process.platform === "win32") {
@@ -204,7 +205,7 @@ async function main() {
   // A leading space keeps a prompt that starts with "-" from being parsed as a flag.
   args.push(prompt.startsWith("-") ? ` ${prompt}` : prompt)
 
-  const child = spawn(binary, args, {
+  const child = spawnPortable(binary, args, {
     cwd,
     env: { ...process.env, ATOOL_DELEGATION_DEPTH: String(options.depth) },
     windowsHide: true,

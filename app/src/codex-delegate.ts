@@ -2,6 +2,7 @@ import { spawn, spawnSync } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
+import { spawnPortable } from "../scripts/windows-shim.mjs"
 
 export const CODEX_DELEGATE_TOOL = "codex_delegate"
 export const CODEX_DELEGATE_SANDBOX_MODES = ["read-only", "workspace-write", "danger-full-access"] as const
@@ -159,12 +160,7 @@ function spawnCodexProcess(
   args: string[],
   options: Parameters<typeof spawn>[2],
 ): ReturnType<typeof spawn> {
-  if (process.platform === "win32" && /\.(cmd|bat)$/i.test(binary)) {
-    const quote = (value: string) => `"${String(value).replace(/"/g, '\\"')}"`
-    const command = [quote(binary), ...args.map(quote)].join(" ")
-    return spawn(command, [], { ...options, shell: true })
-  }
-  return spawn(binary, args, options)
+  return spawnPortable(binary, args, options) as ReturnType<typeof spawn>
 }
 
 function killTree(child: ReturnType<typeof spawn>): void {

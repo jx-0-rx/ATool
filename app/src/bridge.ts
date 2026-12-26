@@ -518,12 +518,15 @@ export class AntigravityBridge {
         const onAbort = () => {
           this.cancelTurn(session, "aborted by client")
         }
-        if (signal.aborted) onAbort()
-        else {
-          signal.addEventListener("abort", onAbort, { once: true })
-          turn.abortCleanup = () => signal.removeEventListener("abort", onAbort)
+        if (signal.aborted) {
+          onAbort()
+          return
         }
+        signal.addEventListener("abort", onAbort, { once: true })
+        turn.abortCleanup = () => signal.removeEventListener("abort", onAbort)
       }
+      // An already-aborted signal cancelled this turn above; never send its prompt.
+      if (turn.closed) return
 
       const promptPromise = proc.prompt(acpSessionId, blocks)
       promptPromise

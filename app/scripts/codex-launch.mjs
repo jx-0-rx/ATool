@@ -14,6 +14,7 @@ import fs from "node:fs"
 import path from "node:path"
 import readline from "node:readline"
 import { codexHomeDir, resolveCodexBinary, spawnCodexProcess } from "./codex-runtime.mjs"
+import { resolveSpawnTarget } from "./windows-shim.mjs"
 
 const OWN_ID = "atool-"
 const MAX_STORED_THREADS = 200
@@ -157,7 +158,13 @@ export class CodexAntigravityProxy {
   // --- Codex screen -> app-server -------------------------------------------
 
   fromClient(raw) {
-    const message = JSON.parse(raw)
+    let message
+    try {
+      message = JSON.parse(raw)
+    } catch {
+      return
+    }
+    if (!message || typeof message !== "object" || Array.isArray(message)) return
     if (this.settleOwn(message)) return
     const params = message.params ?? {}
     const thread = this.threads.get(params.threadId)
@@ -745,11 +752,21 @@ export function profileOverrides(profile, model) {
   }
 }
 
-// npm's codex.cmd would pass every argument through cmd.exe quoting.
+// Resolve Windows .cmd shims to the real executable or Node script, never cmd.exe.
 function codexCommand(env) {
-  const binary = resolveCodexBinary(env)
-  const script = path.join(path.dirname(binary), "node_modules", "@openai", "codex", "bin", "codex.js")
-  return /\.cmd$/i.test(binary) && fs.existsSync(script) ? { file: "node", args: [script] } : { file: binary, args: [] }
+  const target = resolveSpawnTarget(resolveCodexBinary(env), [], { env })
+  return { file: target.command, args: target.args }
+}
+
+function stopProcess(child) {
+  if (!child || child.exitCode !== null) return
+  try {
+    if (process.platform === "win32" && child.pid) {
+      spawn("taskkill", ["/pid", String(child.pid), "/t", "/f"], { windowsHide: true, stdio: "ignore" })
+    } else {
+      child.kill()
+    }
+  } catch {}
 }
 
 /** Serves one Codex session on the private socket. Needs Bun's WebSocket server. */
@@ -785,38 +802,43 @@ export async function runCodex({ socket, env, overrides, args, ...proxyOptions }
     debug("S>", line)
     proxy.fromServer(line)
   })
-  const listener = globalThis.Bun.serve({
-    unix: socket,
-    fetch: (request, bun) => (bun.upgrade(request) ? undefined : new Response("Expected a WebSocket", { status: 400 })),
-    websocket: {
-      maxPayloadLength: 256 * 1024 * 1024,
-      idleTimeout: 0,
-      open: (connection) => {
-        client = connection
-      },
-      message: (_connection, raw) => {
-        debug("C>", String(raw))
-        proxy.fromClient(String(raw))
-      },
-    },
-  })
-  const screen = spawn(codex.file, [...codex.args, "--remote", `unix://${socket}`, ...args], { stdio: "inherit", env })
   const ignore = () => {}
-  process.on("SIGINT", ignore)
-  const code = await new Promise((resolve, reject) => {
-    screen.on("error", (error) => reject(new Error(`Could not start Codex: ${error.message}`)))
-    screen.on("close", (exit) => resolve(exit ?? 0))
-    server.on("close", () => {
-      if (screen.exitCode === null) {
-        screen.kill()
-        reject(new Error(`Codex's app-server stopped. ${lastError.trim()}`))
-      }
+  let listener
+  let screen
+  try {
+    listener = globalThis.Bun.serve({
+      unix: socket,
+      fetch: (request, bun) => (bun.upgrade(request) ? undefined : new Response("Expected a WebSocket", { status: 400 })),
+      websocket: {
+        maxPayloadLength: 256 * 1024 * 1024,
+        idleTimeout: 0,
+        open: (connection) => {
+          client = connection
+        },
+        message: (_connection, raw) => {
+          debug("C>", String(raw))
+          proxy.fromClient(String(raw))
+        },
+      },
     })
-  })
-  process.off("SIGINT", ignore)
-  server.removeAllListeners("close")
-  server.stdin.end()
-  server.kill()
-  listener.stop(true)
-  return code
+    screen = spawn(codex.file, [...codex.args, "--remote", `unix://${socket}`, ...args], { stdio: "inherit", env })
+    process.on("SIGINT", ignore)
+    return await new Promise((resolve, reject) => {
+      screen.on("error", (error) => reject(new Error(`Could not start Codex: ${error.message}`)))
+      screen.on("close", (exit) => resolve(exit ?? 0))
+      server.on("close", () => {
+        if (screen.exitCode === null) {
+          stopProcess(screen)
+          reject(new Error(`Codex's app-server stopped. ${lastError.trim()}`))
+        }
+      })
+    })
+  } finally {
+    process.off("SIGINT", ignore)
+    server.removeAllListeners("close")
+    try { server.stdin.end() } catch {}
+    stopProcess(server)
+    try { listener?.stop(true) } catch {}
+    stopProcess(screen)
+  }
 }

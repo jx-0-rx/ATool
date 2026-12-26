@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url"
 import { homeDir, isLocked, oneLine, readJson, sleep, stateDir, writeJson } from "./common.mjs"
 import { antigravityDirs } from "./readers.mjs"
 import { googleAgyArgs, withoutAtoolGatewayEnv } from "../agy-google-dir.mjs"
+import { spawnPortable } from "../windows-shim.mjs"
 
 const mailbox = () => path.join(stateDir(), "antigravity")
 const heartbeatFile = () => path.join(mailbox(), "panel.json")
@@ -140,7 +141,7 @@ export function antigravityCli({ id, text, directory, signal }) {
   const args = [...googleAgyArgs(process.env), "--conversation", id, "--output-format", "json", `--print=${text}`]
   const cwd = directory && fs.existsSync(directory) ? directory : homeDir()
   return new Promise((resolve) => {
-    const child = spawn("agy", args, { cwd, env: withoutAtoolGatewayEnv(process.env), windowsHide: true, stdio: ["ignore", "pipe", "pipe"] })
+    const child = spawnPortable("agy", args, { cwd, env: withoutAtoolGatewayEnv(process.env), windowsHide: true, stdio: ["ignore", "pipe", "pipe"] })
     let output = ""
     for (const stream of [child.stdout, child.stderr]) stream.setEncoding("utf8").on("data", (chunk) => { output = (output + chunk).slice(-20_000) })
     child.on("error", (error) => resolve({ code: 1, output: error.message }))

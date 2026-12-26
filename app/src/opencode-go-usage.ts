@@ -8,6 +8,11 @@ const DEFAULT_CACHE_TTL_MS = 60_000
 const DEFAULT_STALE_TTL_MS = 10 * 60_000
 const DEFAULT_BASE_URL = "https://opencode.ai/inference/go/openai/v1"
 
+function isLoopbackHostname(hostname: string): boolean {
+  const host = hostname.replace(/^\[|\]$/g, "").toLowerCase()
+  return host === "localhost" || host === "127.0.0.1" || host === "::1"
+}
+
 export interface OpenCodeGoMeter {
   readonly percent?: number
   readonly status?: string
@@ -215,7 +220,12 @@ async function fetchOpenCodeGoUsage(options: ReadOpenCodeGoUsageOptions): Promis
       : DEFAULT_BASE_URL
   let origin: string
   try {
-    origin = new URL(baseURL).origin
+    const parsed = new URL(baseURL)
+    // Never send the OpenCode bearer token in clear text to a non-loopback host.
+    if (parsed.protocol !== "https:" && !(parsed.protocol === "http:" && isLoopbackHostname(parsed.hostname))) {
+      return undefined
+    }
+    origin = parsed.origin
   } catch {
     origin = new URL(DEFAULT_BASE_URL).origin
   }

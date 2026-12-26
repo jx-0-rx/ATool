@@ -15,6 +15,7 @@ import os from "node:os"
 import path from "node:path"
 import readline from "node:readline"
 import { googleAgyArgs, withoutAtoolGatewayEnv } from "./agy-google-dir.mjs"
+import { spawnPortable } from "./windows-shim.mjs"
 import { sendJson, writeChunk } from "./opencode-gateway-adapters.mjs"
 
 export const ANTIGRAVITY_PROVIDER_ID = "antigravity"
@@ -434,7 +435,7 @@ class AcpGatewayRuntime {
     const args = [...launcherArgs, "acp", "--stdio", "--process-per-session", "--disable-telemetry", ...googleAgyArgs(this.env)]
     this.closed = false
     this.stderrTail = ""
-    const child = spawn(binary, args, {
+    const child = spawnPortable(binary, args, {
       cwd,
       env: buildAgyEnv(this.env),
       windowsHide: true,
@@ -480,7 +481,14 @@ class AcpGatewayRuntime {
         },
         { timeoutMs: 30_000 },
       )
-      await this.request("authenticate", { methodId: "oauth-personal" }, { timeoutMs: 30_000 })
+      try {
+        await this.request("authenticate", { methodId: "oauth-personal" }, { timeoutMs: 30_000 })
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        if (!/Method not found|Unsupported client method|-32601|already (authenticated|logged in|signed in)/i.test(message)) {
+          throw error
+        }
+      }
     } catch (error) {
       this.dispose()
       throw error
@@ -719,9 +727,7 @@ export async function runAntigravityTurn({
 }) {
   const runtime = getAcpRuntime(env)
   await runtime.ensureStarted(cwd)
-  const { session, isContinuation } = await runtime.ensureSession(`${sessionKey}::${cwd}`, cwd, mode)
-  session.acpMode = mode
-  session.onPermission = onPermission
+  const { session } = await runtime.ensureSession(`${sessionKey}::${cwd}`, cwd, mode)
 
   // Serialize turns on the same ACP session so session/update streams never interleave.
   const previousTurn = session.queue
@@ -733,6 +739,10 @@ export async function runAntigravityTurn({
 
   let abortCleanup
   try {
+    // Per-turn callbacks and mode must not be overwritten while the previous turn is running.
+    session.acpMode = mode
+    session.onPermission = onPermission
+    const isContinuation = session.turns > 0
     if (isCancelled()) return
 
     if (session.lastMode !== mode) {

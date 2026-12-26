@@ -119,12 +119,13 @@ function claudeEntries(turns, { sessionId, directory, parent = null }) {
 const toLines = (entries) => `${entries.map((entry) => JSON.stringify(entry)).join("\n")}\n`
 
 function appendLines(file, text) {
-  const handle = fs.openSync(file, "r+")
+  // O_APPEND ("a+") makes each append land at the end even with concurrent writers.
+  const handle = fs.openSync(file, "a+")
   try {
     const { size } = fs.fstatSync(handle)
     const last = Buffer.alloc(1)
     if (size) fs.readSync(handle, last, 0, 1, size - 1)
-    fs.writeSync(handle, `${size && last[0] !== 10 ? "\n" : ""}${text}`, size)
+    fs.writeSync(handle, `${size && last[0] !== 10 ? "\n" : ""}${text}`)
   } finally {
     fs.closeSync(handle)
   }
@@ -150,7 +151,7 @@ const claude = {
     fs.mkdirSync(path.dirname(file), { recursive: true })
     const entries = claudeEntries(turns, { sessionId, directory: folder })
     entries.push({ type: "custom-title", customTitle: title, sessionId })
-    fs.writeFileSync(file, toLines(entries), { flag: "wx" })
+    fs.writeFileSync(file, toLines(entries), { flag: "wx", mode: 0o600 })
     return sessionId
   },
   async append(id, turns) {
@@ -268,11 +269,20 @@ export function codexIsOpen(id) {
 /** The number for the next line when Codex numbers the lines of this conversation, otherwise undefined. */
 function nextCodexOrdinal(file) {
   const lines = fs.readFileSync(file, "utf8").split("\n").filter((line) => line.trim())
-  if (JSON.parse(lines[0]).payload?.history_mode !== "paginated") return undefined
+  if (lines.length === 0) throw new Error("This Codex conversation is empty, so nothing was added.")
+  let first
+  let last
+  try {
+    first = JSON.parse(lines[0])
+    last = JSON.parse(lines.at(-1))
+  } catch {
+    throw new Error("This Codex conversation has a line ATool does not recognize, so nothing was added.")
+  }
+  if (first?.payload?.history_mode !== "paginated") return undefined
   // Codex refuses to continue a conversation whose last line has no number.
-  const last = JSON.parse(lines.at(-1)).ordinal
-  if (!Number.isInteger(last)) throw new Error("This Codex conversation has a line ATool does not recognize, so nothing was added.")
-  return last + 1
+  const ordinal = last?.ordinal
+  if (!Number.isInteger(ordinal)) throw new Error("This Codex conversation has a line ATool does not recognize, so nothing was added.")
+  return ordinal + 1
 }
 
 function codexEntries(turns, { threadId, ordinal } = {}) {
@@ -309,7 +319,7 @@ const codex = {
     try {
       const sessionId = path.basename(temp, ".jsonl")
       const plain = turns.map((turn) => ({ ...turn, user: userText(turn), images: [] }))
-      fs.writeFileSync(temp, toLines([...claudeEntries(plain, { sessionId, directory: folder }), { type: "custom-title", customTitle: title, sessionId }]))
+      fs.writeFileSync(temp, toLines([...claudeEntries(plain, { sessionId, directory: folder }), { type: "custom-title", customTitle: title, sessionId }]), { mode: 0o600 })
       return await withCodex(async (request, waitFor) => {
         const none = { plugins: [], skills: [], mcpServers: [], hooks: [], subagents: [], commands: [] }
         const { importId } = await request("externalAgentConfig/import", {

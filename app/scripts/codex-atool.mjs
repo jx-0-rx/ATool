@@ -10,6 +10,7 @@ import { spawn, spawnSync } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
+import { spawnPortable } from "./windows-shim.mjs"
 
 function isExecutable(file) {
   try {
@@ -90,10 +91,7 @@ const hasProfile = args.some(
 const profile = process.env.ATOOL_CODEX_PROFILE?.trim() || "atool-opencode"
 const forwarded = hasProfile ? args : ["-p", profile, ...args]
 const binary = resolveCodexBinary(process.env)
-const child =
-  process.platform === "win32" && /\.(cmd|bat)$/i.test(binary)
-    ? spawn(binary, forwarded, { stdio: "inherit", env: process.env, windowsHide: false, shell: true })
-    : spawn(binary, forwarded, { stdio: "inherit", env: process.env, windowsHide: false })
+const child = spawnPortable(binary, forwarded, { stdio: "inherit", env: process.env, windowsHide: false })
 
 child.on("error", (error) => {
   process.stderr.write(`codex-atool: could not start Codex (${binary}): ${error.message}\n`)

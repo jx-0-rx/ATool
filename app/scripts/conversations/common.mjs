@@ -28,9 +28,17 @@ export function stateDir(env = process.env) {
     : path.join(homeDir(env), ".config", "opencode", "atool-conversations")
 }
 
+export function isSafeConversationId(value) {
+  const id = String(value ?? "")
+  // "." / ".." and any ".." segment could escape the brain/<id> folder.
+  return Boolean(id) && id !== "." && id !== ".." && !id.includes("..") && /^[\w-]+(?:\.[\w-]+)*$/.test(id)
+}
+
 export function parseReference(value) {
   const match = /^(opencode|claude|codex|antigravity):([\w.-]+)$/.exec(String(value || "").trim())
-  if (!match) throw new Error(`"${value}" is not a conversation. Use app:ID, for example codex:01a2b0f8-ea10-7d93.`)
+  if (!match || !isSafeConversationId(match[2])) {
+    throw new Error(`"${value}" is not a conversation. Use app:ID, for example codex:01a2b0f8-ea10-7d93.`)
+  }
   return { harness: match[1], id: match[2] }
 }
 
@@ -74,13 +82,27 @@ export async function withLock(name, task, { waitMs = 20_000 } = {}) {
   const deadline = Date.now() + waitMs
   for (;;) {
     try {
-      fs.writeFileSync(file, String(process.pid), { flag: "wx" })
+      fs.writeFileSync(file, String(process.pid), { flag: "wx", mode: 0o600 })
       break
     } catch (error) {
       if (!["EEXIST", "EPERM", "EACCES"].includes(error?.code)) throw error
-      const owner = Number(readText(file))
+      const ownerText = readText(file).trim()
+      const owner = Number(ownerText)
       if (owner && !isAlive(owner)) {
-        fs.rmSync(file, { force: true })
+        // Move the stale lock aside first: two waiters must never delete a lock
+        // another process has just created.
+        const stale = `${file}.stale-${process.pid}-${Math.random().toString(36).slice(2)}`
+        try {
+          fs.renameSync(file, stale)
+          if (readText(stale).trim() === ownerText) {
+            fs.rmSync(stale, { force: true })
+          } else {
+            try {
+              fs.linkSync(stale, file)
+            } catch {}
+            fs.rmSync(stale, { force: true })
+          }
+        } catch {}
         continue
       }
       if (Date.now() > deadline) throw new Error("ATool is busy with another conversation. Try again in a moment.")

@@ -7,6 +7,7 @@ import { spawn } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
+import { spawnPortable } from "./windows-shim.mjs"
 
 const MAX_DEPTH = 4
 const PERMISSION_MODES = new Set(["acceptEdits", "auto", "plan", "manual", "dontAsk", "default"])
@@ -208,11 +209,7 @@ function parseClaudeJson(stdout) {
 }
 
 function spawnClaude(binary, args, options) {
-  if (process.platform === "win32" && /\.(cmd|bat)$/i.test(binary)) {
-    // cmd shims need the Windows shell; arguments contain no user prompt (the prompt goes via stdin).
-    return spawn(binary, args, { ...options, shell: true })
-  }
-  return spawn(binary, args, options)
+  return spawnPortable(binary, args, options)
 }
 
 async function main() {

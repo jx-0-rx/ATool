@@ -236,6 +236,7 @@ export default Plugin.define({
     let sessionSyncWatcher: SessionSyncWatcher | undefined
     let syncWatcherRunning = false
     const activeSessions = new Set<string>()
+    const disposers: Array<() => void | Promise<void>> = []
 
     const syncScopeOf = (state: SessionSyncState): "off" | "cli" | "app" | "all" => {
       if (!state.enabled || state.stores.length === 0) return "off"
@@ -1466,6 +1467,11 @@ export default Plugin.define({
       await disposeDelegateTool?.().catch(() => {})
       await disposeRemoteCommands?.().catch(() => {})
       await disposeMcpTransform?.().catch(() => {})
+      for (const dispose of disposers.splice(0)) {
+        try {
+          await dispose()
+        } catch {}
+      }
       await permissionBridge?.close().catch(() => {})
       await bridge.dispose()
     }

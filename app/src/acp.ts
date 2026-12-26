@@ -5,6 +5,7 @@ import path from "node:path"
 import { StringDecoder } from "node:string_decoder"
 import type { CatalogModelInfo } from "./model-meta.ts"
 import { googleAgyArgs, withoutAtoolGatewayEnv } from "../scripts/agy-google-dir.mjs"
+import { spawnPortable } from "../scripts/windows-shim.mjs"
 
 export type AcpContentBlock =
   | { readonly type: "text"; readonly text: string }
@@ -249,12 +250,12 @@ export class AcpProcess {
       "--disable-telemetry",
       ...(options.extraArgs ?? []),
     ]
-    this.proc = spawn(this.binary, args, {
+    this.proc = spawnPortable(this.binary, args, {
       cwd: options.cwd,
       env: options.env ?? buildAgyEnv(),
       stdio: ["pipe", "pipe", "pipe"],
       windowsHide: true,
-    })
+    }) as ChildProcessWithoutNullStreams
 
     this.proc.stdin.on("error", (error) => {
       this.closed = true
@@ -493,7 +494,7 @@ export class AcpProcess {
         if (timer) clearTimeout(timer)
         cleanupAbort?.()
         this.pending.delete(id)
-        reject(new AgyNotFoundError(this.binary))
+        reject(new Error(`Could not send ACP request "${method}": the agy acp process is not accepting input`))
       }
     })
   }
