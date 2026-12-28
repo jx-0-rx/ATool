@@ -359,6 +359,16 @@ try {
     assert.equal(callerDirectory([{ role: "user" }]), undefined)
   })
 
+  await test("the providers panel offers Google and All providers only", async () => {
+    const dir = path.join(root, "app", "antigravity-plugin", "sidecars", "atool_providers")
+    const html = fs.readFileSync(path.join(dir, "index.html"), "utf8")
+    const main = fs.readFileSync(path.join(dir, "main.mjs"), "utf8")
+    assert.deepEqual([...html.matchAll(/data-source="([^"]+)"/g)].map((match) => match[1]), ["google", "all"])
+    assert.ok(!html.includes("/api/open-cli") && !main.includes("/api/open-cli"))
+    assert.ok(!main.includes("--direct-models") && !main.includes("--direct-antigravity"))
+    assert.ok(main.includes("--connect-antigravity") && main.includes("--remove-antigravity-config"))
+  })
+
   console.log(`Antigravity providers: ${passed} checks passed`)
 } finally {
   for (const keeper of keepers) if (!keeper.exited) keeper.child.kill()

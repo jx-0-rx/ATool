@@ -27,7 +27,7 @@ const data = __ATOOL_DATA__
 const $ = (id) => document.getElementById(id)
 $("mode").textContent = data.mode === "google"
   ? "Antigravity stays on Google. The model you pick runs in OpenCode on your PC."
-  : "Antigravity is set to OpenCode models. The model you pick runs in OpenCode on your PC."
+  : "Antigravity is using All providers. The model you pick runs in OpenCode on your PC."
 for (const group of data.groups) {
   const el = document.createElement("optgroup")
   el.label = group.name

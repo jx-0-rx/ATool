@@ -63,7 +63,7 @@
       border-color: transparent;
       font-weight: 600;
     }
-    #sources { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 8px; }
+    #sources { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 8px; }
     #search, #find { width: 100%; margin: 8px 0; }
     #models, #integrations { max-height: 45vh; overflow-y: auto; }
     details { border-top: 1px solid var(--card-border, #3a3f4b); }
@@ -103,8 +103,6 @@
     <div id="sources">
       <button type="button" data-source="google">Google</button>
       <button type="button" data-source="all">All providers</button>
-      <button type="button" data-source="opencode-go">OpenCode Go</button>
-      <button type="button" data-source="opencode">OpenCode Console</button>
     </div>
     <p id="explain" class="muted"></p>
   </section>
@@ -114,11 +112,6 @@
     <input id="search" type="search" placeholder="Search models or providers" aria-label="Search models or providers">
     <div id="models"></div>
     <p id="missing" class="muted" hidden></p>
-  </section>
-
-  <section id="cli" class="bar" hidden>
-    <span class="muted">Opens these models in Antigravity CLI. This app stays as it is, with no restart.</span>
-    <button id="open-cli" class="primary" type="button">Open in a new window</button>
   </section>
 
   <section class="bar">
@@ -136,7 +129,7 @@
   <script>
     const $ = (id) => document.getElementById(id)
     const request = (url, options) => (window.sidecar?.fetch ? window.sidecar.fetch(url, options) : fetch(url, options))
-    const NAMES = { google: "Google", all: "all your providers", "opencode-go": "OpenCode Go", opencode: "OpenCode Console", other: "another gateway" }
+    const NAMES = { google: "Google", all: "all your providers", other: "another gateway" }
     let state = null
     let source = "google"
     let chosen = new Set()
@@ -187,7 +180,6 @@
     function renderCount() {
       $("count").textContent = chosen.size + " of " + state.limit
       $("apply").disabled = !hasChanges() || (source !== "google" && chosen.size === 0)
-      $("open-cli").disabled = chosen.size === 0
       $("apply").textContent = source === "google" ? "Use Google in this app" : "Use in this app (" + chosen.size + ")"
     }
 
@@ -266,23 +258,20 @@
         ? "Uses your Google sign-in and its models. To use a model from another provider without leaving Google, write /use in a chat. Remote keeps working."
         : info?.error
           ? "Could not read these models: " + info.error
-          : source === "all"
-            ? "Your Google models together with every provider connected in OpenCode, such as Codex and Claude. The Google ones run through Antigravity CLI: they edit files without asking and do not run commands. ATool serves them on this computer only, while Antigravity is open. Antigravity shows up to " + state.limit + " at a time."
-            : source === "opencode" ? "Billed from your OpenCode balance. Connects directly, without a local server." : "Uses your OpenCode Go limits. Connects directly, without a local server."
+          : "Your Google models together with every provider connected in OpenCode, such as Codex, Claude, OpenCode Go and OpenCode Console. The Google ones run through Antigravity CLI: they edit files without asking and do not run commands. ATool serves them on this computer only, while Antigravity is open. Antigravity shows up to " + state.limit + " at a time."
       $("picker").hidden = source === "google" || !info?.models.length
-      $("cli").hidden = $("picker").hidden || source === "all"
       $("connect").hidden = source !== "all"
       if (source === "all" && !integrations) loadIntegrations()
       $("apply-note").textContent = source === "google"
         ? "Loads right away. Anything Antigravity is running now stops."
-        : (source === "all" ? "Loads right away." : "Replaces Google in this app right away.") + " Anything it is running now stops. Remote and Android go offline until you switch back on this PC."
+        : "Loads right away. Anything Antigravity is running now stops. Remote and Android go offline until you switch back on this PC."
       if (!$("picker").hidden) renderModels()
       renderCount()
     }
 
     function show(next) {
       state = next
-      pickSource(NAMES[state.mode] && state.mode !== "other" ? state.mode : "google")
+      pickSource(state.mode === "all" ? "all" : "google")
     }
 
     let integrations = null
@@ -467,7 +456,7 @@
       } finally {
         document.querySelectorAll("button").forEach((button) => { button.disabled = false })
         if (state) renderCount()
-        else for (const button of document.querySelectorAll("#apply, #open-cli, [data-source]")) button.disabled = true
+        else for (const button of document.querySelectorAll("#apply, [data-source]")) button.disabled = true
       }
     }
 
@@ -484,11 +473,6 @@
     $("find").oninput = () => { if (integrations) renderIntegrations() }
     $("conversations").onclick = () => { location.href = "/conversations" + location.search }
     $("refresh").onclick = load
-    $("open-cli").onclick = () => busy(async () => {
-      const response = await request("/api/open-cli", { method: "POST", body: JSON.stringify({ source, models: [...chosen] }) })
-      const result = await response.json()
-      notice(result.ok ? "Opened in a new window. Type /model there to choose a model." : result.error, !result.ok)
-    })
     $("apply").onclick = () => busy(async () => {
       const response = await request("/api/apply", { method: "POST", body: JSON.stringify({ source, models: [...chosen] }) })
       const result = await response.json()

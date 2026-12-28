@@ -7,7 +7,6 @@ import { fileURLToPath, pathToFileURL } from "node:url"
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const HOME = process.env.USERPROFILE || process.env.HOME || os.homedir()
-const DIRECT_SOURCES = ["opencode-go", "opencode"]
 
 function resolveGatewayScript() {
   const fromEnv = String(process.env.ATOOL_GATEWAY_SCRIPT || "").trim()
@@ -49,25 +48,23 @@ function readAntigravityConfig() {
 }
 
 async function readState() {
-  const [doctorRes, directRes, allRes] = await Promise.all([
+  const [doctorRes, allRes] = await Promise.all([
     runGateway(["--doctor", "--json"]),
-    runGateway(["--direct-models", "--json"]),
     runGateway(["--visible-models", "--json"]),
   ])
   const doctor = parseJson(doctorRes.stdout)
-  const direct = parseJson(directRes.stdout)
   const all = parseJson(allRes.stdout)
   const agy = doctor?.antigravity || {}
   const config = readAntigravityConfig()
   let mode = "google"
   if (agy.configured) {
     if (agy.mode === "local-gateway") mode = "all"
-    else mode = agy.mode === "direct-remote" ? (String(agy.url || "").includes("/go/") ? "opencode-go" : "opencode") : "other"
+    else mode = "other"
   }
   return {
     mode,
     active: mode === "google" ? [] : (config.models?.list || []).map((model) => String(model.modelId)),
-    limit: direct?.limit || 32,
+    limit: all?.apps?.antigravity?.limit || 32,
     sources: [
       {
         id: "all",
@@ -80,10 +77,9 @@ async function readState() {
         skipped: all?.skipped || [],
         ...(all ? {} : { error: allRes.stderr.replace(/^opencode-gateway: /, "").trim() || "ATool's gateway script did not answer." }),
       },
-      ...(direct?.providers || []),
     ],
     canRestart: process.platform === "win32",
-    error: doctor && direct ? "" : (doctorRes.stderr || directRes.stderr || "ATool's gateway script did not answer.").trim(),
+    error: doctor && all ? "" : (doctorRes.stderr || allRes.stderr || "ATool's gateway script did not answer.").trim(),
   }
 }
 
@@ -176,17 +172,6 @@ if (renderIndex >= 0) {
   app.api("/api/sign-in-status", attempt(integrations.signInStatus))
   app.api("/api/sign-in-code", attempt(integrations.finishSignIn))
 
-  // Opens Antigravity CLI with OpenCode models. The app keeps Google and is not restarted.
-  app.api("/api/open-cli", async (data) => {
-    const source = String(data?.source || "")
-    const models = Array.isArray(data?.models) ? data.models.map(String) : []
-    if (!DIRECT_SOURCES.includes(source) || !validModels(models)) {
-      return { ok: false, error: "Choose OpenCode Go or Console and at least one model." }
-    }
-    const result = await runGateway(["--direct-antigravity", "--provider", source, "--models", models.join(","), "--launch-agy", "--new-window"])
-    return { ok: result.ok, error: result.ok ? "" : (result.stderr || result.stdout).trim() }
-  })
-
   app.api("/api/apply", async (data) => {
     const source = String(data?.source || "")
     const models = Array.isArray(data?.models) ? data.models.map(String) : []
@@ -195,10 +180,8 @@ if (renderIndex >= 0) {
       args = ["--remove-antigravity-config"]
     } else if (source === "all" && validModels(models)) {
       args = ["--connect-antigravity", "--models", models.join(",")]
-    } else if (DIRECT_SOURCES.includes(source) && validModels(models)) {
-      args = ["--direct-antigravity", "--provider", source, "--models", models.join(",")]
     } else {
-      return { ok: false, error: "Choose a source and at least one model.", state: await readState() }
+      return { ok: false, error: "Choose Google or All providers and at least one model.", state: await readState() }
     }
     const result = await runGateway(args)
     const state = await readState()

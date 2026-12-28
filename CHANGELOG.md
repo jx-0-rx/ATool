@@ -20,6 +20,7 @@ All notable changes to ATool are documented in this file.
 
 ### Changed
 
+- The **ATool Providers** panel in Antigravity now offers only **Google** and **All providers**: the separate OpenCode Go and OpenCode Console buttons were removed because All providers already includes them. Existing legacy direct configs report as another gateway and can be replaced from either option.
 - `atool status` and `atool doctor` report Hermes Agent, OpenClaw and Pi connection modes, model counts, delegation and bridge plugins; direct-only installs never start or restart the background gateway, and `atool refresh` restarts it only when a gateway or hybrid app needs it.
 - The welcome intro, README, website, demo fixtures and SVG overview were refreshed for v0.6.5.
 

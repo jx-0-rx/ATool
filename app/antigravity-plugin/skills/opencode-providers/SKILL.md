@@ -11,7 +11,7 @@ description: Choose whether Antigravity's model picker shows Google models or th
 node "{{OPENCODE_GATEWAY_WRAPPER}}" --doctor --json
 ```
 
-`antigravity.configured: false` means Antigravity uses Google sign-in, so its picker shows only Google models. `mode: local-gateway` means every OpenCode provider, `direct-remote` means OpenCode Go or Console.
+`antigravity.configured: false` means Antigravity uses Google sign-in, so its picker shows only Google models. `mode: local-gateway` means **All providers** (every OpenCode provider, including OpenCode Go and Console); `direct-remote` is a legacy direct setup the panel now treats as another gateway and offers Google or All providers to replace it.
 
 ## 2. Reply with the panel link
 
@@ -43,18 +43,11 @@ The widget writes a `/use` message for the model the user picks. The model runs 
 ```text
 node "{{OPENCODE_GATEWAY_WRAPPER}}" --visible-models
 node "{{OPENCODE_GATEWAY_WRAPPER}}" --connect-antigravity --models "codex/model-a,claude-agent/model-b"
-node "{{OPENCODE_GATEWAY_WRAPPER}}" --direct-models
-node "{{OPENCODE_GATEWAY_WRAPPER}}" --direct-antigravity --provider opencode-go --launch-agy --new-window
-node "{{OPENCODE_GATEWAY_WRAPPER}}" --direct-antigravity --provider opencode-go
-node "{{OPENCODE_GATEWAY_WRAPPER}}" --direct-antigravity --provider opencode --models "model-a,model-b"
 node "{{OPENCODE_GATEWAY_WRAPPER}}" --remove-antigravity-config
 ```
 
-- `--visible-models` lists every model of the providers connected in OpenCode.
-- `--connect-antigravity` puts models from any of them in the app's picker, up to 32. Antigravity only accepts one HTTP address, so ATool's plugin opens a server on this computer while Antigravity is open and closes it with it.
-- `--direct-models` lists what OpenCode Go and Console can show without that server.
-- `--launch-agy --new-window` opens Antigravity CLI with OpenCode models in a new window (Windows). It changes no config, needs no restart and leaves the app on Google with Remote Control connected. Prefer it. On macOS and Linux, give the user the command without `--new-window` to run in a terminal.
-- `--direct-antigravity` alone switches the app's picker to OpenCode Go or Console. `--models` chooses up to 32 and is remembered per provider; `--models all` resets it.
+- `--visible-models` lists every model of the providers connected in OpenCode, including OpenCode Go and Console.
+- `--connect-antigravity` puts models from any of them in the app's picker, up to 32 (**All providers**). Antigravity only accepts one HTTP address, so ATool's plugin opens a server on this computer while Antigravity is open and closes it with it. OpenCode Go and Console are already part of **All providers**; there are no separate Go/Console options.
 - `--remove-antigravity-config` returns to Google sign-in.
 
 ## Rules
