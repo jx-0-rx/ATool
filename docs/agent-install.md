@@ -52,7 +52,7 @@ node atool-bootstrap.mjs
 
 **Directly from GitHub Releases** (every release attaches the installers and archives):
 
-Windows PowerShell:
+Windows one-click: download `ATool-Setup.exe` and run it (or download `install.cmd` and run it). PowerShell:
 
 ```powershell
 Invoke-WebRequest https://github.com/jx-0-rx/ATool/releases/latest/download/install-online.ps1 -OutFile install-online.ps1

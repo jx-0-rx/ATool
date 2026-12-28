@@ -153,13 +153,21 @@ Every release attaches the installers themselves, so no separate download page i
 
 | Asset | Platform | How |
 | --- | --- | --- |
-| `install.cmd` | Windows | Download and run it (double-click or `install.cmd` in a terminal). Calls the PowerShell installer. |
-| `install-online.ps1` | Windows PowerShell | Download and run `powershell -NoProfile -ExecutionPolicy Bypass -File .\install-online.ps1` |
+| `ATool-Setup.exe` | Windows | Download and double-click it. Real executable: finds Node.js 18+, downloads the bootstrap and runs it. |
+| `install.cmd` | Windows | Download and double-click it (or run `install.cmd` in a terminal). Runs the Node.js bootstrap directly. |
+| `install-online.ps1` | Windows PowerShell | Download and run `powershell -NoProfile -ExecutionPolicy Bypass -File .\install-online.ps1` (do not double-click a .ps1; Windows opens it in an editor) |
 | `install-online.sh` | Linux / macOS | Download and run `bash install-online.sh` |
 | `atool-bootstrap.mjs` | Any (Node.js only) | Download and run `node atool-bootstrap.mjs` |
 | `ATool.zip` / `ATool.tar.gz` + `ATool-v<tag>.sha256` | Windows / Unix | Verify the checksum, extract and run `node install.mjs install` |
 
-**Windows (PowerShell):**
+**Windows one-click:** download `ATool-Setup.exe` from the release and double-click it. From PowerShell you can also run:
+
+```powershell
+Invoke-WebRequest https://github.com/jx-0-rx/ATool/releases/latest/download/ATool-Setup.exe -OutFile ATool-Setup.exe
+.\ATool-Setup.exe
+```
+
+**Windows (PowerShell installer):**
 
 ```powershell
 Invoke-WebRequest https://github.com/jx-0-rx/ATool/releases/latest/download/install-online.ps1 -OutFile install-online.ps1

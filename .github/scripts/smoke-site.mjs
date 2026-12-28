@@ -143,7 +143,9 @@ check(js.includes("ATOOL_TRANSPORT") && js.includes("ATOOL_CONFIG_DIR"), "instal
 check(js.includes("ATOOL_NATIVE_ONLY") && js.includes("ATOOL_CODEX_APP") && js.includes("ATOOL_NO_CLI_LINK"), "install configurator must generate env-based installer options");
 check(html.includes('data-method="release"') && js.includes('i.method === "release"') && js.includes("https://github.com/jx-0-rx/ATool/releases/latest/download") && js.includes("install-online.ps1"), "install configurator must offer direct GitHub Releases install");
 for (const option of ["nativeOnly", "codexApp", "noReload", "noCliLink"]) check(html.includes(`data-install-option="${option}"`), `install configurator is missing the ${option} option`);
-check(html.includes("Direct downloads from GitHub Releases") && html.includes("releases/latest/download/install.cmd"), "website must link the direct release installers");
+check(html.includes("Direct downloads from GitHub Releases") && html.includes("releases/latest/download/ATool-Setup.exe") && html.includes("releases/latest/download/install.cmd"), "website must link the direct release installers");
+check(js.includes("ATool-Setup.exe") && js.includes("Unblock-File"), "Windows release method must download and run ATool-Setup.exe");
+check(fs.readFileSync(path.join(docs, "install.cmd"), "utf8").includes("atool-bootstrap.mjs"), "install.cmd must run the Node.js bootstrap");
 check(js.includes("atool-bootstrap.mjs") && js.includes('method === "cli"'), "install configurator must offer the cross-shell atool CLI bootstrap");
 
 // ---- Real OpenCode UI demo (static bundle + in-browser mock backend) ----

@@ -49,7 +49,7 @@ curl -fsSL https://jx-0-rx.github.io/ATool/install-online.sh | bash
 
 Or from an extracted archive: `node install.mjs install`.
 
-Every GitHub release also attaches the installers directly (`install.cmd`, `install-online.ps1`, `install-online.sh`, `atool-bootstrap.mjs`) together with `ATool.zip`, `ATool.tar.gz` and `ATool-<tag>.sha256`; keep those assets, the release notes and the website configurator in sync when releasing.
+Every GitHub release also attaches the installers directly (`ATool-Setup.exe`, `install.cmd`, `install-online.ps1`, `install-online.sh`, `atool-bootstrap.mjs`) together with `ATool.zip`, `ATool.tar.gz` and `ATool-<tag>.sha256`; keep those assets, the release notes and the website configurator in sync when releasing. `ATool-Setup.exe` is compiled from `app/scripts/atool-setup.cs` with the .NET Framework `csc.exe`; `install.cmd` runs the Node.js bootstrap directly. On Windows, double-clicking a `.ps1` or `.mjs` opens an editor, so direct downloads must point Windows users to the executable or `.cmd`.
 
 Machine-readable guide: https://jx-0-rx.github.io/ATool/llms.txt
 

@@ -13,7 +13,8 @@ ATool is an unofficial community project, not affiliated with Google or OpenCode
 - Unix TAR.GZ: https://github.com/jx-0-rx/ATool/releases/latest/download/ATool.tar.gz
 - Unified CLI bootstrap (Node.js only, any shell): https://jx-0-rx.github.io/ATool/atool-bootstrap.mjs (also attached to every release: https://github.com/jx-0-rx/ATool/releases/latest/download/atool-bootstrap.mjs)
 - Windows online installer: https://jx-0-rx.github.io/ATool/install-online.ps1 (release asset: https://github.com/jx-0-rx/ATool/releases/latest/download/install-online.ps1)
-- Windows one-click installer: https://github.com/jx-0-rx/ATool/releases/latest/download/install.cmd
+- Windows one-click executable: https://github.com/jx-0-rx/ATool/releases/latest/download/ATool-Setup.exe
+- Windows one-click command script: https://github.com/jx-0-rx/ATool/releases/latest/download/install.cmd
 - Linux/macOS online installer: https://jx-0-rx.github.io/ATool/install-online.sh (release asset: https://github.com/jx-0-rx/ATool/releases/latest/download/install-online.sh)
 - Agent installation guide: https://jx-0-rx.github.io/ATool/agent-install.md
 - Icon preview: https://jx-0-rx.github.io/ATool/icons-preview.html
@@ -56,7 +57,7 @@ All TUI commands are under `/atool-*` (palette group **ATool**). The previous `/
 
 **Shell one-liners and direct GitHub Releases installers (optional; same installer):**
 
-Every release attaches `install.cmd`, `install-online.ps1`, `install-online.sh`, `atool-bootstrap.mjs`, `ATool.zip`, `ATool.tar.gz` and `ATool-<tag>.sha256` directly, so you can install from the Releases page without the website.
+Every release attaches `ATool-Setup.exe` (Windows one-click executable), `install.cmd` (Windows command script that runs the Node.js bootstrap), `install-online.ps1`, `install-online.sh`, `atool-bootstrap.mjs`, `ATool.zip`, `ATool.tar.gz` and `ATool-<tag>.sha256` directly, so you can install from the Releases page without the website. On Windows double-click `ATool-Setup.exe` or `install.cmd`; a `.ps1` or `.mjs` opens in an editor when double-clicked and must be run from a terminal.
 
 Windows PowerShell (from the release asset, or use the Pages URL `https://jx-0-rx.github.io/ATool/install-online.ps1`):
 

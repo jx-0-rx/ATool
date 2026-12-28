@@ -35,6 +35,7 @@ All notable changes to ATool are documented in this file.
 
 ### Fixed
 
+- **Windows direct installers actually run on double-click.** Releases now attach `ATool-Setup.exe`, a real executable that finds Node.js 18+, downloads the bootstrap and runs it with live console output. `install.cmd` now runs the Node.js bootstrap directly (no PowerShell dependency) and pauses when double-clicked; the website and docs point Windows users to the executable or `.cmd` instead of `.ps1` files, which Windows opens in Notepad.
 - `atool launch codex` saved the Antigravity answers of temporary Codex chats on disk.
 - **Codex models did not answer in an app that had MCP servers**, such as Claude Code: Codex refuses a whole request if a tool is named `mcp__...` or `exec_command`. ATool now renames those tools for Codex and restores the name in the answer.
 - **Programs installed with npm did not run from inside OpenCode on Windows**: delegating to Codex or Claude Code opened OpenCode again instead.

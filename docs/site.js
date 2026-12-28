@@ -2394,10 +2394,11 @@ After the tool returns, verify the game files exist and reply with the tool's an
       const base = i.method === "release" ? github : pages;
       if (i.os === "windows") {
         if (i.method === "release") {
+          const exeArgs = [winPath ? `--config-dir ${winQuote(winPath)}` : "", i.transport !== "current" ? `--transport ${i.transport}` : "", ...optFlags].filter(Boolean).join(" ");
           return [
-            ...winEnvLines,
-            `Invoke-WebRequest ${github}/install-online.ps1 -OutFile install-online.ps1`,
-            "powershell -NoProfile -ExecutionPolicy Bypass -File .\\install-online.ps1",
+            `Invoke-WebRequest ${github}/ATool-Setup.exe -OutFile ATool-Setup.exe`,
+            "Unblock-File .\\ATool-Setup.exe",
+            `.\\ATool-Setup.exe${exeArgs ? " " + exeArgs : ""}`,
           ].join("\n");
         }
         if (envPairs.length === 0) {
@@ -2448,9 +2449,7 @@ After the tool returns, verify the game files exist and reply with the tool's an
             ? `The one-line script receives your choices as environment variables (${chosen.join(" + ")}), so this exact command installs with those options. Change the transport later with /atool-mode or the Desktop pill.`
             : "The one-line installer needs no flags. Pick an option, transport or custom config directory to pass them as environment variables.")
           : i.method === "release"
-          ? (chosen.length
-            ? `Downloads the installer directly from GitHub Releases and passes your choices as environment variables (${chosen.join(" + ")}).`
-            : "Downloads the installer directly from the latest GitHub Release and runs it. No PowerShell module or package manager is needed.")
+          ? "Downloads the installer directly from the latest GitHub Release and runs it with these options (ATool-Setup.exe on Windows). No PowerShell module or package manager is needed."
           : i.method === "git"
           ? "Clones the repository and runs its installer with these options. Update later with atool update."
           : i.method === "archive"

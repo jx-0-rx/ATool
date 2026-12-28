@@ -155,6 +155,7 @@ jobs:
             'app/scripts/atool-archive.mjs',
             'app/scripts/atool-apps.mjs',
             'app/scripts/atool-bootstrap.mjs',
+            'app/scripts/atool-setup.cs',
             'app/scripts/codex-app.mjs',
             'app/scripts/codex-app-launcher.cs',
             'app/scripts/opencode-delegate.mjs',
