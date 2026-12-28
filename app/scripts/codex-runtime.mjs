@@ -126,8 +126,7 @@ export function spawnCodexProcess(binary, args, options = {}) {
  * Returns visible chat models (`gpt-6-luna`, `gpt-5.6-luna`, ...).
  */
 /** The installed Codex CLI's own model catalog, used as a template for others. */
-export function readBundledCodexCatalog(env = process.env) {
-  const binary = resolveCodexBinary(env)
+export function readBundledCodexCatalog(env = process.env, binary = resolveCodexBinary(env)) {
   const settings = { encoding: "utf8", env, windowsHide: true, timeout: 20_000, maxBuffer: 64 * 1024 * 1024 }
   const result = spawnSyncPortable(binary, ["debug", "models", "--bundled"], settings)
   try {
@@ -141,8 +140,7 @@ export function readBundledCodexCatalog(env = process.env) {
 // Writing the ATool provider into the base config.toml means a nested `codex app-server`
 // or `codex exec` (the gateway's own `codex/*` provider) would otherwise read the ATool
 // catalog and call this gateway again. Keep the native Codex runtime on its bundled catalog.
-function writeNativeCodexCatalog(env = process.env) {
-  const binary = resolveCodexBinary(env)
+function writeNativeCodexCatalog(env = process.env, binary = resolveCodexBinary(env)) {
   const settings = { encoding: "utf8", env, windowsHide: true, timeout: 20_000, maxBuffer: 64 * 1024 * 1024 }
   const result = spawnSyncPortable(binary, ["debug", "models", "--bundled"], settings)
   const text = String(result.stdout || "").trim()
@@ -165,8 +163,8 @@ function writeNativeCodexCatalog(env = process.env) {
   }
 }
 
-export function nativeCodexArgs(env = process.env, { model = "" } = {}) {
-  const catalog = writeNativeCodexCatalog(env)
+export function nativeCodexArgs(env = process.env, { model = "", binary = "" } = {}) {
+  const catalog = writeNativeCodexCatalog(env, binary || resolveCodexBinary(env))
   const args = ["-c", 'model_provider="openai"']
   if (catalog) args.push("-c", `model_catalog_json=${JSON.stringify(catalog)}`)
   if (model) args.push("-c", `model=${JSON.stringify(String(model))}`)

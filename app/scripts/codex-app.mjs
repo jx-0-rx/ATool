@@ -63,7 +63,7 @@ function antigravityModels() {
 
 // The app's own Codex server must keep the native ChatGPT provider even though
 // plain `codex` now reads the ATool gateway profile from config.toml.
-function nativeAppModel(env) {
+function nativeAppModel(env, binary) {
   try {
     const line = readJson(gatewayStateFile(env), {})?.codexProfile?.baseConfig?.keys?.model
     if (typeof line === "string") {
@@ -71,7 +71,7 @@ function nativeAppModel(env) {
       if (match?.[2]?.trim()) return match[2].trim()
     }
   } catch {}
-  const bundled = readBundledCodexCatalog(env)
+  const bundled = readBundledCodexCatalog(env, binary)
   const model = bundled.find((item) => item?.slug && item.visibility === "list") || bundled.find((item) => item?.slug)
   return typeof model?.slug === "string" ? model.slug : ""
 }
@@ -81,7 +81,7 @@ async function serve(args, env = process.env) {
   if (!codex) throw new Error("ATOOL_CODEX_REAL is not set. The Codex app starts this file through ATool's launcher.")
   const proxied = isAppServer(args)
   const serverArgs = proxied
-    ? [...args, ...nativeCodexArgs(env, { model: nativeAppModel(env) })]
+    ? [...args, ...nativeCodexArgs(env, { model: nativeAppModel(env, codex), binary: codex })]
     : args
   const server = spawnCodexProcess(codex, serverArgs, { env, windowsHide: true, stdio: proxied ? ["pipe", "pipe", "inherit"] : "inherit" })
   const ended = new Promise((resolve, reject) => {

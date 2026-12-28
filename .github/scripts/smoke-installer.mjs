@@ -662,16 +662,19 @@ console.log("codex-cli 9.9.9")
       assert.match(installed.stdout, /\[OK\] Pi/, installed.stdout)
       const target = path.join(autoConfig, "antigravity-local")
       const mcpScript = path.join(target, "scripts", "atool-mcp.mjs")
+      // On macOS the temp folder is a symlink (/var -> /private/var), so Node may
+      // record the real path of the installed script.
+      const mcpScripts = [mcpScript, path.join(fs.realpathSync(target), "scripts", "atool-mcp.mjs")]
       const hermesText = fs.readFileSync(hermesFile, "utf8")
       assert.ok(hermesText.includes("deepseek-v4.1-flash") && hermesText.includes("atool-mcp.mjs"), hermesText)
       const openclaw = JSON.parse(fs.readFileSync(openclawFile, "utf8"))
       assert.equal(openclaw.keep, true)
       assert.equal(openclaw.models.providers.atool.baseUrl, directBase)
-      assert.ok(openclaw.mcp.servers.atool.args.includes(mcpScript))
+      assert.ok(openclaw.mcp.servers.atool.args.some((arg) => mcpScripts.includes(arg)), `openclaw MCP args: ${JSON.stringify(openclaw.mcp.servers.atool.args)}`)
       const piModels = JSON.parse(fs.readFileSync(path.join(piDir, "models.json"), "utf8"))
       assert.equal(piModels.providers.atool.baseUrl, directBase)
       const piMcp = JSON.parse(fs.readFileSync(path.join(piDir, "mcp.json"), "utf8"))
-      assert.ok(piMcp.mcpServers.atool.args.includes(mcpScript))
+      assert.ok(piMcp.mcpServers.atool.args.some((arg) => mcpScripts.includes(arg)), `Pi MCP args: ${JSON.stringify(piMcp.mcpServers.atool.args)}`)
       const gatewayBase = `http://127.0.0.1:${gatewayPort}/v1`
       const codexProfile = path.join(autoHome, ".codex", "atool-opencode.config.toml")
       assert.ok(fs.existsSync(codexProfile), "Codex CLI profile created by default")
