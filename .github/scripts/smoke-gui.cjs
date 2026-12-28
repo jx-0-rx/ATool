@@ -692,9 +692,10 @@ const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
   // 7. Home card
   const home = contributions.slot.render(makeView(), { server: "local", directory: "C:/proj" });
   const homeText = allText(home);
-  for (const needle of ["ATool", "v0.5.1", "agy 1.6.2", "Direct", "Ready", "Gemini Models", "Claude and GPT models", "74.2% left", "25.8% used", "72.2% left", "OpenCode, Antigravity, Claude Code and Codex", "★ Star ATool", "Reload models", "Settings", "Docs"]) {
+  for (const needle of ["ATool", "v0.5.1", "agy 1.6.2", "Direct", "Ready", "Gemini Models", "Claude and GPT models", "74.2% left", "25.8% used", "72.2% left", "OpenCode, Antigravity, Claude Code and Codex", "Reload models", "Settings", "Docs"]) {
     assert.ok(homeText.includes(needle), "home card missing: " + needle + "\n" + homeText);
   }
+  assert.ok(!homeText.includes("Star ATool"), "the Home card does not duplicate the intro's star shortcut");
   console.log("PASS 7 home welcome card render");
 
   // 8. Settings page + preferences

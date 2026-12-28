@@ -1400,7 +1400,6 @@ function homeCard(env, view) {
       ui.row({ gap: 6, align: "center", wrap: true }, [
         button(view, "Reload models", () => env.actions.reloadModels(), { key: "home-reload", loading: state.reloadingModels === true, variant: "ghost" }),
         button(view, "Settings", () => env.actions.openSettings(), { key: "home-settings", variant: "outline" }),
-        button(view, "★ Star ATool", () => env.actions.openUrl("https://github.com/jx-0-rx/ATool"), { key: "home-star", variant: "ghost" }),
         button(view, "Docs", () => env.actions.openUrl("https://jx-0-rx.github.io/ATool/"), { key: "home-docs", variant: "ghost" }),
       ]),
     ])
