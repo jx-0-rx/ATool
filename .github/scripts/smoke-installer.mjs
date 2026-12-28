@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // Cross-platform smoke test for install.mjs. Uses temporary directories only.
 import assert from "node:assert/strict"
-import { spawnSync } from "node:child_process"
+import { spawn, spawnSync } from "node:child_process"
 import fs from "node:fs"
+import http from "node:http"
 import os from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
@@ -18,12 +19,24 @@ function run(args, env = {}) {
     cwd: ROOT,
     encoding: "utf8",
     windowsHide: true,
-    env: { ...process.env, HOME: fakeHome, USERPROFILE: fakeHome, APPDATA: path.join(fakeHome, "AppData", "Roaming"), ATOOL_NO_CLI_LINK: "1", ...env },
+    env: { ...process.env, HOME: fakeHome, USERPROFILE: fakeHome, APPDATA: path.join(fakeHome, "AppData", "Roaming"), ATOOL_NO_CLI_LINK: "1", ATOOL_NO_CONNECT: "1", ...env },
   })
   if (result.status !== 0) {
     throw new Error(`install.mjs ${args.join(" ")} failed (${result.status}):\n${result.stdout}\n${result.stderr}`)
   }
   return result
+}
+
+function runAsync(args, env = {}) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [INSTALLER, ...args], { cwd: ROOT, env, windowsHide: true })
+    let stdout = ""
+    let stderr = ""
+    child.stdout.on("data", (chunk) => (stdout += chunk))
+    child.stderr.on("data", (chunk) => (stderr += chunk))
+    child.on("error", reject)
+    child.on("close", (status) => resolve({ status, stdout, stderr }))
+  })
 }
 
 try {
@@ -445,6 +458,122 @@ assert.ok(claudeMod && fs.existsSync(claudeMod), "Claude Code mod points at the 
     assert.match(guarded.stdout, /also holds other files/, dir)
   }
   for (const file of kept) assert.equal(fs.readFileSync(file, "utf8"), "mine", `kept on uninstall: ${file}`)
+
+  // Default install connects the seven harnesses: Codex CLI/app and Hermes Agent,
+  // OpenClaw and Pi, in direct mode with MCP delegation. Isolated home and fake upstream.
+  {
+    const autoHome = path.join(work, "auto-home")
+    const autoConfig = path.join(work, "auto-config")
+    const autoLocal = path.join(autoHome, "AppData", "Local")
+    const autoAppData = path.join(autoHome, "AppData", "Roaming")
+    fs.mkdirSync(autoConfig, { recursive: true })
+    fs.mkdirSync(autoAppData, { recursive: true })
+    const hermesFile = process.platform === "win32" ? path.join(autoLocal, "hermes", "config.yaml") : path.join(autoHome, ".hermes", "config.yaml")
+    fs.mkdirSync(path.dirname(hermesFile), { recursive: true })
+    fs.writeFileSync(hermesFile, 'model:\n  default: "old-model"\n  provider: "auto"\n', "utf8")
+    const openclawFile = path.join(autoHome, ".openclaw", "openclaw.json")
+    fs.mkdirSync(path.dirname(openclawFile), { recursive: true })
+    fs.writeFileSync(openclawFile, `${JSON.stringify({ keep: true }, null, 2)}\n`, "utf8")
+    const piDir = path.join(autoHome, ".pi", "agent")
+    fs.mkdirSync(piDir, { recursive: true })
+    fs.writeFileSync(path.join(piDir, "models.json"), `${JSON.stringify({ providers: {} }, null, 2)}\n`, "utf8")
+    fs.writeFileSync(path.join(piDir, "settings.json"), `${JSON.stringify({ defaultProvider: "other", defaultModel: "foo" }, null, 2)}\n`, "utf8")
+    const fakeBin = path.join(work, "auto-bin")
+    fs.mkdirSync(fakeBin, { recursive: true })
+    const fakeCodexScript = path.join(work, "auto-codex.cjs")
+    fs.writeFileSync(fakeCodexScript, 'console.log("codex-cli 9.9.9")\n', "utf8")
+    if (process.platform === "win32") {
+      fs.writeFileSync(path.join(fakeBin, "codex.cmd"), `@echo off\r\n"${process.execPath}" "${fakeCodexScript}" %*\r\n`, "utf8")
+    } else {
+      fs.writeFileSync(path.join(fakeBin, "codex"), `#!/bin/sh\nexec "${process.execPath}" "${fakeCodexScript}" "$@"\n`, { mode: 0o755 })
+    }
+
+    const server = http.createServer((req, res) => {
+      if (req.method === "GET" && req.url === "/v1/models") {
+        res.writeHead(200, { "content-type": "application/json" })
+        res.end(
+          JSON.stringify({
+            object: "list",
+            data: [
+              {
+                id: "deepseek-v4.1-flash",
+                object: "model",
+                type: "chat",
+                name: "DeepSeek V4.1 Flash 1214",
+                modalities: { input: ["text"], output: ["text"] },
+                capabilities: { tools: { supported: true }, reasoning: { supported: true, effort: ["low", "high", "max"] } },
+                limit: { context: 1000000, output: 384000 },
+              },
+            ],
+          }),
+        )
+        return
+      }
+      res.writeHead(404, { "content-type": "application/json" })
+      res.end("{}")
+    })
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve))
+    try {
+      const directBase = `http://127.0.0.1:${server.address().port}/v1`
+      const autoEnv = {
+        ...process.env,
+        HOME: autoHome,
+        USERPROFILE: autoHome,
+        APPDATA: autoAppData,
+        LOCALAPPDATA: autoLocal,
+        PATH: `${fakeBin}${path.delimiter}${process.env.PATH || ""}`,
+        ATOOL_NO_CLI_LINK: "1",
+        ATOOL_NO_CONNECT: "",
+        ATOOL_DIRECT_NO_USER_ENV: "1",
+        ATOOL_OPENCODE_GATEWAY_STATE: path.join(autoHome, ".config", "opencode", "atool-opencode-gateway.json"),
+        ATOOL_OPENCODE_GATEWAY_BASE_URL: directBase,
+        ATOOL_OPENCODE_GATEWAY_API_KEY: "auto-connect-token",
+        ATOOL_CODEX_APP_BIN: path.join(work, "missing-codex-app.exe"),
+      }
+      const installed = await runAsync(["install", "--config-dir", autoConfig, "--no-reload"], autoEnv)
+      assert.equal(installed.status, 0, `default auto-connect install failed:\n${installed.stdout}\n${installed.stderr}`)
+      assert.match(installed.stdout, /\[OK\] Codex CLI profile connected directly/, installed.stdout)
+      assert.match(installed.stdout, /\[OK\] Hermes Agent/, installed.stdout)
+      assert.match(installed.stdout, /\[OK\] OpenClaw/, installed.stdout)
+      assert.match(installed.stdout, /\[OK\] Pi/, installed.stdout)
+      const target = path.join(autoConfig, "antigravity-local")
+      const mcpScript = path.join(target, "scripts", "atool-mcp.mjs")
+      const hermesText = fs.readFileSync(hermesFile, "utf8")
+      assert.ok(hermesText.includes("deepseek-v4.1-flash") && hermesText.includes("atool-mcp.mjs"), hermesText)
+      const openclaw = JSON.parse(fs.readFileSync(openclawFile, "utf8"))
+      assert.equal(openclaw.keep, true)
+      assert.equal(openclaw.models.providers.atool.baseUrl, directBase)
+      assert.ok(openclaw.mcp.servers.atool.args.includes(mcpScript))
+      const piModels = JSON.parse(fs.readFileSync(path.join(piDir, "models.json"), "utf8"))
+      assert.equal(piModels.providers.atool.baseUrl, directBase)
+      const piMcp = JSON.parse(fs.readFileSync(path.join(piDir, "mcp.json"), "utf8"))
+      assert.ok(piMcp.mcpServers.atool.args.includes(mcpScript))
+      const codexProfile = path.join(autoHome, ".codex", "atool-opencode.config.toml")
+      assert.ok(fs.existsSync(codexProfile), "Codex CLI direct profile created by default")
+      assert.ok(fs.readFileSync(codexProfile, "utf8").includes(`base_url = "${directBase}"`))
+      const autoState = JSON.parse(fs.readFileSync(autoEnv.ATOOL_OPENCODE_GATEWAY_STATE, "utf8"))
+      assert.equal(autoState.hermesProvider.direct, true)
+      assert.equal(autoState.hermesProvider.delegated, true)
+      assert.equal(autoState.openclawProvider.direct, true)
+      assert.equal(autoState.piProvider.direct, true)
+
+      const removed = await runAsync(["uninstall", "--config-dir", autoConfig, "--no-reload"], autoEnv)
+      assert.equal(removed.status, 0, `auto-connect uninstall failed:\n${removed.stdout}\n${removed.stderr}`)
+      assert.ok(!fs.existsSync(codexProfile), "Codex CLI profile removed on uninstall")
+      assert.match(fs.readFileSync(hermesFile, "utf8"), /old-model/)
+      assert.ok(!fs.readFileSync(hermesFile, "utf8").includes("atool"))
+      const openclawAfter = JSON.parse(fs.readFileSync(openclawFile, "utf8"))
+      assert.equal(openclawAfter.keep, true)
+      assert.equal(openclawAfter.models?.providers?.atool, undefined)
+      assert.equal(openclawAfter.mcp?.servers?.atool, undefined)
+      const piModelsAfter = fs.existsSync(path.join(piDir, "models.json")) ? JSON.parse(fs.readFileSync(path.join(piDir, "models.json"), "utf8")) : {}
+      assert.equal(piModelsAfter.providers?.atool, undefined)
+      const piMcpAfter = fs.existsSync(path.join(piDir, "mcp.json")) ? JSON.parse(fs.readFileSync(path.join(piDir, "mcp.json"), "utf8")) : {}
+      assert.equal(piMcpAfter.mcpServers?.atool, undefined)
+    } finally {
+      server.close()
+    }
+  }
 
   // Bridge files stay valid JSON, and the hook runs, when the home folder has unusual characters.
   if (process.platform !== "win32") {

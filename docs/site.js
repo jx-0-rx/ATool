@@ -395,7 +395,7 @@ After the tool returns, verify the game files exist and reply with the tool's an
         method: "cli",
         transport: "current",
         configDir: "",
-        options: { nativeOnly: false, codexApp: false, noReload: false, noCliLink: false },
+        options: { nativeOnly: false, noConnect: false, noReload: false, noCliLink: false },
         checklist: { install: false, models: false, desktop: false, settings: false, tos: false },
       },
       delegation: {
@@ -2378,14 +2378,14 @@ After the tool returns, verify the game files exist and reply with the tool's an
     // Windows paths cannot contain ", and a final \\ would escape the closing quote.
     const winPath = cfg.replace(/"/g, "").replace(/([^:\\])\\+$/, "$1").replace(/^([a-z]:)\\+$/i, "$1/");
     const winQuote = (v) => (/[$\x60]/.test(v) ? psQuote(v) : `"${v}"`);
-    const optFlags = [o.nativeOnly ? "--native-only" : "", o.codexApp ? "--with-codex-app" : "", o.noReload ? "--no-reload" : "", o.noCliLink ? "--no-cli-link" : ""].filter(Boolean);
+    const optFlags = [o.nativeOnly ? "--native-only" : "", o.noConnect ? "--no-connect" : "", o.noReload ? "--no-reload" : "", o.noCliLink ? "--no-cli-link" : ""].filter(Boolean);
     const winFlags = `${winPath ? ` --config-dir ${winQuote(winPath)}` : ""}${i.transport !== "current" ? ` --transport ${i.transport}` : ""}${optFlags.length ? " " + optFlags.join(" ") : ""}`;
     const unixFlags = `${cfg ? ` --config-dir ${shQuote(cfg)}` : ""}${i.transport !== "current" ? ` --transport ${i.transport}` : ""}${optFlags.length ? " " + optFlags.join(" ") : ""}`;
     const envPairs = [
       ...(i.transport !== "current" ? [["ATOOL_TRANSPORT", i.transport]] : []),
       ...(cfg ? [["ATOOL_CONFIG_DIR", cfg]] : []),
       ...(o.nativeOnly ? [["ATOOL_NATIVE_ONLY", "1"]] : []),
-      ...(o.codexApp ? [["ATOOL_CODEX_APP", "1"]] : []),
+      ...(o.noConnect ? [["ATOOL_NO_CONNECT", "1"]] : []),
       ...(o.noReload ? [["ATOOL_NO_RELOAD", "1"]] : []),
       ...(o.noCliLink ? [["ATOOL_NO_CLI_LINK", "1"]] : []),
     ];
@@ -2447,7 +2447,7 @@ After the tool returns, verify the game files exist and reply with the tool's an
         i.transport !== "current" ? `ATOOL_TRANSPORT=${i.transport}` : "",
         i.configDir.trim() ? "ATOOL_CONFIG_DIR" : "",
         o.nativeOnly ? "ATOOL_NATIVE_ONLY=1" : "",
-        o.codexApp ? "ATOOL_CODEX_APP=1" : "",
+        o.noConnect ? "ATOOL_NO_CONNECT=1" : "",
         o.noReload ? "ATOOL_NO_RELOAD=1" : "",
         o.noCliLink ? "ATOOL_NO_CLI_LINK=1" : "",
       ].filter(Boolean);

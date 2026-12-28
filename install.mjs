@@ -33,7 +33,7 @@ const CLI_LINK_STATE_FILE = "antigravity-cli.json"
 const help = `ATool cross-platform installer
 
 Usage:
-  node install.mjs install   [--config-dir PATH] [--transport direct|acp] [--native-only] [--with-codex-app] [--no-reload] [--no-cli-link]
+  node install.mjs install   [--config-dir PATH] [--transport direct|acp] [--native-only] [--no-connect] [--no-reload] [--no-cli-link]
   node install.mjs uninstall [--config-dir PATH] [--no-reload]
   node install.mjs check     [--config-dir PATH]
   node install.mjs link      [--config-dir PATH]
@@ -56,7 +56,8 @@ Options:
   --config-dir PATH   OpenCode config directory (default: $OPENCODE_CONFIG_DIR, $ATOOL_CONFIG_DIR, or ~/.config/opencode)
   --transport MODE    Set transport mode: acp (default, official agy acp) or direct (opt-in, OpenCode harness); preserves an existing mode when omitted
   --native-only       Skip optional Antigravity/Claude Code/Codex bridge plugins and skills
-  --with-codex-app    Also add ATool's models to the Codex app menu (Windows; same as "atool connect codex-app")
+  --no-connect        Do not connect Codex app/CLI, Hermes Agent, OpenClaw or Pi automatically
+  --with-codex-app    Kept for compatibility: the Codex app is connected by default on Windows
   --no-reload         Do not run "opencode reload" after install/uninstall
   --no-cli-link       Do not create the "atool" command shortcut
   --help, -h          Show this help
@@ -1245,16 +1246,6 @@ function install(options) {
     )
   }
 
-  if (options.withCodexApp && !options.nativeOnly) {
-    const connected = runCodexApp(target, "--connect")
-    if (connected.status === 0) {
-      console.log("[OK] Codex app connected: close it completely and open it again to see ATool's models next to ChatGPT's.")
-    } else {
-      const reason = (connected.stderr || connected.stdout || connected.error?.message || "unknown error").trim().split(/\r?\n/)[0]
-      console.log(`[!] Could not connect the Codex app (${reason}). On Windows run "atool connect codex-app" once the Codex app is installed.`)
-    }
-  }
-
   if (options.nativeOnly) {
     try {
       removeAgyBridgePlugin()
@@ -1378,13 +1369,14 @@ function install(options) {
   }
 
   const detected = checkOpenCodeAndAgy(options.noReload)
+  autoConnectHarnesses(target, options)
 
   console.log("")
-  console.log("Done. ATool is installed for OpenCode, Claude Code, the Claude app, Codex, the Codex app and Antigravity 2.0/IDE.")
+  console.log("Done. ATool is installed for OpenCode, Antigravity, Claude Code/Claude app, Codex/Codex app, Hermes Agent, OpenClaw and Pi.")
   console.log("  - OpenCode: provider, companion plugin and Desktop GUI (approve ATool once in Desktop)")
   console.log("  - Other apps: /use in Claude Code, the Claude app and Antigravity chat; shared conversations across all four apps")
-  console.log("  - Codex app: atool connect codex-app adds the models to its menu on Windows")
-  if (options.nativeOnly) console.log("  - Native-only: Antigravity/Claude Code/Codex bridge plugins were skipped")
+  console.log("  - Harnesses: connected by default when detected (Codex app/CLI, Hermes Agent, OpenClaw and Pi); use --no-connect to skip")
+  if (options.nativeOnly) console.log("  - Native-only: Antigravity/Claude Code/Codex bridge plugins and automatic harness connections were skipped")
   console.log("  - Commands: /atool-mode, /atool-usage, /atool-update, /atool-status, /atool-ui  (old /agy-* names still work)")
   console.log('  - Diagnostics: /atool-status  (or "node install.mjs check" from the repository/archive)')
   if (detected.agyFound) {
@@ -1420,6 +1412,172 @@ function runCodexApp(target, action) {
   const script = path.join(target, "scripts", "codex-app.mjs")
   if (process.platform !== "win32" || !fs.existsSync(script)) return { stdout: "" }
   return runCommand(process.execPath, [script, action])
+}
+
+const HARNESS_APPS = [
+  { app: "hermes", label: "Hermes Agent", stateKey: "hermesProvider" },
+  { app: "openclaw", label: "OpenClaw", stateKey: "openclawProvider" },
+  { app: "pi", label: "Pi", stateKey: "piProvider" },
+]
+
+function commandAvailableOnPath(name, env = process.env) {
+  const pathValue = env.PATH || env.Path || ""
+  if (!pathValue) return false
+  const dirs = pathValue
+    .split(path.delimiter)
+    .map((dir) => dir.trim().replace(/^"|"$/g, ""))
+    .filter(Boolean)
+  const extensions = IS_WIN
+    ? [...new Set([...(env.PATHEXT || ".COM;.EXE;.BAT;.CMD").split(";"), ".PS1"])]
+        .map((ext) => ext.trim().toLowerCase())
+        .filter(Boolean)
+    : [""]
+  for (const dir of dirs) {
+    for (const extension of extensions) {
+      try {
+        const candidate = path.join(dir, IS_WIN ? name.toLowerCase() + extension : name)
+        if (fs.existsSync(candidate)) return true
+      } catch {}
+    }
+  }
+  return false
+}
+
+function agentAppPresent(app, env = process.env) {
+  const home = env.HOME || env.USERPROFILE || os.homedir()
+  const localAppData = env.LOCALAPPDATA || path.join(home, "AppData", "Local")
+  const hasDir = (dir) => {
+    try {
+      return Boolean(dir) && fs.existsSync(dir)
+    } catch {
+      return false
+    }
+  }
+  if (app === "hermes") {
+    if (env.ATOOL_HERMES_CONFIG?.trim()) return true
+    const hermesHome = env.HERMES_HOME?.trim()
+      ? path.resolve(env.HERMES_HOME.trim())
+      : IS_WIN
+        ? path.join(localAppData, "hermes")
+        : path.join(home, ".hermes")
+    return hasDir(hermesHome) || commandAvailableOnPath("hermes", env)
+  }
+  if (app === "openclaw") {
+    if (env.ATOOL_OPENCLAW_CONFIG?.trim() || env.OPENCLAW_CONFIG_PATH?.trim() || env.OPENCLAW_STATE_DIR?.trim()) return true
+    return hasDir(path.join(home, ".openclaw")) || commandAvailableOnPath("openclaw", env)
+  }
+  if (app === "pi") {
+    if (env.ATOOL_PI_AGENT_DIR?.trim() || env.PI_CODING_AGENT_DIR?.trim()) return true
+    return hasDir(path.join(home, ".pi", "agent")) || hasDir(path.join(home, ".pi")) || commandAvailableOnPath("pi", env)
+  }
+  return false
+}
+
+function readGatewayStateForInstall() {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(gatewayStatePath(), "utf8"))
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {}
+  } catch {
+    return {}
+  }
+}
+
+function firstLine(text) {
+  return String(text || "")
+    .trim()
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .find(Boolean) || ""
+}
+
+// Default install behavior: connect the seven harnesses ATool supports. Missing apps are
+// skipped, credentials are read from OpenCode, and a failure never breaks the install.
+function autoConnectHarnesses(target, options) {
+  if (options.nativeOnly) return
+  if (options.noConnect || process.env.ATOOL_NO_CONNECT === "1") {
+    console.log("")
+    console.log("[i] Automatic harness connections skipped (--no-connect).")
+    return
+  }
+  const script = path.join(target, "scripts", "opencode-gateway.mjs")
+  if (!fs.existsSync(script)) return
+  console.log("")
+  console.log("Connecting harnesses (default):")
+  let state = readGatewayStateForInstall()
+
+  if (IS_WIN) {
+    const connected = runCodexApp(target, "--connect")
+    if (connected.status === 0) {
+      console.log("[OK] Codex app connected (restart it completely to see ATool's models in the menu).")
+    } else {
+      const reason = firstLine(connected.stderr || connected.stdout || connected.error?.message) || "unknown error"
+      if (/not found|could not find/i.test(reason)) console.log("[i] Codex app not detected; skipped.")
+      else console.log(`[!] Could not connect the Codex app: ${reason}`)
+    }
+  }
+
+  if (commandAvailableOnPath("codex", process.env) || state.codexProfile) {
+    const result = spawnSync(process.execPath, [script, "--direct-codex"], {
+      encoding: "utf8",
+      windowsHide: true,
+      timeout: 120_000,
+      env: process.env,
+      maxBuffer: 4 * 1024 * 1024,
+    })
+    if (result.status === 0) {
+      const lines = String(result.stdout || "").split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
+      const models = lines.find((line) => /^Models:/.test(line))
+      console.log(`[OK] Codex CLI profile connected directly (no localhost): codex -p atool-opencode${models ? ` (${models})` : ""}`)
+    } else {
+      const reason = firstLine(result.stderr || result.stdout || result.error?.message) || "unknown error"
+      console.log(`[!] Codex CLI profile not connected: ${reason}`)
+      console.log("    Sign in to OpenCode, then run: atool gateway --direct-codex")
+    }
+  } else {
+    console.log("[i] Codex CLI not detected; skipped.")
+  }
+
+  for (const { app, label, stateKey } of HARNESS_APPS) {
+    const previous = state[stateKey] && typeof state[stateKey] === "object" ? state[stateKey] : undefined
+    if (!previous && !agentAppPresent(app, process.env)) {
+      console.log(`[i] ${label} not detected; skipped.`)
+      continue
+    }
+    const args = previous ? [`--refresh-${app}`] : [`--direct-${app}`, "--delegate"]
+    const result = spawnSync(process.execPath, [script, ...args], {
+      encoding: "utf8",
+      windowsHide: true,
+      timeout: 120_000,
+      env: process.env,
+      maxBuffer: 4 * 1024 * 1024,
+    })
+    if (result.status === 0) {
+      const lines = String(result.stdout || "").split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
+      console.log(`[OK] ${lines[0] || `${label}: ${previous ? "up to date" : "connected"}`}`)
+      for (const line of lines.slice(1, 5)) console.log(`     ${line}`)
+      state = readGatewayStateForInstall()
+    } else {
+      const reason = firstLine(result.stderr || result.stdout || result.error?.message) || "unknown error"
+      console.log(`[!] Could not connect ${label}: ${reason}`)
+      console.log(`    Sign in to OpenCode, then run: atool connect ${app} --direct --delegate`)
+    }
+  }
+}
+
+function removeConnectedHarnesses(target) {
+  const script = path.join(target, "scripts", "opencode-gateway.mjs")
+  if (!fs.existsSync(script)) return
+  for (const { app, label } of HARNESS_APPS) {
+    const result = spawnSync(process.execPath, [script, `--remove-${app}`], {
+      encoding: "utf8",
+      windowsHide: true,
+      timeout: 60_000,
+      env: process.env,
+      maxBuffer: 4 * 1024 * 1024,
+    })
+    const output = firstLine(result.stdout || result.stderr)
+    if (result.status === 0 && output && !/^No ATool /.test(output)) console.log(`[OK] ${label}: ${output}`)
+  }
 }
 
 function conversationsStateDir() {
@@ -1498,6 +1656,7 @@ function uninstall(options) {
   const removedCli = removeCliLink(configDir)
   if (removedCli.length > 0) console.log(`[OK] atool command removed: ${removedCli.join(", ")}`)
   removeChatGptPlan(target, configPath)
+  removeConnectedHarnesses(target)
   if (runCodexApp(target, "--disconnect").stdout.startsWith("The Codex app uses")) console.log("[OK] The Codex app uses only its own models again.")
 
   if (fs.existsSync(configPath)) {
@@ -1936,7 +2095,7 @@ function check(options) {
 }
 
 function parseArgs(argv) {
-  const options = { command: undefined, configDir: undefined, transport: undefined, noReload: false, nativeOnly: false, withCodexApp: false, noCliLink: false, help: false }
+  const options = { command: undefined, configDir: undefined, transport: undefined, noReload: false, nativeOnly: false, withCodexApp: false, noConnect: false, noCliLink: false, help: false }
   const args = [...argv]
   if (args.length > 0 && !args[0].startsWith("-")) {
     options.command = args.shift()
@@ -1951,6 +2110,8 @@ function parseArgs(argv) {
       options.nativeOnly = true
     } else if (arg === "--with-codex-app") {
       options.withCodexApp = true
+    } else if (arg === "--no-connect") {
+      options.noConnect = true
     } else if (arg === "--no-cli-link") {
       options.noCliLink = true
     } else if (arg === "--config-dir") {

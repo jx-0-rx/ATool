@@ -5473,6 +5473,11 @@ function runOutsideAntigravity(helper) {
 
 async function writeDirectCodexProfile(options) {
   const providerId = directProviderId(options.provider)
+  if (!envOverrideToken(providerId)) {
+    try {
+      await ensureOpenCodeService()
+    } catch {}
+  }
   const credentials = await resolveProviderCredentials(providerId)
   const models = filterUpstreamModels(await fetchUpstreamModels(credentials, options), options)
   if (models.length === 0) throw new Error(`OpenCode provider '${providerId}' returned no supported chat models.`)
@@ -6016,6 +6021,11 @@ async function configureDirectAgentConnector(app, options, { announce = true } =
   const connector = AGENT_CONNECTORS[app]
   if (!connector) throw new Error(`Unknown agent connector '${app}'.`)
   const providerId = directProviderId(options.provider)
+  if (!envOverrideToken(providerId)) {
+    try {
+      await ensureOpenCodeService()
+    } catch {}
+  }
   const credentials = await resolveProviderCredentials(providerId)
   const scoped = { ...options, provider: providerId }
   const upstream = filterUpstreamModels(await fetchUpstreamModels(credentials, scoped), scoped)

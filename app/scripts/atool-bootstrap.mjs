@@ -17,6 +17,8 @@ Options are forwarded to the ATool installer:
   --config-dir PATH     OpenCode config directory
   --transport MODE      acp (default) or direct
   --native-only         Skip optional Antigravity/Claude Code/Codex bridge plugins
+  --no-connect          Do not connect Codex app/CLI, Hermes Agent, OpenClaw or Pi automatically
+  --with-codex-app      Kept for compatibility: the Codex app is connected by default on Windows
   --no-reload           Do not run "opencode reload"
   --no-cli-link         Do not create the "atool" command shortcut
   --help, -h            Show this help

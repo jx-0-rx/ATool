@@ -342,6 +342,7 @@ const cliEnv = (home) => {
     PATH: keepPath,
     Path: keepPath,
     ATOOL_NO_PATH_UPDATE: "1",
+    ATOOL_NO_CONNECT: "1",
   })
 }
 

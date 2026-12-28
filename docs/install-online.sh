@@ -79,6 +79,9 @@ fi
 if [ "${ATOOL_NATIVE_ONLY:-0}" = "1" ]; then
   ARGS+=(--native-only)
 fi
+if [ "${ATOOL_NO_CONNECT:-0}" = "1" ]; then
+  ARGS+=(--no-connect)
+fi
 if [ "${ATOOL_CODEX_APP:-0}" = "1" ]; then
   ARGS+=(--with-codex-app)
 fi

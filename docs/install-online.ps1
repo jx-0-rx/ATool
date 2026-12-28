@@ -41,6 +41,7 @@ try {
   if ($env:ATOOL_CONFIG_DIR) { $nodeArgs += @("--config-dir", $env:ATOOL_CONFIG_DIR) }
   if ($env:ATOOL_TRANSPORT) { $nodeArgs += @("--transport", $env:ATOOL_TRANSPORT) }
   if ($env:ATOOL_NATIVE_ONLY -eq "1") { $nodeArgs += "--native-only" }
+  if ($env:ATOOL_NO_CONNECT -eq "1") { $nodeArgs += "--no-connect" }
   if ($env:ATOOL_CODEX_APP -eq "1") { $nodeArgs += "--with-codex-app" }
   if ($NoReload) { $nodeArgs += "--no-reload" }
   if ($env:ATOOL_NO_CLI_LINK -eq "1") { $nodeArgs += "--no-cli-link" }
