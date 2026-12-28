@@ -22,7 +22,8 @@ importScripts("./mock-fixtures.js");
     mode: "direct",
     task: { plan: "", pending: "", sessionID: "" },
     sync: { enabled: false, scope: "off", stores: [], overwrite: false, links: 0, paused: 0, watcher: false, baselineAt: F.now, updatedAt: F.now },
-    updates: { installed: "0.6.0", previous: "", rollbackAvailable: false, staged: "", latest: "0.6.0", checked: null, message: "" },
+    updates: { installed: "0.6.4", previous: "", rollbackAvailable: false, staged: "", latest: "0.6.4", checked: null, message: "" },
+    introShown: false,
     orchestrator: {
       current: { plannerLabel: "", executorLabel: "", plannerModelID: "", plannerEffort: "", executorModelID: "", executorEffort: "" },
       candidates: [
@@ -39,7 +40,8 @@ importScripts("./mock-fixtures.js");
     state.mode = "direct";
     state.task = { plan: "", pending: "", sessionID: "" };
     state.sync = { enabled: false, scope: "off", stores: [], overwrite: false, links: 0, paused: 0, watcher: false, baselineAt: F.now, updatedAt: F.now };
-    state.updates = { installed: "0.6.0", previous: "", rollbackAvailable: false, staged: "", latest: "0.6.0", checked: null, message: "" };
+    state.updates = { installed: "0.6.4", previous: "", rollbackAvailable: false, staged: "", latest: "0.6.4", checked: null, message: "" };
+    state.introShown = false;
     state.orchestrator.current = { plannerLabel: "", executorLabel: "", plannerModelID: "", plannerEffort: "", executorModelID: "", executorEffort: "" };
     state.imported = [];
     state.sessions = JSON.parse(JSON.stringify(F.sessions));
@@ -205,6 +207,17 @@ importScripts("./mock-fixtures.js");
       case "releaseNotes": return { releases: releaseNotes() };
       case "readUpdateLog": return { path: "/demo/atool/update.log", content: logText() };
       case "openUpdateLog": return { opened: false, path: "/demo/atool/update.log" };
+      case "intro": return {
+        shown: Boolean(state.introShown),
+        body: "ATool v" + state.updates.installed + " - local hub for OpenCode, Google Antigravity, Claude Code and Codex.\n\n" +
+          "What it does\n- Shares models and conversations across the four apps; each app keeps its own harness, tools and permissions.\n" +
+          "- /use in Claude Code, the Claude app, Remote Control and Antigravity chat; Codex app menu with atool connect codex-app; All providers in the ATool Providers panel.\n\n" +
+          "Requirements\n- Node.js 18+ is the only hard requirement. agy is optional and needed only for Antigravity's own models in OpenCode, Claude Code and Codex.\n\n" +
+          "★ Star ATool on GitHub: https://github.com/jx-0-rx/ATool\nWebsite and docs: https://jx-0-rx.github.io/ATool/\n\n" +
+          "ATool is an unofficial community project, not affiliated with Google or OpenCode.",
+      };
+      case "markIntroShown": state.introShown = true; return { shown: true };
+      case "openRepository": return { opened: false, url: "https://github.com/jx-0-rx/ATool" };
       case "uninstallAtool": return { removed: false, simulated: true, message: "Uninstall is disabled in this browser demo." };
       case "quotaReport": return { posted: 0 };
       default: throw Object.assign(new Error("Unknown mock RPC: " + method), { status: 404 });
@@ -230,10 +243,10 @@ importScripts("./mock-fixtures.js");
   function releaseNotes() {
     return [
       {
-        tag: "v0.6.0",
-        version: "0.6.0",
-        name: "ATool v0.6.0 — Public release notes (simulated feed)",
-        url: "https://github.com/jx-0-rx/ATool/releases/tag/v0.6.0",
+        tag: "v0.6.4",
+        version: "0.6.4",
+        name: "ATool v0.6.4 — Public release notes (simulated feed)",
+        url: "https://github.com/jx-0-rx/ATool/releases/tag/v0.6.4",
         publishedAt: new Date(F.now).toISOString(),
         prerelease: false,
         notes: "Simulated release notes for the browser demo. No download or installation happens in this demo.",
@@ -243,7 +256,7 @@ importScripts("./mock-fixtures.js");
 
   function logText() {
     return [
-      "2026-01-01T00:00:00Z [update] OK version=0.6.0 source=demo",
+      "2026-01-01T00:00:00Z [update] OK version=0.6.4 source=demo",
       "2026-01-01T00:00:00Z [mode] OK transport=direct",
       "2026-01-01T00:00:00Z [demo] INFO in-browser mock backend (no real commands were executed)",
     ].join("\n");

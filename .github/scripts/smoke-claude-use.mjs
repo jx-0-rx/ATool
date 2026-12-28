@@ -50,9 +50,17 @@ const { register } = await import(pathToFileURL(modFile).href)
 const hooks = {}
 register((event, matcher, hook) => {
   const entry = { matcher: hook ? matcher : {}, hook: hook ?? matcher }
-  hooks[event] = entry
+  if (!hooks[event]) hooks[event] = []
+  hooks[event].push(entry)
   return { catch: (handler) => (entry.caught = handler) }
 })
+const hookFor = (event, command) => {
+  const entries = hooks[event] || []
+  const entry = command ? entries.find((item) => item.matcher && item.matcher.command === command) : entries[0]
+  if (!entry) throw new Error("missing hook " + event + (command ? " " + command : ""))
+  return entry.hook
+}
+const caughtFor = (event) => (hooks[event] || [])[0]?.caught
 
 const turnsRun = []
 let behave = async () => {}
@@ -72,6 +80,10 @@ let transcript = []
 const $ = {
   process: {
     run: async (argv) => {
+      if (argv[2] === "--intro") {
+        assert.deepEqual(argv, ["node", "claude-use.mjs", "--intro"])
+        return { stdout: "Welcome to ATool\n★ Star ATool on GitHub: https://github.com/jx-0-rx/ATool\n" }
+      }
       assert.deepEqual(argv, ["node", "claude-use.mjs", "--list"])
       return { stdout: JSON.stringify(catalog.map(({ id, name, group }) => ({ ref: id, id: id.split("/")[1], name, group }))) }
     },
@@ -104,7 +116,7 @@ const $ = {
   },
   session: { id: async () => "session-1", cwd: async () => home, messages: async () => transcript },
   store: { get: async (key) => store[key], set: async (key, value) => void (store[key] = structuredClone(value)) },
-  command: { register: async (spec) => void ($.registered = spec) },
+  command: { register: async (spec) => void ($.commands = [...($.commands || []), spec]) },
   ui: {
     invalidate: () => {},
     resolve: () => ({ Select: (props) => ({ type: "Select", ...props }), Text: (props) => ({ type: "Text", ...props }) }),
@@ -117,10 +129,11 @@ const $ = {
   },
 }
 
-const use = async (args) => (await hooks["command.run"].hook($, { command: "use", args })).text
-const draw = (surface) => hooks["ui.render"].hook($, { component: "AbovePrompt", surface }, () => "nothing")
-async function say(text, { mode = "default", attachments, agentId, hook = hooks["turn.step"].hook, next = {} } = {}) {
-  await hooks["classic.UserPromptSubmit"].hook($, { prompt: text, permission_mode: mode, attachments }, async () => {})
+const use = async (args) => (await hookFor("command.run", "use")($, { command: "use", args })).text
+const intro = async () => (await hookFor("command.run", "atool-intro")($, { command: "atool-intro", args: "" })).text
+const draw = (surface) => hookFor("ui.render")($, { component: "AbovePrompt", surface }, () => "nothing")
+async function say(text, { mode = "default", attachments, agentId, hook = hookFor("turn.step"), next = {} } = {}) {
+  await hookFor("classic.UserPromptSubmit")($, { prompt: text, permission_mode: mode, attachments }, async () => {})
   transcript.push({ role: "user", text, toolUses: [] })
   const claude = async function* () {
     yield { kind: "text", index: 0, text: "from Claude" }
@@ -133,13 +146,14 @@ async function say(text, { mode = "default", attachments, agentId, hook = hooks[
   transcript.push({ role: "assistant", text: step.value.answer, toolUses: [] })
   return { chunks, answer: step.value.answer, result: step.value }
 }
-const complete = (isAborted = false) => hooks["turn.complete"].hook($, { isAborted }, async () => {})
+const complete = (isAborted = false) => hookFor("turn.complete")($, { isAborted }, async () => {})
 const update = (kind, text) => ({ sessionUpdate: kind, content: { type: "text", text } })
 
 try {
-  await hooks["session.start"].hook($, {}, async () => {})
+  await hookFor("session.start")($, {}, async () => {})
   await sleep(10)
-  assert.equal($.registered.name, "use")
+  assert.deepEqual($.commands.map((command) => command.name), ["use", "atool-intro"])
+  assert.match(await intro(), /Welcome to ATool[\s\S]*Star ATool on GitHub/)
 
   // Claude keeps answering until the user chooses.
   assert.equal((await say("Hello")).answer, "from Claude")
@@ -230,7 +244,7 @@ try {
   await sleep(40)
 
   // The choice returns when the session is opened again; the menu changes it.
-  await hooks["session.start"].hook($, {}, async () => {})
+  await hookFor("session.start")($, {}, async () => {})
   assert.equal((await draw("desktop")).value, "opencode/deepseek-free")
   assert.match((await draw("terminal")).children[0], /DeepSeek Free answers/)
   menu = await draw("desktop")
@@ -243,7 +257,7 @@ try {
     throw new Error("Quota is empty.")
   }
   assert.match((await say("Fail")).answer, /Gemini could not finish: Quota is empty\. Write \/use/)
-  turn = await say("Break", { hook: hooks["turn.step"].caught, next: { error: new Error("boom") } })
+  turn = await say("Break", { hook: caughtFor("turn.step"), next: { error: new Error("boom") } })
   assert.match(turn.answer, /could not use Gemini: boom/)
   assert.equal(closed, 1)
 

@@ -55,6 +55,7 @@ jobs:
           node --check .github/scripts/smoke-antigravity-use.mjs
           node --check .github/scripts/smoke-claude-use.mjs
           node --check app/scripts/antigravity-use.mjs
+          node --check app/scripts/atool-intro.mjs
           node --check app/scripts/claude-use.mjs
           node --check app/scripts/antigravity-keeper.mjs
           node --check app/scripts/opencode-integrations.mjs
@@ -202,6 +203,10 @@ jobs:
             'app/antigravity-plugin/plugin.json',
             'app/antigravity-plugin/mcp_config.json',
             'app/antigravity-plugin/skills/use/SKILL.md',
+            'app/antigravity-plugin/skills/atool-intro/SKILL.md',
+            'app/claude-code-plugin/skills/atool-intro/SKILL.md',
+            'app/codex-plugin/skills/atool-intro/SKILL.md',
+            'app/scripts/atool-intro.mjs',
             'app/antigravity-plugin/rules/AGENTS.md',
             'app/antigravity-plugin/skills/opencode-delegate/SKILL.md',
             'app/antigravity-plugin/skills/claude-code-delegate/SKILL.md',

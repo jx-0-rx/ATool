@@ -62,10 +62,10 @@ try {
     "utf8",
   )
 
-  // A stale intro marker is cleared by install so the welcome intro appears
-  // once after installation/update.
+  // The welcome intro marker is kept across installs, updates and uninstalls:
+  // the intro is shown once ever.
   const introMarker = path.join(configDir, "antigravity-intro.json")
-  fs.writeFileSync(introMarker, '{"version":1,"lastShownVersion":"0.5.1"}\n', "utf8")
+  fs.writeFileSync(introMarker, '{"version":1,"shown":true,"shownVersion":"0.5.1"}\n', "utf8")
   // An unrelated personal Claude Code skill must survive install/uninstall.
   const otherClaudeSkill = path.join(fakeHome, ".claude", "skills", "other-skill", "SKILL.md")
   fs.mkdirSync(path.dirname(otherClaudeSkill), { recursive: true })
@@ -76,7 +76,7 @@ try {
   fs.writeFileSync(otherCodexSkill, "---\nname: other-skill\ndescription: keep me\n---\n", "utf8")
   // Fresh install without --transport defaults to ACP (official agy acp); Direct is opt-in.
   run(["install", "--config-dir", configDir, "--no-reload"])
-  assert.ok(!fs.existsSync(introMarker), "install clears the intro marker so the intro shows once after install")
+  assert.ok(fs.existsSync(introMarker) && fs.readFileSync(introMarker, "utf8").includes("0.5.1"), "install keeps the intro marker so the intro is not shown again")
   const config = JSON.parse(fs.readFileSync(configPath, "utf8"))
   const target = path.join(configDir, "antigravity-local")
   const guiLink = path.join(configDir, "node_modules", "opencode-antigravity-local")
@@ -110,6 +110,8 @@ try {
   const codexAgySkill = fs.readFileSync(path.join(bridgePlugin, "skills", "codex-delegate", "SKILL.md"), "utf8")
   assert.ok(codexAgySkill.includes(path.join(target, "scripts", "codex-delegate.mjs").replace(/\\/g, "/")), "Antigravity Codex skill points at the installed wrapper")
   assert.ok(!codexAgySkill.includes("{{CODEX_DELEGATE_WRAPPER}}"), "Antigravity Codex skill placeholders replaced")
+  const agyIntroSkill = fs.readFileSync(path.join(bridgePlugin, "skills", "atool-intro", "SKILL.md"), "utf8")
+  assert.ok(agyIntroSkill.includes("Star ATool on GitHub") && !agyIntroSkill.includes("{{ATOOL_INTRO}}"), "Antigravity intro skill has the ATool overview and star link")
   const providersAgySkill = fs.readFileSync(path.join(bridgePlugin, "skills", "opencode-providers", "SKILL.md"), "utf8")
   assert.ok(providersAgySkill.includes(path.join(target, "scripts", "opencode-gateway.mjs").replace(/\\/g, "/")), "Antigravity providers skill points at the installed gateway wrapper")
   assert.ok(!providersAgySkill.includes("{{OPENCODE_GATEWAY_WRAPPER}}"), "Antigravity providers skill placeholders replaced")
@@ -132,10 +134,14 @@ assert.ok(claudeMod && fs.existsSync(claudeMod), "Claude Code mod points at the 
   const claudeCodexSkill = fs.readFileSync(path.join(claudeBridge, "skills", "codex-delegate", "SKILL.md"), "utf8")
   assert.ok(claudeCodexSkill.includes(path.join(target, "scripts", "codex-delegate.mjs").replace(/\\/g, "/")), "Claude Code Codex skill points at the installed wrapper")
   assert.ok(!claudeCodexSkill.includes("{{CODEX_DELEGATE_WRAPPER}}"), "Claude Code Codex skill placeholders replaced")
+  const claudeIntroSkill = fs.readFileSync(path.join(claudeBridge, "skills", "atool-intro", "SKILL.md"), "utf8")
+  assert.ok(claudeIntroSkill.includes("Star ATool on GitHub") && !claudeIntroSkill.includes("{{ATOOL_INTRO}}"), "Claude Code intro skill has the ATool overview and star link")
   const codexSkillRoot = path.join(fakeHome, ".codex", "skills")
   const codexOpenCodeSkill = fs.readFileSync(path.join(codexSkillRoot, "opencode-delegate", "SKILL.md"), "utf8")
   assert.ok(codexOpenCodeSkill.includes(path.join(target, "scripts", "opencode-delegate.mjs").replace(/\\/g, "/")), "Codex OpenCode skill points at the installed wrapper")
   assert.ok(!codexOpenCodeSkill.includes("{{OPENCODE_DELEGATE_WRAPPER}}"), "Codex OpenCode skill placeholders replaced")
+  const codexIntroSkill = fs.readFileSync(path.join(codexSkillRoot, "atool-intro", "SKILL.md"), "utf8")
+  assert.ok(codexIntroSkill.includes("Star ATool on GitHub") && !codexIntroSkill.includes("{{ATOOL_INTRO}}"), "Codex intro skill has the ATool overview and star link")
   const codexAgyWrapperSkill = fs.readFileSync(path.join(codexSkillRoot, "antigravity-delegate", "SKILL.md"), "utf8")
   assert.ok(codexAgyWrapperSkill.includes(path.join(target, "scripts", "antigravity-delegate.mjs").replace(/\\/g, "/")), "Codex Antigravity skill points at the installed wrapper")
   assert.ok(!codexAgyWrapperSkill.includes("{{ANTIGRAVITY_DELEGATE_WRAPPER}}"), "Codex Antigravity skill placeholders replaced")
@@ -267,10 +273,10 @@ assert.ok(claudeMod && fs.existsSync(claudeMod), "Claude Code mod points at the 
   assert.match(gatewayHelp.stdout, /--remove-opencode-codex/, "gateway help documents OpenCode Codex provider removal")
 
   // Uninstall removes the app, provider and companion plugin but keeps unrelated config.
-  fs.writeFileSync(introMarker, '{"version":1,"lastShownVersion":"0.5.2"}\n', "utf8")
+  fs.writeFileSync(introMarker, '{"version":1,"shown":true,"shownVersion":"0.5.2"}\n', "utf8")
   const uninstall = run(["uninstall", "--config-dir", configDir, "--no-reload"])
   assert.match(uninstall.stdout, /OpenCode Codex provider removed/, "uninstall reports the OpenCode Codex provider cleanup")
-  assert.ok(!fs.existsSync(introMarker), "uninstall removes the intro marker")
+  assert.ok(fs.existsSync(introMarker) && fs.readFileSync(introMarker, "utf8").includes("0.5.2"), "uninstall keeps the intro marker so reinstalling does not show the intro again")
   const cleaned = JSON.parse(fs.readFileSync(configPath, "utf8"))
   assert.equal(cleaned.providers?.antigravity, undefined, "antigravity provider removed")
   assert.equal(cleaned.providers?.codex, undefined, "ATool OpenCode Codex provider removed")
@@ -284,6 +290,9 @@ assert.ok(claudeMod && fs.existsSync(claudeMod), "Claude Code mod points at the 
   assert.ok(!fs.existsSync(path.join(codexSkillRoot, "antigravity-delegate")), "Codex Antigravity skill removed on uninstall")
   assert.ok(!fs.existsSync(path.join(codexSkillRoot, "claude-code-delegate")), "Codex Claude Code skill removed on uninstall")
   assert.ok(!fs.existsSync(path.join(codexSkillRoot, "atool-conversations")), "Codex conversations skill removed on uninstall")
+  assert.ok(!fs.existsSync(path.join(codexSkillRoot, "atool-intro")), "Codex intro skill removed on uninstall")
+  assert.ok(!fs.existsSync(path.join(bridgePlugin, "skills", "atool-intro")), "Antigravity intro skill removed on uninstall")
+  assert.ok(!fs.existsSync(path.join(claudeBridge, "skills", "atool-intro")), "Claude Code intro skill removed on uninstall")
   assert.ok(!fs.existsSync(conversationsState), "conversation sync state removed on uninstall")
   assert.ok(fs.existsSync(userConversation), "conversations stay in place on uninstall")
   assert.ok(fs.existsSync(otherCodexSkill), "unrelated personal Codex skill preserved")

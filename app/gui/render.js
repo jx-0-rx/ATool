@@ -1207,7 +1207,7 @@ function panelHeader(env, view, title) {
           version ? ui.badge({ text: "v" + version, variant: "subtle", mono: true }) : null,
           statusBadge(env),
         ].filter(Boolean)),
-        ui.text("Google Antigravity, inside OpenCode", MUTED),
+        ui.text("OpenCode, Antigravity, Claude Code and Codex - shared models and conversations.", MUTED),
       ]),
     ]),
     ui.row({ gap: 8, align: "center", wrap: true }, [
@@ -1339,7 +1339,7 @@ function homeCard(env, view) {
             ui.badge({ text: fmt.modeLabel(effective), variant: effective === "acp" ? "warning" : "accent" }),
             statusBadge(env),
           ].filter(Boolean)),
-          ui.text("Google Antigravity, inside OpenCode.", MUTED),
+          ui.text("OpenCode, Antigravity, Claude Code and Codex - shared models and conversations.", MUTED),
         ]),
       ]),
       ui.row({ gap: 8, align: "center", wrap: true }, [
@@ -1351,7 +1351,7 @@ function homeCard(env, view) {
   if (!compact) {
     children.push(
       ui.text(
-        "Use Antigravity models in OpenCode with Direct or ACP transport, live quota and API-cost visibility, session import/sync and a built-in updater.",
+        "Use /use in Claude Code, the Claude app, Remote Control and Antigravity; add Antigravity and OpenCode models to the Codex app; switch Antigravity's Providers panel to All providers; share conversations and quota visibility across OpenCode, Claude Code, Codex and Antigravity. Node.js 18+ is the only hard requirement; agy is optional.",
         BODY
       )
     );
@@ -1400,6 +1400,7 @@ function homeCard(env, view) {
       ui.row({ gap: 6, align: "center", wrap: true }, [
         button(view, "Reload models", () => env.actions.reloadModels(), { key: "home-reload", loading: state.reloadingModels === true, variant: "ghost" }),
         button(view, "Settings", () => env.actions.openSettings(), { key: "home-settings", variant: "outline" }),
+        button(view, "★ Star ATool", () => env.actions.openUrl("https://github.com/jx-0-rx/ATool"), { key: "home-star", variant: "ghost" }),
         button(view, "Docs", () => env.actions.openUrl("https://jx-0-rx.github.io/ATool/"), { key: "home-docs", variant: "ghost" }),
       ]),
     ])

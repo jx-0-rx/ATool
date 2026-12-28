@@ -6,7 +6,7 @@ import { spawn, spawnSync } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { fileURLToPath } from "node:url"
+import { fileURLToPath, pathToFileURL } from "node:url"
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url))
 // Repository/archive layout: <root>/install.mjs + <root>/app. Installed copy:
@@ -150,7 +150,12 @@ function codexBridgeSkillsDir() {
   return path.join(codexHomeDir(), "skills")
 }
 
-const CODEX_BRIDGE_SKILLS = ["opencode-delegate", "antigravity-delegate", "claude-code-delegate", "atool-conversations"]
+const CODEX_BRIDGE_SKILLS = ["opencode-delegate", "antigravity-delegate", "claude-code-delegate", "atool-conversations", "atool-intro"]
+
+let atoolIntroMarkdown = () => ""
+try {
+  ;({ atoolIntroMarkdown } = await import(pathToFileURL(path.join(APP_SOURCE, "scripts", "atool-intro.mjs")).href))
+} catch {}
 
 function displayPath(filePath) {
   return String(filePath).replace(/\\/g, "/")
@@ -214,6 +219,9 @@ function installAgyBridgePlugin(target) {
   })
   fillBridgeSkill(path.join(dest, "skills", "atool-conversations", "SKILL.md"), {
     CONVERSATIONS_SCRIPT: displayPath(path.join(target, "scripts", "conversations.mjs")),
+  })
+  fillBridgeSkill(path.join(dest, "skills", "atool-intro", "SKILL.md"), {
+    ATOOL_INTRO: atoolIntroMarkdown(),
   })
   // Runs through a shell, inside double quotes.
   const shellPath = (file) => (IS_WIN ? displayPath(file) : file.replace(/[\\"$`]/g, "\\$&"))
@@ -315,6 +323,9 @@ function installClaudeBridgePlugin(target) {
   fillBridgeSkill(path.join(dest, "skills", "atool-conversations", "SKILL.md"), {
     CONVERSATIONS_SCRIPT: displayPath(path.join(target, "scripts", "conversations.mjs")),
   })
+  fillBridgeSkill(path.join(dest, "skills", "atool-intro", "SKILL.md"), {
+    ATOOL_INTRO: atoolIntroMarkdown(),
+  })
   // Inside a JavaScript string in single quotes.
   fillBridgeSkill(path.join(dest, "hooks", "models.js"), {
     CLAUDE_USE_SCRIPT: displayPath(path.join(target, "scripts", "claude-use.mjs")).replace(/[\\']/g, "\\$&"),
@@ -369,6 +380,7 @@ function installCodexBridgePlugin(target) {
       ANTIGRAVITY_DELEGATE_WRAPPER: displayPath(wrappers.antigravityWrapper),
       CLAUDE_CODE_DELEGATE_WRAPPER: displayPath(wrappers.claudeWrapper),
       CONVERSATIONS_SCRIPT: displayPath(path.join(target, "scripts", "conversations.mjs")),
+      ATOOL_INTRO: atoolIntroMarkdown(),
     })
     installed.push(skill)
   }
@@ -1197,10 +1209,8 @@ function install(options) {
   }
 
   fs.mkdirSync(configDir, { recursive: true })
-  // A fresh install/update shows the welcome intro once on the next TUI launch.
-  try {
-    fs.rmSync(path.join(configDir, "antigravity-intro.json"), { force: true })
-  } catch {}
+  // The welcome intro is shown once ever and its marker is kept across
+  // installs, updates and uninstalls.
   try {
     removeGuiPackageLink(configDir)
   } catch {}
@@ -1627,7 +1637,6 @@ function uninstall(options) {
           entry === "antigravity-transport.json" ||
           entry === "antigravity-task-transport.json" ||
           entry === "antigravity-ui.json" ||
-          entry === "antigravity-intro.json" ||
           /^antigravity-permission-bridge-.*\.json$/.test(entry)
       ) {
         fs.rmSync(path.join(configDir, entry), { force: true })

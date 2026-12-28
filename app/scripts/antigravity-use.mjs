@@ -14,6 +14,7 @@ import fs from "node:fs"
 import path from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import { resolveOpenCodeBinary } from "./atool-apps.mjs"
+import { atoolIntroMarkdown } from "./atool-intro.mjs"
 import { copiedReplyHeader, describeTool, homeDir, isAlive, isSafeConversationId, oneLine, readJson, replyText, sleep, stateDir, userText, writeJson } from "./conversations/common.mjs"
 import { openCodeRequest, readAntigravityTranscript, readers } from "./conversations/readers.mjs"
 import { spawnPortable } from "./windows-shim.mjs"
@@ -224,6 +225,13 @@ function workingDirectory(input) {
 
 /** The answer of ATool's hook, or {} to let Antigravity call its own model. */
 export async function answerWithChosenModel(input) {
+  if (/^\s*\/atool-intro\s*$/i.test(String(input.lastUserInput || ""))) {
+    if (input.invocationNum) return { terminationBehavior: "terminate" }
+    return {
+      injectSteps: [{ systemMessage: { systemMessage: "", metadata: { user_markdown: atoolIntroMarkdown() } } }],
+      terminationBehavior: "terminate",
+    }
+  }
   const id = String(input.conversationId || "")
   if (!isSafeConversationId(id)) return {}
   const file = choiceFile(id)

@@ -6,8 +6,8 @@
   <title>ATool — OpenCode, Claude Code, Codex and Antigravity share models and conversations · v0.6</title>
   <meta name="description" content="ATool v0.6.4 connects OpenCode V2, Google Antigravity, Claude Code and Codex: shared models and conversations, /use in Claude and Antigravity, /atool-* commands, desktop apps and direct GitHub Releases installers. Explore the Visual Lab Beta with the official OpenCode UI and the real ATool plugin, guided walkthroughs, TUI simulator, delegation chain and install configurator.">
   <meta name="theme-color" content="#070d19">
-  <meta property="og:title" content="ATool v0.6 — OpenCode, Claude Code, Codex and Antigravity: one shared history">
-  <meta property="og:description" content="Four coding agents can read, message, copy and sync each other's conversations, and use each other's models — with ACP by default. Try the Visual Lab Beta and build your install command.">
+  <meta property="og:title" content="ATool v0.6.4 — OpenCode, Claude Code, Codex and Antigravity: one shared history">
+  <meta property="og:description" content="Four coding agents share models and conversations, with /use in Claude and Antigravity, the Codex app menu, the ATool Providers panel and a one-time intro with a ★ Star ATool shortcut. Node.js 18+ is the only hard requirement; agy is optional. Try the Visual Lab Beta and build your install command.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://jx-0-rx.github.io/ATool/">
   <meta property="og:image" content="https://jx-0-rx.github.io/ATool/social-preview.png">
@@ -47,36 +47,38 @@
 
   <section class="hero" aria-label="Introduction">
     <div>
-      <div class="eyebrow"><span class="dot"></span> v0.6.4 · shared conversations across four apps · ACP by default</div>
+      <div class="eyebrow"><span class="dot"></span> v0.6.4 · four apps · /use in Claude &amp; Antigravity · agy optional</div>
       <h1>Four coding agents. <span class="grad">One shared history.</span> Try it in your browser.</h1>
       <p class="lead">ATool v0.6.4 connects <strong>OpenCode V2, Google Antigravity, Claude Code and Codex</strong>: they share models and conversations, and each app can use the others' models — <code>/use</code> in Claude Code, the Claude app, Remote Control and Antigravity chat, the model menu in the Claude and Codex apps, and the ATool Providers panel. It works on Windows, Linux and macOS, in desktop apps and CLIs, with <strong>ACP</strong> (<code>agy acp</code>) as the default. Node.js 18+ is the only hard requirement; <code>agy</code> is optional. A local server opens only for the modes that need one. This site is your playground — the <strong>Visual Lab Beta</strong> runs the <strong>official OpenCode V2 web UI</strong> with the <strong>real ATool desktop plugin</strong> in desktop and phone layouts on one in-browser mock backend: no install, no server, no credentials, and no preloaded chats or quota data. Explore the ATool panel, guided walkthroughs, the 5-hop delegation chain and an install configurator.</p>
       <div class="actions">
         <a class="btn primary" href="#demo">▶ Open the Visual Lab Beta</a>
         <a class="btn" href="#install">Install locally</a>
         <a class="btn ghost" href="https://github.com/jx-0-rx/ATool/releases/latest" target="_blank" rel="noreferrer">Download v0.6.4</a>
+        <a class="btn ghost" href="https://github.com/jx-0-rx/ATool" target="_blank" rel="noreferrer">★ Star ATool</a>
       </div>
       <div class="pills" aria-label="Project facts">
         <span class="pill"><strong>OpenCode</strong> V2 · 2.6.x</span>
         <span class="pill"><strong>Platform</strong> Windows · Linux · macOS</span>
         <span class="pill"><strong>Node.js</strong> &gt;= 18</span>
-        <span class="pill"><strong>agy</strong> &gt;= 1.5</span>
+        <span class="pill"><strong>agy</strong> optional</span>
         <span class="pill"><strong>License</strong> MIT</span>
         <span class="pill"><strong>Status</strong> experimental</span>
       </div>
     </div>
     <aside class="card hero-side" aria-label="Execution paths">
       <div class="card-kicker">Choose your path</div>
-      <div class="mode-tabs" id="hero-mode-tabs" role="tablist" aria-label="ATool execution paths">
-        <button type="button" role="tab" aria-selected="true" class="mode-tab active" data-action="hero-mode" data-mode="acp">ACP (agy acp)</button>
+      <div class="mode-tabs" id="hero-mode-tabs" role="tablist" aria-label="ATool overview and execution paths">
+        <button type="button" role="tab" aria-selected="true" class="mode-tab active" data-action="hero-mode" data-mode="apps">All four apps</button>
+        <button type="button" role="tab" aria-selected="false" class="mode-tab" data-action="hero-mode" data-mode="acp">ACP (agy acp)</button>
         <button type="button" role="tab" aria-selected="false" class="mode-tab" data-action="hero-mode" data-mode="direct">Direct (Antigravity OAuth)</button>
         <button type="button" role="tab" aria-selected="false" class="mode-tab" data-action="hero-mode" data-mode="delegation">Delegation without MCP</button>
         <button type="button" role="tab" aria-selected="false" class="mode-tab" data-action="hero-mode" data-mode="official">Official Gemini API</button>
       </div>
       <div class="mode-detail" id="hero-mode-detail" role="tabpanel">
-        <div class="badge-row"><span class="badge success">ToS-compliant</span></div>
-        <h3>ACP (agy acp)</h3>
-        <p>ATool wraps the unmodified Antigravity harness through the Agent Client Protocol. Antigravity keeps its own agent loop, tools and session; OpenCode is the client UI. This is the supported route for using your Antigravity plan inside OpenCode.</p>
-        <a href="#tos">Read the details →</a>
+        <div class="badge-row"><span class="badge success">v0.6.4</span></div>
+        <h3>OpenCode, Antigravity, Claude Code and Codex</h3>
+        <p>ATool is the local hub for all four apps: shared models and conversations, <code>/use</code> in Claude Code, the Claude app, Remote Control and Antigravity chat, the Codex app menu on Windows, the ATool Providers panel (All providers) and a shared intro with a Star ATool shortcut.</p>
+        <a href="#architecture">See the architecture</a>
       </div>
       <p class="small muted" style="margin:10px 0 0">Pick a path here, then switch between Direct and ACP inside the demo to see how the surfaces react.</p>
     </aside>
@@ -85,10 +87,10 @@
   <section class="section" id="feature-map" aria-label="Interactive features on this site">
     <div class="feature-grid">
       <article class="card">
-        <div class="card-kicker">New · v0.6 · Conversations</div>
-        <h3>Four apps, one shared history</h3>
-        <p>OpenCode, Claude Code, Codex and Antigravity read, message, copy, export/import and keep each other's conversations in sync — about two seconds per finished reply, with a Conversations panel inside Antigravity.</p>
-        <div class="actions" style="margin-top:8px"><a class="btn small primary" href="https://github.com/jx-0-rx/ATool#conversations-across-apps" target="_blank" rel="noreferrer">How it works</a></div>
+        <div class="card-kicker">New · v0.6.4 · Four apps, desktop and CLI</div>
+        <h3>ATool in every app you use</h3>
+        <p><code>/use</code> lets OpenCode and Antigravity models answer in Claude Code, the Claude app, Remote Control and Antigravity chat. The Claude app gets a Model menu; the Codex app menu (Windows) lists Antigravity and OpenCode models; the ATool Providers panel switches to every OpenCode provider. The intro opens once ever and includes a ★ Star ATool shortcut.</p>
+        <div class="actions" style="margin-top:8px"><a class="btn small primary" href="https://github.com/jx-0-rx/ATool" target="_blank" rel="noreferrer">★ Star ATool on GitHub</a></div>
       </article>
       <article class="card">
         <div class="card-kicker">01 · Visual Lab · Beta</div>
@@ -105,7 +107,7 @@
       <article class="card">
         <div class="card-kicker">03 · TUI simulator</div>
         <h3>Slash commands that respond</h3>
-        <p>Type or click commands in a working terminal simulator. It shares mode, task plan, sync, orchestrator and update state with the Desktop playground.</p>
+        <p>Type or click commands in a working terminal simulator (<code>/atool-intro</code>, <code>/atool-mode</code>, <code>/atool-usage</code>, <code>/atool-update</code> and more). It shares mode, task plan, sync, orchestrator and update state with the Desktop playground; old <code>/agy-*</code> names remain aliases.</p>
         <div class="actions" style="margin-top:8px"><a class="btn small" href="#tui">Try commands</a></div>
       </article>
       <article class="card">
@@ -117,7 +119,7 @@
       <article class="card">
         <div class="card-kicker">05 · Install configurator</div>
         <h3>Commands that fit your setup</h3>
-        <p>Choose OS, install method, transport and a custom config directory; copy the exact command, then follow the checklist and verification steps.</p>
+        <p>Choose OS, install method (ATool CLI bootstrap, one-line online, GitHub Releases direct with <code>ATool-Setup.exe</code>, Git clone or archive), transport, installer options and a custom config directory; copy the exact command, then follow the checklist and verification steps.</p>
         <div class="actions" style="margin-top:8px"><a class="btn small" href="#install">Build install</a></div>
       </article>
     </div>
@@ -455,7 +457,7 @@
         <input class="cmd-search" id="cmd-search" type="search" placeholder="Filter commands — try “sync”, “quota”, “task”, “update”…" aria-label="Filter TUI commands" autocomplete="off">
         <div class="cmd-list" id="cmd-list" role="list"></div>
         <div class="cmd-detail" id="cmd-detail" aria-live="polite"></div>
-        <p class="small muted" style="margin:10px 0 0">Click any chip to run it in the terminal. Use <code>help</code> for the full list. Try <code>/atool-intro</code> to see how v0.5.1 handles the removed manual command.</p>
+        <p class="small muted" style="margin:10px 0 0">Click any chip to run it in the terminal. Use <code>help</code> for the full list. Try <code>/atool-intro</code> to open the overview and ★ Star ATool shortcut.</p>
       </div>
       <div class="terminal" aria-label="Simulated ATool TUI terminal">
         <div class="terminal-head">
@@ -629,7 +631,7 @@ atool doctor</pre>
       <a class="card doc-card" href="#install">
         <span class="doc-tag">STEP 02</span>
         <h3>Install and verify</h3>
-        <p>Run the one-line installer or build a custom command, then confirm models with <code>opencode models</code> and <code>/atool-status</code>.</p>
+        <p>Run the one-line installer, <code>ATool-Setup.exe</code> or build a custom command, then check <code>atool status</code> and <code>/atool-status</code>. Node.js 18+ is the only hard requirement; <code>agy</code> is optional.</p>
       </a>
       <a class="card doc-card" href="#demo">
         <span class="doc-tag">STEP 03</span>
@@ -649,7 +651,7 @@ atool doctor</pre>
       <a class="card doc-card" href="#architecture">
         <span class="doc-tag">STEP 06</span>
         <h3>Understand the architecture</h3>
-        <p>One local package, two execution paths: OpenCode owns the loop in Direct, while ACP runs the Antigravity harness and bridges permissions, MCP and files.</p>
+        <p>One local hub for four apps: shared models and conversations, <code>/use</code> in Claude and Antigravity, the Codex app menu, the Providers panel, plus Direct and ACP execution paths for Antigravity models.</p>
       </a>
     </div>
 
@@ -675,7 +677,7 @@ atool doctor</pre>
               <tr><td>Mode, task plans, quota, orchestrator, updates</td><td>Titlebar pill, composer control, side panel, palette</td><td>Slash commands, palette, prompt indicator</td></tr>
               <tr><td>Session import and real-time sync</td><td>ATool panel → Antigravity sessions</td><td><code>/atool-import</code>, <code>/atool-sync</code></td></tr>
               <tr><td>Remote/mobile commands</td><td>Equivalent palette actions</td><td><code>/atool-quota</code> and server commands</td></tr>
-              <tr><td>Welcome intro</td><td>Automatic once per version</td><td>Automatic once per version (no command)</td></tr>
+              <tr><td>Welcome intro</td><td>Automatic once ever; reopen with palette <code>ATool: Welcome intro</code></td><td><code>/atool-intro</code> (and automatic once ever)</td></tr>
               <tr><td>TUI appearance, sidebar, footer badge, model picker</td><td>—</td><td><code>/atool-ui</code>, <code>/atool-sidebar</code></td></tr>
             </tbody>
           </table>
@@ -748,34 +750,34 @@ atool doctor</pre>
     <div class="section-head">
       <div>
         <div class="section-kicker">How it works</div>
-        <h2>One local package, two execution paths</h2>
-        <p>OpenCode loads ATool as an AI SDK provider and a companion plugin. The same package also ships the Desktop GUI plugin (<code>./gui-experimental</code>, Rune contract 1.22, <code>server-rpc</code> only) and the Antigravity delegation bridge.</p>
+        <h2>One local hub for four apps</h2>
+        <p>ATool is one local package for <strong>OpenCode, Antigravity 2.0/CLI/IDE, Claude Code/Claude app and Codex/Codex app</strong>. They share models and conversations while each app keeps its own harness, tools and permissions. Node.js 18+ is the only hard requirement; <code>agy</code> is optional and only Antigravity's own models inside OpenCode, Claude Code and Codex need it.</p>
       </div>
-      <div class="badge-row"><span class="badge accent">Local-first</span><span class="badge">No dependencies added to your project</span></div>
+      <div class="badge-row"><span class="badge accent">Local-first</span><span class="badge">Desktop apps + CLIs</span></div>
     </div>
-    <img class="media" src="architecture.svg" alt="ATool architecture: OpenCode, provider, companion plugin, agy CLI and Cloud Code">
+    <img class="media" src="architecture.svg" alt="ATool architecture: one local hub for OpenCode, Antigravity, Claude Code and Codex, shared models and conversations">
     <div class="grid-2" style="margin-top:16px">
       <article class="card">
-        <div class="card-kicker">Direct path</div>
-        <h3 style="margin:0 0 8px;font-size:16px">OpenCode owns the harness</h3>
-        <p class="small muted" style="margin:0 0 8px">The provider translates requests, tools and SSE events through the Cloud Code endpoints used by <code>agy</code>. System prompt, tools/MCP, plans, compaction, retries and usage stay in OpenCode; typed failures let OpenCode retry, compact and trim media. <strong>Not ToS-compliant with Antigravity OAuth</strong> — use an official Gemini API key if you want this style of loop compliantly.</p>
-        <a class="btn small" href="#tos">Read the ToS boundary</a>
+        <div class="card-kicker">Shared models and conversations</div>
+        <h3 style="margin:0 0 8px;font-size:16px">Use any app's models from the app you are in</h3>
+        <p class="small muted" style="margin:0 0 8px"><code>/use</code> in Claude Code, the Claude app, Remote Control and Antigravity chat; the Claude app Model menu; the Codex app menu (Windows, <code>atool connect codex-app</code>); the ATool Providers panel <strong>All providers</strong> option in Antigravity 2.0/IDE; and conversations that import, export, send and sync across all four apps.</p>
+        <a class="btn small primary" href="https://github.com/jx-0-rx/ATool#highlights" target="_blank" rel="noreferrer">Read the highlights</a>
       </article>
       <article class="card">
-        <div class="card-kicker">ACP path</div>
-        <h3 style="margin:0 0 8px;font-size:16px">Antigravity keeps its harness</h3>
-        <p class="small muted" style="margin:0 0 8px"><code>agy acp</code> runs its own agent loop, tools and session. ATool bridges permissions, forwards configured MCP servers, exposes permission-gated client filesystem and terminal methods, keeps the model catalog in sync and records usage statistics.</p>
-        <a class="btn small primary" href="#demo">See ACP in the demo</a>
+        <div class="card-kicker">Antigravity provider (OpenCode)</div>
+        <h3 style="margin:0 0 8px;font-size:16px">Direct and ACP execution paths</h3>
+        <p class="small muted" style="margin:0 0 8px">The provider translates requests, tools and SSE events for Direct mode (not ToS-compliant with Antigravity OAuth; use an official Gemini API key for that loop). ACP (<code>agy acp</code>, default) runs the unmodified Antigravity harness with permissions, MCP servers, filesystem and terminal bridging, dynamic model catalog and usage.</p>
+        <a class="btn small" href="#tos">Read the ToS boundary</a>
       </article>
     </div>
     <div class="art-strip" style="margin-top:16px">
       <figure>
-        <img src="intro.svg" alt="Welcome to ATool — automatic intro shown once after install or update">
-        <figcaption>The automatic Welcome to ATool intro opens once per installed version in the TUI and Desktop. There is no manual <code>/atool-intro</code> command.</figcaption>
+        <img src="intro.svg" alt="Welcome to ATool - overview with four apps and Star ATool shortcut">
+        <figcaption>The ATool intro opens automatically once ever in OpenCode CLI/Desktop; in the other apps it is available on demand (Antigravity and Claude Code/Claude app answer <code>/atool-intro</code>; Codex uses the <code>atool-intro</code> skill). It includes a <strong>★ Star ATool</strong> shortcut. SVG: <code>intro.svg</code>.</figcaption>
       </figure>
       <figure>
-        <img src="tui.svg" alt="ATool command palette and TUI surfaces">
-        <figcaption>Ten palette entries, matching slash commands and an optional sidebar limits block. Try them in the <a href="#tui">TUI simulator</a>.</figcaption>
+        <img src="tui.svg" alt="ATool command palette under the ATool group and /atool-* slash commands">
+        <figcaption>Commands live under <strong>ATool</strong> in <code>Ctrl+P</code> and use <code>/atool-*</code> names; the old <code>/agy-*</code> names remain aliases. Try them in the <a href="#tui">TUI simulator</a>.</figcaption>
       </figure>
     </div>
   </section>
@@ -810,7 +812,7 @@ atool doctor</pre>
       </details>
       <details class="faq">
         <summary>What happened to <code>/atool-intro</code>?</summary>
-        <p>It was removed in v0.5.1 along with its aliases, palette entry and shortcut. The rich Welcome to ATool dialog now opens automatically once after each install or update in the TUI, and once per installed version in Desktop.</p>
+        <p>It is available. The Welcome to ATool intro opens automatically <strong>once ever</strong> (the marker is kept across installs, updates and uninstalls). Run <code>/atool-intro</code> in OpenCode CLI, Antigravity, Claude Code or the Claude app, use the <code>atool-intro</code> skill in Codex, or pick <code>ATool: Welcome intro</code> in OpenCode Desktop's palette, to open it again. It includes a <strong>★ Star ATool</strong> shortcut to github.com/jx-0-rx/ATool.</p>
       </details>
       <details class="faq">
         <summary>Does the Desktop GUI replace OpenCode's native update card or touch <code>/atool-update</code>?</summary>

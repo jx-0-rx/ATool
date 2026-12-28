@@ -641,6 +641,47 @@ export const AntigravityRpc = Rpc.define({
         additionalProperties: false,
       },
     },
+    intro: {
+      input: emptyInput,
+      output: {
+        type: "object",
+        properties: {
+          shown: { type: "boolean" },
+          body: { type: "string" },
+        },
+        required: ["shown", "body"],
+        additionalProperties: false,
+      },
+    },
+    markIntroShown: {
+      input: {
+        type: "object",
+        properties: {
+          version: { type: "string" },
+        },
+        additionalProperties: false,
+      },
+      output: {
+        type: "object",
+        properties: {
+          shown: { type: "boolean" },
+        },
+        required: ["shown"],
+        additionalProperties: false,
+      },
+    },
+    openRepository: {
+      input: emptyInput,
+      output: {
+        type: "object",
+        properties: {
+          opened: { type: "boolean" },
+          url: { type: "string" },
+        },
+        required: ["opened", "url"],
+        additionalProperties: false,
+      },
+    },
     gatewaySetContext: {
       input: {
         type: "object",

@@ -318,28 +318,28 @@ function currentVersionLabel(): string {
   }
 }
 
-// Rich welcome intro shown automatically once after install/update: a banner-style hero at the top plus
-// "What is ATool?", the architecture flow, feature cards, commands and
-// requirements below. Backtick pairs in `body` become brighter inline code.
+// Rich welcome intro shown automatically once ever per user profile (and on demand with
+// /atool-intro): a banner-style hero at the top plus what ATool is, how it fits
+// together, feature cards, commands, requirements and the GitHub star shortcut.
 const ATOOL_INTRO_HERO = {
   badge: "OPENCODE V2",
-  badgeTail: " · PROVIDER + COMPANION PLUGIN",
-  tagline: "Google Antigravity, inside OpenCode V2",
-  pills: ["Direct + ACP", "Dynamic model catalog", "Quota & API cost", "Session import + sync"],
+  badgeTail: " - FOUR-APP LOCAL HUB",
+  tagline: "OpenCode, Antigravity, Claude Code and Codex - one local hub",
+  pills: ["Shared models", "Shared conversations", "Desktop apps + CLIs", "agy optional"],
   providers: [
-    { glyph: "▲", name: "Antigravity", color: "#7DD3FC" },
-    { glyph: "✦", name: "Gemini", color: "#C4B5FD" },
-    { glyph: "✱", name: "Claude", color: "#FB923C" },
-    { glyph: "◎", name: "OpenAI", color: "#F8FAFC" },
+    { glyph: "*", name: "OpenCode", color: "#7DD3FC" },
+    { glyph: "+", name: "Antigravity", color: "#C4B5FD" },
+    { glyph: ">", name: "Claude", color: "#FB923C" },
+    { glyph: "#", name: "Codex", color: "#F8FAFC" },
   ],
   asciiColors: ["#F8FAFC", "#E0F2FE", "#BAE6FD", "#93C5FD", "#7DD3FC"],
   ascii: [
-    [" █████╗ ", "████████╗", " ██████╗ ", " ██████╗ ", "██╗     "],
-    ["██╔══██╗", "╚══██╔══╝", "██╔═══██╗", "██╔═══██╗", "██║     "],
-    ["███████║", "   ██║   ", "██║   ██║", "██║   ██║", "██║     "],
-    ["██╔══██║", "   ██║   ", "██║   ██║", "██║   ██║", "██║     "],
-    ["██║  ██║", "   ██║   ", "╚██████╔╝", "╚██████╔╝", "███████╗"],
-    ["╚═╝  ╚═╝", "   ╚═╝   ", " ╚═════╝ ", " ╚═════╝ ", "╚══════╝"],
+    [" ####  ", "#####  ", " ####  ", " ####  ", "#      "],
+    ["#    # ", "#    # ", "#    # ", "#    # ", "#      "],
+    ["#    # ", "#    # ", "#    # ", "#    # ", "#      "],
+    ["###### ", "#####  ", "#    # ", "#    # ", "#      "],
+    ["#    # ", "#      ", "#    # ", "#    # ", "#      "],
+    ["#    # ", "#      ", " ####  ", " ####  ", "###### "],
   ],
   bg: "#0F1D36",
   panelBg: "#13243F",
@@ -354,38 +354,38 @@ const ATOOL_INTRO_HERO = {
 
 const ATOOL_INTRO_FEATURES = [
   {
-    glyph: "↔",
-    title: "Direct + ACP",
-    body: "OpenCode keeps its harness, tools, MCP and plans; switch to `agy acp` as a fallback.",
+    glyph: "+",
+    title: "One hub, four apps",
+    body: "OpenCode, Antigravity, Claude Code and Codex share models and conversations while each keeps its own harness, tools and permissions.",
   },
   {
-    glyph: "✦",
-    title: "Dynamic model catalog",
-    body: "Models, limits, modalities and reasoning variants are discovered live from `agy acp` + Antigravity.",
+    glyph: "/",
+    title: "/use in Claude and Antigravity",
+    body: "OpenCode and Antigravity models answer in Claude Code, the Claude app, Remote Control and Antigravity chat. The Claude app gets a Model menu too.",
+  },
+  {
+    glyph: ">",
+    title: "Codex app menu",
+    body: "Run `atool connect codex-app` on Windows to add Antigravity and OpenCode models next to ChatGPT's.",
+  },
+  {
+    glyph: "#",
+    title: "All providers in Antigravity",
+    body: "The ATool Providers panel switches to every OpenCode provider (Codex, Claude, API keys, local servers) or connects a new provider.",
   },
   {
     glyph: "$",
-    title: "Quota & cost",
-    body: "Weekly quota, context, cache, tokens and API-equivalent cost with `/atool-usage` and `/atool-stats`.",
+    title: "Quota, cost and updates",
+    body: "Quota, cache, tokens and API-equivalent cost with `/atool-usage` and `/atool-stats`; updates and rollback via `/atool-update`.",
   },
   {
-    glyph: "⇄",
-    title: "Sessions in sync",
-    body: "Import Antigravity CLI/App chats with `/atool-import`; mirror linked sessions with `/atool-sync`.",
-  },
-  {
-    glyph: "↑",
-    title: "Updates built in",
-    body: "Background download, SHA-256 verification, rollback and uninstall via `/atool-update`.",
-  },
-  {
-    glyph: "✓",
-    title: "Local-first & cross-platform",
-    body: "Reuses your `agy` keychain login on Windows, Linux and macOS. No tokens in project files.",
+    glyph: "V",
+    title: "No agy required",
+    body: "Node.js 18+ is the only hard requirement. `agy` is optional, only for Antigravity's own models in other apps; desktop apps and CLIs work without it.",
   },
 ] as const
 
-const ATOOL_INTRO_COMMANDS = ["/atool-mode", "/atool-task", "/atool-usage", "/atool-import", "/atool-update"] as const
+const ATOOL_INTRO_COMMANDS = ["/atool-intro", "/atool-mode", "/atool-usage", "/atool-update", "/atool-providers"] as const
 
 export default Plugin.define({
   id: "antigravity-local.tui",
@@ -1545,10 +1545,10 @@ export default Plugin.define({
         })
       }
     }
-    // Rich welcome intro (shown once after install/update): a banner-style hero at the top plus
-    // "What is ATool?", the architecture flow, feature cards, commands and
-    // requirements below, inside a scrollable centered dialog. It is a
-    // standalone TUI surface and does not hook into OpenCode highlights or
+    // Rich welcome intro (shown once ever, and on demand with /atool-intro): a
+    // banner-style hero at the top plus "What is ATool?", the architecture flow,
+    // feature cards, commands, requirements and the GitHub star shortcut. It is
+    // a standalone TUI surface and does not hook into OpenCode highlights or
     // /atool-update.
     const [introState, updateIntroState] = context.storage.memory<{ open: boolean; agyVersion?: string }>(
       "antigravity-intro",
@@ -1592,8 +1592,30 @@ export default Plugin.define({
         })
       }
     }
+    const openStar = async () => {
+      try {
+        const client = context.client as any
+        const result = await client.rpc(AntigravityRpc).openRepository({})
+        const url = String(result?.url || "https://github.com/jx-0-rx/ATool")
+        context.ui.toast.show({
+          title: "ATool",
+          message: result?.opened ? `Opening GitHub to star ATool: ${url}` : `Star ATool on GitHub: ${url}`,
+          variant: result?.opened ? "success" : "info",
+        })
+      } catch {
+        try {
+          context.ui.toast.show({ title: "ATool", message: "Star ATool on GitHub: https://github.com/jx-0-rx/ATool", variant: "info" })
+        } catch {}
+      }
+    }
     const handleIntroKeyDown = (key: any): boolean => {
       const name = String(key?.name ?? "").toLowerCase()
+      if (name === "s") {
+        key.preventDefault?.()
+        key.stopPropagation?.()
+        void openStar()
+        return true
+      }
       if (name === "escape" || name === "esc" || name === "return" || name === "enter") {
         key.preventDefault?.()
         key.stopPropagation?.()
@@ -1606,6 +1628,10 @@ export default Plugin.define({
       const pressClose = (event: any) => {
         event?.stopPropagation?.()
         closeIntroDialog()
+      }
+      const pressStar = (event: any) => {
+        event?.stopPropagation?.()
+        void openStar()
       }
       const hero = ATOOL_INTRO_HERO
       const renderCode = (text: string) =>
@@ -1727,7 +1753,7 @@ export default Plugin.define({
                     </box>
                     <box height={1} flexShrink={0} />
                     <text fg={hero.muted} wrapMode="word">
-                      All appear as <span style={{ fg: hero.code }}>antigravity/*</span> in OpenCode
+                      One hub: shared models and conversations
                     </text>
                   </box>
                 </box>
@@ -1759,11 +1785,10 @@ export default Plugin.define({
                     <b>WHAT IS ATOOL?</b>
                   </text>
                   <text fg={introSecondaryColor} wrapMode="word">
-                    ATool is a local provider runtime and companion plugin for{" "}
-                    <span style={{ fg: introTextColor }}>OpenCode V2</span>. It reuses your existing Antigravity CLI (
-                    <span style={{ fg: introTextColor }}>agy</span>) session to bring your models into OpenCode as regular{" "}
-                    <span style={{ fg: introTextColor }}>antigravity/*</span> models — with OpenCode's own tools, MCP
-                    servers, plans, compaction, retries and usage accounting.
+                    ATool is the local hub for <span style={{ fg: introTextColor }}>OpenCode</span>, Google Antigravity,{" "}
+                    <span style={{ fg: introTextColor }}>Claude Code</span> and <span style={{ fg: introTextColor }}>Codex</span>. They share
+                    models and conversations while each app keeps its own harness, tools and permissions. Node.js 18+ is the only hard
+                    requirement; <span style={{ fg: introTextColor }}>agy</span> is optional.
                   </text>
                 </box>
 
@@ -1784,9 +1809,9 @@ export default Plugin.define({
                       paddingRight={1}
                     >
                       <text fg={introTextColor}>
-                        <b>OpenCode V2</b>
+                        <b>OpenCode + apps</b>
                       </text>
-                      <text fg={introMutedColor}>harness · tools · UI</text>
+                      <text fg={introMutedColor}>Claude - Codex - Antigravity</text>
                     </box>
                     <text fg={introAccentColor}>
                       <b>→</b>
@@ -1804,7 +1829,7 @@ export default Plugin.define({
                       <text fg={introTextColor}>
                         <b>ATool</b>
                       </text>
-                      <text fg={introSecondaryColor}>provider + plugin</text>
+                      <text fg={introSecondaryColor}>models - chats - /use</text>
                     </box>
                     <text fg={introAccentColor}>
                       <b>→</b>
@@ -1820,15 +1845,16 @@ export default Plugin.define({
                       paddingRight={1}
                     >
                       <text fg={introTextColor}>
-                        <b>Antigravity</b>
+                        <b>GitHub Releases</b>
                       </text>
-                      <text fg={introMutedColor}>agy · Cloud Code</text>
+                      <text fg={introMutedColor}>setup - updates - rollback</text>
                     </box>
                   </box>
                   <text fg={introSecondaryColor} wrapMode="word">
                     <span style={{ fg: introTextColor }}>Direct (opt-in):</span> OpenCode runs the turn through ATool.{" "}
                     <span style={{ fg: introTextColor }}>ACP (default):</span>{" "}
-                    <span style={{ fg: introTextColor }}>agy acp</span> runs its own agent loop.
+                    <span style={{ fg: introTextColor }}>agy acp</span> runs its own agent loop.{" "}
+                    <span style={{ fg: introTextColor }}>/use</span> lets OpenCode or Antigravity models answer in Claude and Antigravity chat.
                   </text>
                 </box>
 
@@ -1884,9 +1910,8 @@ export default Plugin.define({
                 {/* Requirements and disclaimer */}
                 <box flexDirection="column" flexShrink={0}>
                   <text fg={introSecondaryColor} wrapMode="word">
-                    OpenCode V2 · Node.js 18+ ·{" "}
-                    {introState.agyVersion ? `agy ${introState.agyVersion}` : "agy not detected"} · Windows · Linux ·
-                    macOS
+                    Node.js 18+ - {introState.agyVersion ? `agy ${introState.agyVersion} (optional)` : "agy optional"} - Windows - Linux - macOS
+                    - OpenCode - Antigravity - Claude - Codex
                   </text>
                   <text fg={introMutedColor} wrapMode="word">
                     Unofficial community project · MIT · Not affiliated with Google or OpenCode
@@ -1914,25 +1939,44 @@ export default Plugin.define({
               <span style={{ fg: introTextColor }}> enter</span>
               <span style={{ fg: introMutedColor }}> start</span>
               <span style={{ fg: introMutedColor }}>  ·</span>
+              <span style={{ fg: introTextColor }}> s</span>
+              <span style={{ fg: introMutedColor }}> star</span>
+              <span style={{ fg: introMutedColor }}>  -</span>
               <span style={{ fg: introTextColor }}> esc</span>
               <span style={{ fg: introMutedColor }}> close</span>
             </text>
-            <box
-              backgroundColor={introButtonBackground}
-              paddingLeft={2}
-              paddingRight={2}
-              flexShrink={0}
-              onMouseUp={pressClose}
-            >
-              <text fg={introButtonText} onMouseUp={pressClose}>
-                start
-              </text>
+            <box flexDirection="row" gap={1} flexShrink={0}>
+              <box
+                backgroundColor={introButtonBackground}
+                paddingLeft={2}
+                paddingRight={2}
+                flexShrink={0}
+                onMouseUp={pressStar}
+              >
+                <text fg={introButtonText} onMouseUp={pressStar}>
+                  ★ Star ATool
+                </text>
+              </box>
+              <box
+                backgroundColor={introButtonBackground}
+                paddingLeft={2}
+                paddingRight={2}
+                flexShrink={0}
+                onMouseUp={pressClose}
+              >
+                <text fg={introButtonText} onMouseUp={pressClose}>
+                  start
+                </text>
+              </box>
             </box>
           </box>
         </box>
       )
     }
     const openIntroDialog = () => {
+      try {
+        markIntroShown(currentVersionLabel())
+      } catch {}
       presentDialog("xlarge")
       updateIntroState((draft) => {
         draft.open = true
@@ -1982,25 +2026,28 @@ export default Plugin.define({
       }
     }
 
-    // The intro has no manual command, palette entry or shortcut. It appears
-    // automatically once after each install/update of a version.
+    const openIntroWithStatus = () => {
+      void readIntroAgyVersion()
+        .then((agyVersion) => {
+          try {
+            updateIntroState((draft) => {
+              draft.agyVersion = agyVersion
+            })
+          } catch {}
+          openIntroDialog()
+        })
+        .catch(() => {
+          openIntroDialog()
+        })
+    }
+
+    // The intro is shown automatically once ever (the marker survives
+    // reinstalls, updates and uninstalls). /atool-intro opens it on demand.
     const maybeShowInstallIntro = () => {
       try {
         const version = currentVersionLabel()
         if (!shouldShowIntro(version)) return
-        markIntroShown(version)
-        void readIntroAgyVersion()
-          .then((agyVersion) => {
-            try {
-              updateIntroState((draft) => {
-                draft.agyVersion = agyVersion
-              })
-            } catch {}
-            openIntroDialog()
-          })
-          .catch(() => {
-            openIntroDialog()
-          })
+        openIntroWithStatus()
       } catch {}
     }
 
@@ -4183,6 +4230,13 @@ export default Plugin.define({
         group: "ATool",
         slash: { name: "atool-ui", aliases: ["agy-ui", "antigravity-ui", "agy-settings", "atool-settings"] },
         run: () => openUiSettings(),
+      }),
+      tuiCommand("intro", {
+        title: "ATool: welcome intro",
+        description: "Open the ATool overview and the GitHub star shortcut (/atool-intro)",
+        group: "ATool",
+        slash: { name: "atool-intro", aliases: ["agy-intro", "antigravity-intro"] },
+        run: () => openIntroWithStatus(),
       }),
       tuiCommand("providers", {
         title: "ATool: models in other apps",

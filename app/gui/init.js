@@ -90,8 +90,7 @@ module.exports = plugin.defineWindow((ctx) => {
   const System = ctx.GetService("System");
   const changed = ctx.CreateSignal();
   const prefsStore = Store.Value("prefs", Object.assign({}, DEFAULT_PREFS));
-  // One-time welcome dialog after install/update; there is no manual access.
-  const introStore = Store.Value("intro", { version: "", shownAt: 0 });
+  const STAR_URL = "https://github.com/jx-0-rx/ATool";
   // Reactive in-memory tick: slot renders read it so the host repaints slot
   // content whenever state changes (signals alone do not always invalidate
   // slot roots such as composer.toolbar in Desktop 1.1.1).
@@ -845,63 +844,97 @@ module.exports = plugin.defineWindow((ctx) => {
   }
 
   function maybeShowInstallIntro() {
-    if (disposed || !state.loaded) return;
-    const info = state.updateInfo || {};
-    const version = String(info.installedVersion || info.currentVersion || "");
-    if (!version) return;
-    let seenVersion = "";
-    try {
-      const seen = introStore.Get();
-      seenVersion = seen && typeof seen.version === "string" ? seen.version : "";
-    } catch (error) {}
-    if (seenVersion === version || introScheduledFor === version) return;
-    introScheduledFor = version;
-    try {
-      introTimer = task.delay(1.4, function () {
-        introTimer = null;
-        if (disposed) return;
+    if (disposed || !state.loaded || introScheduledFor) return;
+    introScheduledFor = "checking";
+    rpc("intro", {}).then(
+      function (data) {
+        if (disposed || introScheduledFor === "shown") return;
+        if (data && data.shown === true) {
+          introScheduledFor = "shown";
+          return;
+        }
+        const body = data && typeof data.body === "string" ? data.body : "";
+        const info = state.updateInfo || {};
+        const version = String(info.installedVersion || info.currentVersion || "");
+        introScheduledFor = "scheduled";
         try {
-          introStore.Set({ version: version, shownAt: Date.now() });
-        } catch (error) {}
-        showIntroDialog();
-      });
-    } catch (error) {}
+          introTimer = task.delay(1.4, function () {
+            introTimer = null;
+            if (disposed) return;
+            introScheduledFor = "shown";
+            rpc("markIntroShown", { version: version }).catch(function () {});
+            showIntroDialog(body);
+          });
+        } catch (error) {
+          introScheduledFor = "";
+        }
+      },
+      function () {
+        if (!disposed) introScheduledFor = "";
+      }
+    );
   }
 
-  function showIntroDialog() {
+  function showIntroDialog(body) {
     if (disposed) return Promise.resolve();
-    const info = state.updateInfo || {};
-    const version = info.installedVersion || info.currentVersion || "0.6.0";
-    const agyVersion =
-      state.status && typeof state.status.agyVersion === "string" ? state.status.agyVersion.trim() : "";
-    const body = [
-      "ATool v" + version + " - Google Antigravity inside OpenCode.",
-      "",
-      "Requirements",
-      "- OpenCode V2, Node.js 18+ and " + (agyVersion ? "agy " + agyVersion : "agy not detected") + " (Windows / Linux / macOS).",
-      "",
-      "Modes",
-      "- Direct: OpenCode owns the agent loop, tools, MCP and context using your Antigravity sign-in directly. Antigravity's Terms of Service allow wrapping the unmodified harness (ACP), headless CLI and tool delegation, not reusing Antigravity OAuth credentials inside another harness; for ToS-compliant direct-style access use an official Gemini API key (Google AI Studio / Vertex AI).",
-      "- ACP: runs the unmodified Antigravity harness (agy acp) as the agent loop; this is the Antigravity-supported third-party interface.",
-      "",
-      "Delegation without MCP",
-      "- OpenCode -> Antigravity: antigravity_delegate tool (agy --print) for one-shot tasks and chains.",
-      "- Antigravity -> OpenCode: native opencode-delegate skill installed into Antigravity's plugins root.",
-      "",
-      "Desktop",
-      "- Titlebar pill, composer control (Above / Inside / Hidden), quota popover, ATool side panel with task plans, session import, session sync, updates and logs, Home card and Settings -> ATool.",
-      "",
-      "Session import and sync read Antigravity CLI and App/IDE stores without modifying them. OpenCode changes are never written back into Antigravity.",
-      "",
-      "ATool is an unofficial community project, not affiliated with Google or OpenCode.",
-    ].join("\n");
+    const text =
+      body && typeof body === "string" && body.trim()
+        ? body.trim()
+        : "ATool - local hub for OpenCode, Google Antigravity, Claude Code and Codex.\n\n★ Star ATool on GitHub: " + STAR_URL;
+    const openStar = function () {
+      try {
+        openUrl(STAR_URL);
+      } catch (error) {}
+    };
     try {
+      if (Dialog && typeof Dialog.ConfirmAsync === "function") {
+        return Promise.resolve(
+          Dialog.ConfirmAsync({
+            title: "Welcome to ATool",
+            body: text,
+            confirmLabel: "★ Star ATool",
+            cancelLabel: "Close",
+          })
+        ).then(
+          function (star) {
+            if (star) openStar();
+          },
+          function () {}
+        );
+      }
       if (Dialog && typeof Dialog.AlertAsync === "function") {
-        return Promise.resolve(Dialog.AlertAsync({ title: "Welcome to ATool", body: body })).catch(function () {});
+        return Promise.resolve(
+          Dialog.AlertAsync({ title: "Welcome to ATool", body: text + "\n\n★ Star ATool on GitHub: " + STAR_URL })
+        ).catch(function () {});
       }
     } catch (error) {}
-    Toast.Info("Welcome to ATool", "ATool v" + version + " - open the ATool panel or Settings for details.");
+    Toast.Info("Welcome to ATool", "ATool - open the ATool panel or Settings for details.");
     return Promise.resolve();
+  }
+
+  function showIntroFromServer() {
+    if (disposed) return Promise.resolve();
+    if (introTimer) {
+      try {
+        task.cancel(introTimer);
+      } catch (error) {}
+      introTimer = null;
+    }
+    introScheduledFor = "shown";
+    const info = state.updateInfo || {};
+    const version = String(info.installedVersion || info.currentVersion || "");
+    return rpc("intro", {}).then(
+      function (data) {
+        if (disposed) return;
+        rpc("markIntroShown", { version: version }).catch(function () {});
+        return showIntroDialog(data && typeof data.body === "string" ? data.body : "");
+      },
+      function () {
+        if (disposed) return;
+        rpc("markIntroShown", { version: version }).catch(function () {});
+        return showIntroDialog("");
+      }
+    );
   }
 
   function draftOrchestrator(field, value) {
@@ -1520,6 +1553,16 @@ module.exports = plugin.defineWindow((ctx) => {
     },
     run: function () {
       return postQuotaReport();
+    },
+  });
+  ctx.AddCommand({
+    id: "intro",
+    title: "ATool: Welcome intro",
+    description: "Open the ATool overview and the GitHub star shortcut",
+    keywords: "antigravity agy intro welcome overview about star github",
+    group: "ATool",
+    run: function () {
+      return showIntroFromServer();
     },
   });
 

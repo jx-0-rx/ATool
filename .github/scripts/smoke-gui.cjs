@@ -171,6 +171,11 @@ const fixtures = {
     ],
   },
   quotaReport: { posted: 4 },
+  intro: {
+    shown: false,
+    body: "ATool v0.6.4 - local hub for OpenCode, Google Antigravity, Claude Code and Codex.\n\nUse /use in Claude Code, the Claude app, Remote Control and Antigravity. Node.js 18+ is the only hard requirement; agy is optional.\n\n★ Star ATool on GitHub: https://github.com/jx-0-rx/ATool",
+  },
+  openRepository: { opened: false, url: "https://github.com/jx-0-rx/ATool" },
 };
 const rpcCalls = [];
 let rpcOverrides = {};
@@ -196,6 +201,10 @@ function rpcResult(method, input) {
     return { ok: true, json: { output: fixtures.taskMode } };
   }
   if (method === "taskMode") return { ok: true, json: { output: fixtures.taskMode } };
+  if (method === "markIntroShown") {
+    fixtures.intro = { ...fixtures.intro, shown: true };
+    return { ok: true, json: { output: { shown: true } } };
+  }
   if (method === "checkUpdate") return { ok: true, json: { data: { output: fixtures.checkUpdate } } }; // alternate envelope
   if (method === "downloadUpdate") {
     fixtures.updateInfo = { ...fixtures.updateInfo, stagedVersion: fixtures.checkUpdate.latestVersion, stagedDownloadedAt: Date.now() };
@@ -420,15 +429,15 @@ const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
   assert.equal(contributions.slot.at, "home.main");
   assert.equal(contributions.settings.id, "settings");
   assert.equal(contributions.settings.entries.length, 14);
-  assert.deepEqual(contributions.commands.map((c) => c.id), ["toggle", "refresh", "panel", "reload", "settings", "check-updates", "download-update", "install-update", "rollback-update", "post-quota"]);
-  assert.equal(contributions.commands.some((c) => c.id === "intro" || /welcome|about|intro/i.test(c.title)), false, "no manual intro/about command is exposed");
+  assert.deepEqual(contributions.commands.map((c) => c.id), ["toggle", "refresh", "panel", "reload", "settings", "check-updates", "download-update", "install-update", "rollback-update", "post-quota", "intro"]);
+  assert.equal(contributions.commands.find((c) => c.id === "intro").title, "ATool: Welcome intro");
   console.log("PASS 1 contributions registered");
 
   // 2. Initial refresh RPCs + summaries
   await flush();
   await flush();
   const initialMethods = rpcCalls.map((c) => c.method).sort();
-  assert.deepEqual(initialMethods, ["catalog", "mode", "orchestrator", "sessionSync", "status", "taskMode", "updateInfo", "usage"]);
+  assert.deepEqual(initialMethods, ["catalog", "intro", "mode", "orchestrator", "sessionSync", "status", "taskMode", "updateInfo", "usage"]);
   assert.deepEqual(rpcCalls.find((c) => c.method === "taskMode").input, { sessionID: "ses_1" });
   const titlebar = contributions.titlebar.show();
   assert.equal(titlebar.label, "Direct · 74%");
@@ -466,27 +475,40 @@ const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
   assert.equal(composerLabel({ compact: true }), "Direct · 74%", "full content keeps mode and quota in compact composers");
   console.log("PASS 2 initial RPC refresh + titlebar/inline composer summaries");
 
-  // 2b. One-time install/update intro: automatic dialog once per version, no manual access
+  // 2b. One-time intro: automatic dialog once ever, with the GitHub star shortcut
+  services.Dialog.calls.length = 0;
   services.Dialog.alerts.length = 0;
+  services.System.opened.length = 0;
   const introTimers = scheduled.filter((t) => !t.cancelled && t.seconds === 1.4);
   assert.equal(introTimers.length, 1, "one auto intro timer is scheduled after the first refresh");
   introTimers[0].fired = true;
   introTimers[0].callback();
   await flush();
-  assert.equal(services.Dialog.alerts.length, 1, "auto intro opens the Welcome to ATool dialog");
-  assert.equal(services.Dialog.alerts[0].title, "Welcome to ATool");
-  assert.match(services.Dialog.alerts[0].body, /Delegation without MCP/);
-  assert.match(services.Dialog.alerts[0].body, /agy 1\.6\.2/);
-  assert.equal(signals.stores.intro.Get().version, "0.5.1");
+  await flush();
+  assert.equal(services.Dialog.calls.length, 1, "auto intro opens the Welcome to ATool dialog");
+  assert.equal(services.Dialog.calls[0].title, "Welcome to ATool");
+  assert.match(services.Dialog.calls[0].body, /OpenCode, Google Antigravity, Claude Code and Codex/);
+  assert.match(services.Dialog.calls[0].body, /Star ATool on GitHub/);
+  assert.equal(services.Dialog.calls[0].confirmLabel, "★ Star ATool");
+  assert.ok(rpcCalls.some((c) => c.method === "markIntroShown"), "server records that the intro was shown");
+  assert.ok(services.System.opened.includes("https://github.com/jx-0-rx/ATool"), "the star button opens the repository");
+  services.Dialog.calls.length = 0;
+  await contributions.commands.find((c) => c.id === "intro").run();
+  await flush();
+  assert.equal(services.Dialog.calls.length, 1, "the palette reopens the intro");
+  assert.equal(services.Dialog.calls[0].title, "Welcome to ATool");
+  assert.match(services.Dialog.calls[0].body, /Star ATool on GitHub/);
   rpcCalls.length = 0;
   await contributions.commands.find((c) => c.id === "refresh").run();
+  await flush();
   await flush();
   assert.equal(
     scheduled.filter((t) => !t.cancelled && !t.fired && t.seconds === 1.4).length,
     0,
-    "intro is not scheduled again for the same installed version"
+    "intro is not scheduled again once shown"
   );
-  console.log("PASS 2b one-time install intro (auto dialog only)");
+  assert.equal(rpcCalls.some((c) => c.method === "intro"), false, "the server marker stops further intro checks");
+  console.log("PASS 2b one-time intro (once ever, star shortcut)");
 
   // 3. Panel render includes limits, features, session, provider, updates
   const panel = contributions.panel.render(makeView(), { sessionId: "ses_1", directory: "C:/proj", width: 380, height: 700, active: true, placement: "side" });
@@ -670,7 +692,7 @@ const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
   // 7. Home card
   const home = contributions.slot.render(makeView(), { server: "local", directory: "C:/proj" });
   const homeText = allText(home);
-  for (const needle of ["ATool", "v0.5.1", "agy 1.6.2", "Direct", "Ready", "Gemini Models", "Claude and GPT models", "74.2% left", "25.8% used", "72.2% left", "Reload models", "Settings", "Docs"]) {
+  for (const needle of ["ATool", "v0.5.1", "agy 1.6.2", "Direct", "Ready", "Gemini Models", "Claude and GPT models", "74.2% left", "25.8% used", "72.2% left", "OpenCode, Antigravity, Claude Code and Codex", "★ Star ATool", "Reload models", "Settings", "Docs"]) {
     assert.ok(homeText.includes(needle), "home card missing: " + needle + "\n" + homeText);
   }
   console.log("PASS 7 home welcome card render");
@@ -767,10 +789,10 @@ const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
   assert.ok(!allText(composerMenu()).includes("Quota buckets disabled on this plan"), "disabled note hidden in popover");
   findSwitch(contributions.settings.render(makeView(), {}), "pref-showDisabledBuckets").props.onChange({ checked: true });
 
-  assert.ok(allText(contributions.slot.render(makeView(), { server: "local" })).includes("Use Antigravity models in OpenCode with Direct or ACP transport"));
+  assert.ok(allText(contributions.slot.render(makeView(), { server: "local" })).includes("Node.js 18+ is the only hard requirement"));
   findSegmented(contributions.settings.render(makeView(), {}), "pref-density").props.onChange({ value: "compact" });
   const homeCompactText = allText(contributions.slot.render(makeView(), { server: "local" }));
-  assert.ok(!homeCompactText.includes("Use Antigravity models in OpenCode with Direct or ACP transport"), "home intro hidden in compact density");
+  assert.ok(!homeCompactText.includes("Node.js 18+ is the only hard requirement"), "home intro hidden in compact density");
   assert.ok(homeCompactText.includes("74% left"), "quota still visible in compact density");
 
   findSwitch(contributions.settings.render(makeView(), {}), "pref-showPanelSession").props.onChange({ checked: false });

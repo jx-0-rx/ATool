@@ -228,6 +228,17 @@ await test("/use google goes back, with or without a task", async () => {
   assert.match(lastRun().prompt, /Hello from Google[\s\S]*Google summary[\s\S]*Go on$/, "the other model learns what Google said")
 })
 
+await test("/atool-intro shows the overview and star link without a model call", async () => {
+  const before = runCount()
+  const { ends, shown, error } = await say("/atool-intro")
+  assert.equal(ends, true)
+  assert.equal(error, "")
+  assert.match(shown, /Welcome to ATool/)
+  assert.match(shown, /Star ATool on GitHub/)
+  assert.match(shown, /Node\.js 18\+ is the only hard requirement/)
+  assert.equal(runCount(), before, "no OpenCode model was started")
+})
+
 await test("OpenCode being closed is explained", async () => {
   server.close()
   server.closeAllConnections()

@@ -55,7 +55,7 @@
   const CONVERSATIONS = [];
 
   const RELEASES = [
-    { tag: "v0.6.4", version: "0.6.4", date: "2026-12-27", name: "ATool v0.6.4 - Desktop apps, /use in Claude and Antigravity, /atool-* commands and direct release installers", notes: "Claude Code, the Claude app and Remote Control get /use and a model menu for OpenCode and Antigravity models; the Codex app menu lists them on Windows; Antigravity chat gets /use and the All providers panel. Commands are renamed to /atool-* (old /agy-* names remain aliases) and the Ctrl+P palette group is ATool. Every release attaches the installers directly (install.cmd, install-online.ps1, install-online.sh, atool-bootstrap.mjs) and installation works without agy, which is optional and only needed for Antigravity models in other apps." },
+    { tag: "v0.6.4", version: "0.6.4", date: "2026-12-27", name: "ATool v0.6.4 - Desktop apps, /use in Claude and Antigravity, /atool-* commands and direct release installers", notes: "Claude Code, the Claude app and Remote Control get /use and a model menu for OpenCode and Antigravity models; the Codex app menu lists them on Windows; Antigravity chat gets /use and the All providers panel. Commands are renamed to /atool-* (old /agy-* names remain aliases) and the Ctrl+P palette group is ATool. Every release attaches the installers directly (ATool-Setup.exe, install.cmd, install-online.ps1, install-online.sh, atool-bootstrap.mjs) and installation works without agy, which is optional and only needed for Antigravity models in other apps. The intro opens once ever, is available in all four apps and includes a Star ATool shortcut." },
     { tag: "v0.6.3", version: "0.6.3", date: "2026-12-26", name: "ATool v0.6.3 - Installer, CLI and updater fixes", notes: "Keeps every entry of the Windows user PATH, starts atool from user folders with accents, runs npm shims next to a node.exe, returns the exit code of atool launch, stops oversized downloads early and never removes your own files on uninstall." },
     { tag: "v0.6.2", version: "0.6.2", date: "2026-12-26", name: "ATool v0.6.2 - Symlinked CLI entrypoint fix", notes: "Fixes atool and install.mjs when invoked through symlinked directories (such as macOS /var -> /private/var or symlinked config folders). Includes everything from v0.6.1: unified atool CLI, Node-only bootstrap, pure-JS archive extraction, desktop-bundled CLI discovery and the v0.6.0 review fixes." },
     { tag: "v0.6.1", version: "0.6.1", date: "2026-12-26", name: "ATool v0.6.1 - Unified atool CLI, Node-only bootstrap and desktop app discovery", notes: "One CLI to install, update with SHA-256 verification and rollback, diagnose, launch and manage ATool across OpenCode, Antigravity, Claude Code and Codex. Pure-JS ZIP/TAR.GZ extraction with no PowerShell/tar/unzip requirement, `atool` command shortcut, desktop-bundled CLI discovery (OpenCode Desktop, Claude Desktop, Codex App, Antigravity 2.0/IDE), plus the v0.6.0 security, streaming and concurrency fixes." },
@@ -106,6 +106,12 @@
   ];
 
   const HERO_MODES = {
+    apps: {
+      name: "All four apps",
+      badge: ["v0.6.4", "success"],
+      text: "ATool is the local hub for OpenCode, Antigravity 2.0/CLI/IDE, Claude Code/Claude app and Codex/Codex app. Shared models and conversations, /use in Claude and Antigravity, the Codex app menu, the ATool Providers panel, quota/cost/updates and installers from GitHub Releases. Node.js 18+ is the only hard requirement; agy is optional.",
+      link: "#architecture",
+    },
     direct: {
       name: "Direct (Antigravity OAuth)",
       badge: ["Not ToS-compliant", "danger"],
@@ -362,7 +368,7 @@ After the tool returns, verify the game files exist and reply with the tool's an
       paletteOpen: false,
       paletteQuery: "",
       tour: { active: false, step: 0, completed: false, applied: false },
-      heroMode: "acp",
+      heroMode: "apps",
       demoMode: "real",
       labClient: "app",
       startMenuOpen: false,
@@ -1049,7 +1055,7 @@ After the tool returns, verify the game files exist and reply with the tool's an
   }
   function renderHero() {
     const modes = Object.keys(HERO_MODES);
-    const current = HERO_MODES[state.heroMode] || HERO_MODES.acp;
+    const current = HERO_MODES[state.heroMode] || HERO_MODES.apps;
     const tabs = $("#hero-mode-tabs");
     if (tabs) {
       tabs.innerHTML = modes
@@ -1250,7 +1256,7 @@ After the tool returns, verify the game files exist and reply with the tool's an
     const primary = primaryQuota();
     const sync = state.sync;
     const updates = state.updates;
-    let html = `<div class="panel-head"><span class="panel-logo">A</span><div style="min-width:0"><h3>ATool <span class="badge accent">v${esc(updates.installed)}</span><span class="badge success">Ready</span></h3><span class="sub">Google Antigravity, inside OpenCode</span></div><span class="spacer"></span><button type="button" class="p-btn" data-action="refresh-demo">Refresh</button></div><div class="panel-cards stack">`;
+    let html = `<div class="panel-head"><span class="panel-logo">A</span><div style="min-width:0"><h3>ATool <span class="badge accent">v${esc(updates.installed)}</span><span class="badge success">Ready</span></h3><span class="sub">OpenCode, Antigravity, Claude Code and Codex - shared models and conversations.</span></div><span class="spacer"></span><button type="button" class="p-btn" data-action="refresh-demo">Refresh</button></div><div class="panel-cards stack">`;
 
     // Execution mode
     let modeBody =
@@ -1399,7 +1405,7 @@ After the tool returns, verify the game files exist and reply with the tool's an
         updatesBody += `<div class="release-notes"><strong>${esc(picked.name)}</strong><br>${esc(picked.notes)}</div>`;
       }
       if (updates.showLog) {
-        updatesBody += `<div class="log-box">2026-01-01T00:00:00Z [update] OK version=0.6.0 source=demo\n2026-01-01T00:00:00Z [mode] OK transport=direct\n2026-01-01T00:00:00Z (simulated log tail)</div>`;
+        updatesBody += `<div class="log-box">2026-01-01T00:00:00Z [update] OK version=0.6.4 source=demo\n2026-01-01T00:00:00Z [mode] OK transport=direct\n2026-01-01T00:00:00Z (simulated log tail)</div>`;
       }
       updatesBody +=
         `<div style="border-top:1px solid #1e2d43;padding-top:8px"><p class="panel-hint" style="margin-bottom:6px">Uninstall removes the Antigravity provider, companion plugin, Desktop GUI link, Antigravity bridge plugin and ATool data files from this machine.</p><button type="button" class="p-btn" style="color:#fca5a5;border-color:rgba(248,113,113,.45)" data-action="uninstall-atool">Uninstall ATool</button></div>`;
@@ -1462,6 +1468,7 @@ After the tool returns, verify the game files exist and reply with the tool's an
       { id: "cmd:install-update", group: "Commands", title: "ATool: Install downloaded update", desc: "Install the downloaded update (enabled when staged)", keywords: "antigravity agy update install upgrade reload", enabled: Boolean(state.updates.staged), run: () => { state.paletteOpen = false; installUpdate(); } },
       { id: "cmd:rollback-update", group: "Commands", title: "ATool: Roll back last update", desc: "Restore the previous version from backup", keywords: "antigravity agy update rollback restore backup", enabled: Boolean(state.updates.rollbackAvailable), run: () => { state.paletteOpen = false; rollbackUpdate(); } },
       { id: "cmd:post-quota", group: "Commands", title: "ATool: Post quota summary to chat", desc: "Post compact quota notices into the session (same as /atool-quota)", keywords: "antigravity agy quota usage limits chat mobile remote notice", run: () => { state.paletteOpen = false; postQuotaReport(); renderAll(); } },
+      { id: "cmd:intro", group: "Commands", title: "ATool: Welcome intro", desc: "Open the ATool overview and the GitHub star shortcut", keywords: "antigravity agy intro welcome overview about star github", run: () => { state.paletteOpen = false; toast("info", "Welcome to ATool", "OpenCode, Antigravity, Claude Code and Codex - shared models and conversations. ★ Star ATool on GitHub: https://github.com/jx-0-rx/ATool"); renderAll(); } },
     ];
   }
   function openPalette() {
@@ -1918,7 +1925,7 @@ After the tool returns, verify the game files exist and reply with the tool's an
         ? `Tour active: ${TOUR_STEPS[stepIndex]?.title || ""}${applied ? " — applied. Inspect the demo, then press Next." : ""}`
         : state.tour.completed
           ? "Tour completed — replay it any time or reset the demo to start from scratch."
-          : "14 live preferences, 10 palette commands, 7 panel cards, sync, orchestrator, updates and a 5-hop delegation chain — all simulated in your browser.";
+          : "14 live preferences, 11 palette commands, 7 panel cards, sync, orchestrator, updates and a 5-hop delegation chain — all simulated in your browser.";
     }
     $$(".tour-target").forEach((el) => el.classList.remove("tour-target"));
     const bubble = $("#tour-bubble");
@@ -1985,10 +1992,10 @@ After the tool returns, verify the game files exist and reply with the tool's an
     const arg = args.join(" ").toLowerCase();
     switch (cmd) {
       case "help":
-        pushTerm("Commands: /atool-mode [direct|acp] · /atool-task [next|session] <plan|off> · /atool-usage · /atool-stats", "ok");
+        pushTerm("Commands: /atool-intro · /atool-mode [direct|acp] · /atool-task [next|session] <plan|off> · /atool-usage · /atool-stats", "ok");
         pushTerm("/atool-status · /atool-reload · /atool-sync [off|cli|app|all|status|overwrite on|off] · /atool-quota");
-        pushTerm("/atool-update [check|status|notes|install|rollback|help] · /atool-import · /atool-ui · /atool-sidebar · clear");
-        pushTerm("Note: /atool-intro was removed in v0.5.1 — the intro opens automatically once after install/update.", "dim");
+        pushTerm("/atool-update [check|status|notes|install|rollback|help] · /atool-import · /atool-providers · /atool-ui · /atool-sidebar · clear");
+        pushTerm("Note: the intro opens automatically once ever; /atool-intro reopens it with the ★ Star ATool shortcut.", "dim");
         break;
       case "clear":
         state.terminal = [];
@@ -2142,7 +2149,7 @@ After the tool returns, verify the game files exist and reply with the tool's an
         } else if (op === "uninstall") {
           pushTerm("Simulation: uninstall is disabled in the browser demo.", "warn");
         } else if (op === "log" || op === "openlog") {
-          pushTerm("ATool log tail: [update] OK version=0.6.0 · [mode] OK transport=direct (simulated)", "dim");
+          pushTerm("ATool log tail: [update] OK version=0.6.4 · [mode] OK transport=direct (simulated)", "dim");
         } else {
           pushTerm("Update actions: check · install [tag] · download [tag] · notes · status · rollback · uninstall · log · help", "dim");
         }
@@ -2153,16 +2160,18 @@ After the tool returns, verify the game files exist and reply with the tool's an
         pushTerm("No Antigravity conversations are included in this public demo.", "dim");
         pushTerm("In the real TUI a picker opens; in the Desktop demo use Panel → Antigravity sessions → Import.", "dim");
         break;
+      case "/atool-intro": {
+        pushTerm("Welcome to ATool - OpenCode, Antigravity, Claude Code and Codex: shared models and conversations.", "ok");
+        pushTerm("Use /use in Claude and Antigravity, the Claude Model menu, the Codex app menu, and the ATool Providers panel.", "dim");
+        pushTerm("Node.js 18+ is the only hard requirement; agy is optional. Star ATool: https://github.com/jx-0-rx/ATool", "dim");
+        break;
+      }
       case "/atool-ui":
         pushTerm(`UI settings: Tab switch ${"on"} · footer badge on · model picker on · sidebar context off · update notifications on · auto-download on`, "dim");
         pushTerm("Open Settings in the Desktop demo to change the 14 GUI preferences live.", "dim");
         break;
       case "/atool-sidebar":
         pushTerm("Sidebar limits block toggled (TUI-only visibility mode).", "ok");
-        break;
-      case "/atool-intro":
-        pushTerm(`Unknown command "${original.split(/\s+/)[0]}". The welcome intro opens automatically once after install/update.`, "err");
-        pushTerm("There is no slash command, alias, palette entry or shortcut for it.", "dim");
         break;
       default:
         pushTerm(`Unknown command "${cmd}". Type help for available commands.`, "err");
@@ -2197,7 +2206,7 @@ After the tool returns, verify the game files exist and reply with the tool's an
       ["/atool-import", "Import sessions", "Shows the empty conversation state (no personal chats included)."],
       ["/atool-ui", "UI settings", "TUI preferences overview."],
       ["/atool-sidebar", "Sidebar block", "Toggle sidebar limits block (TUI-only)."],
-      ["/atool-intro", "Removed in v0.5.1", "Try it to see: the intro is automatic after install/update only."],
+      ["/atool-intro", "Welcome intro", "Overview, four-app hub and the ★ Star ATool shortcut."],
       ["help", "Help", "Lists available commands."],
     ];
     const rank = ([cmd, title, desc]) => {

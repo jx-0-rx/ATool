@@ -94,12 +94,16 @@ import {
   getUpdateInfo,
   installLatestUpdate,
   listReleases,
+  openExternalUrl,
   openUpdateLog,
   readUpdateLog,
+  resolveCurrentVersion,
   rollbackUpdate,
   uninstallAtool,
 } from "./update.ts"
 import { getDirectManager } from "../provider/provider.mjs"
+import { markIntroShown, readIntroState } from "./intro-state.ts"
+import { ATOOL_REPOSITORY_URL, atoolIntroText } from "../scripts/atool-intro.mjs"
 
 function buildLoginCommand(baseDir: string, agyBinary: string): string[] {
   const scriptsDir = path.resolve(baseDir, "..", "scripts")
@@ -1340,6 +1344,26 @@ export default Plugin.define({
       },
       readUpdateLog: async () => readUpdateLog(),
       openUpdateLog: async () => openUpdateLog(),
+      intro: async () => {
+        const state = readIntroState()
+        let version = ""
+        try {
+          version = resolveCurrentVersion()
+        } catch {}
+        return {
+          shown: state.shown === true,
+          body: atoolIntroText(version),
+        }
+      },
+      markIntroShown: async (input: unknown) => {
+        const version = typeof (input as any)?.version === "string" ? String((input as any).version).trim() : ""
+        markIntroShown(version)
+        return { shown: true }
+      },
+      openRepository: async () => ({
+        opened: openExternalUrl(ATOOL_REPOSITORY_URL),
+        url: ATOOL_REPOSITORY_URL,
+      }),
       gatewaySetContext: async (input: unknown) => {
         const { needsToolReload } = gatewayBridge.set(input as any)
         if (needsToolReload && ctx.tool && typeof (ctx.tool as any).reload === "function") {

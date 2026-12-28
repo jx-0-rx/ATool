@@ -28,7 +28,8 @@ try {
     }
     const subagent = input.rootConversationId && input.rootConversationId !== id
     const chosen = () => fs.existsSync(path.join(root, "antigravity", "models", `${id}.json`))
-    if (!used && !subagent && process.argv[2] && (/^\s*\/use(\s|$)/i.test(input.lastUserInput) || chosen())) {
+    const askedIntro = /^\s*\/atool-intro\s*$/i.test(input.lastUserInput || "")
+    if (!used && !subagent && process.argv[2] && (askedIntro || /^\s*\/use(\s|$)/i.test(input.lastUserInput) || chosen())) {
       const { answerWithChosenModel } = await import(pathToFileURL(process.argv[2]).href)
       output = await answerWithChosenModel(input)
     }

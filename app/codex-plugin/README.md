@@ -1,7 +1,8 @@
 # ATool Bridge for Codex
 
-Codex plugin bundle installed by ATool into `$CODEX_HOME/skills` (default `~/.codex/skills`). It adds four skills:
+Codex plugin bundle installed by ATool into `$CODEX_HOME/skills` (default `~/.codex/skills`). It adds five skills:
 
+- `atool-intro` - show the ATool overview (OpenCode, Antigravity, Claude Code and Codex) and a ★ Star ATool link on GitHub.
 - `opencode-delegate` - delegate a self-contained task to OpenCode (`opencode run --format json --auto`).
 - `antigravity-delegate` - delegate a self-contained task to Google Antigravity CLI (`agy --print`).
 - `claude-code-delegate` - delegate a self-contained task to Claude Code CLI (`claude -p`).

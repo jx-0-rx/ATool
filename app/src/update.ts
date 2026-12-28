@@ -396,6 +396,23 @@ export function openUpdateLog(options: UpdateOptions = {}): OpenUpdateLogResult 
   }
 }
 
+/** Opens a fixed https URL with the default browser. */
+export function openExternalUrl(url: string, options: { platform?: NodeJS.Platform; spawn?: typeof spawnSync } = {}): boolean {
+  try {
+    const platform = options.platform ?? process.platform
+    const spawn = options.spawn ?? spawnSync
+    const child =
+      platform === "win32"
+        ? spawn("explorer.exe", [url], { windowsHide: true, stdio: "ignore", timeout: 10_000 })
+        : platform === "darwin"
+          ? spawn("open", [url], { stdio: "ignore", timeout: 10_000 })
+          : spawn("xdg-open", [url], { stdio: "ignore", timeout: 10_000 })
+    return platform === "win32" ? !child.error : !child.error && (child.status === 0 || child.status === null)
+  } catch {
+    return false
+  }
+}
+
 export function readUpdateState(options: UpdateOptions = {}): UpdateState | undefined {
   try {
     const parsed = JSON.parse(fs.readFileSync(resolveUpdateStateFile(options), "utf8"))
@@ -1464,7 +1481,6 @@ export function uninstallAtool(options: UpdateOptions = {}): UninstallAtoolResul
           entry === "antigravity-transport.json" ||
           entry === "antigravity-task-transport.json" ||
           entry === "antigravity-ui.json" ||
-          entry === "antigravity-intro.json" ||
           /^antigravity-permission-bridge-.*\.json$/.test(entry)
         ) {
           const file = path.join(configDir, entry)

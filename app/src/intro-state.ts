@@ -6,8 +6,11 @@ export const INTRO_STATE_FILE = "antigravity-intro.json"
 
 export interface IntroState {
   readonly version: 1
-  readonly lastShownVersion?: string
+  readonly shown?: boolean
+  readonly shownVersion?: string
   readonly shownAt?: number
+  /** Older state files recorded the version instead of `shown: true`. */
+  readonly lastShownVersion?: string
 }
 
 export interface IntroStateOptions {
@@ -16,8 +19,9 @@ export interface IntroStateOptions {
 }
 
 /**
- * The welcome intro is shown automatically once after each install/update of
- * a version and has no manual command, palette entry or shortcut.
+ * The welcome intro is shown automatically once, ever, per user profile:
+ * reinstalling, updating or switching between OpenCode CLI/App does not show
+ * it again. `/atool-intro` opens it manually whenever wanted.
  */
 export function resolveIntroStateFile(options: IntroStateOptions = {}): string {
   const env = options.env ?? process.env
@@ -32,8 +36,15 @@ export function readIntroState(options: IntroStateOptions = {}): IntroState {
     const raw = fs.readFileSync(file, "utf8")
     const parsed = JSON.parse(raw)
     if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      const shown =
+        parsed.shown === true ||
+        (typeof parsed.lastShownVersion === "string" && parsed.lastShownVersion.trim().length > 0)
       return {
         version: 1,
+        shown,
+        ...(typeof parsed.shownVersion === "string" && parsed.shownVersion.trim()
+          ? { shownVersion: parsed.shownVersion.trim() }
+          : {}),
         ...(typeof parsed.lastShownVersion === "string" && parsed.lastShownVersion.trim()
           ? { lastShownVersion: parsed.lastShownVersion.trim() }
           : {}),
@@ -41,20 +52,19 @@ export function readIntroState(options: IntroStateOptions = {}): IntroState {
       }
     }
   } catch {}
-  return { version: 1 }
+  return { version: 1, shown: false }
 }
 
-export function shouldShowIntro(version: string, options: IntroStateOptions = {}): boolean {
-  const value = String(version || "").trim()
-  if (!value) return false
-  return readIntroState(options).lastShownVersion !== value
+export function shouldShowIntro(_version = "", options: IntroStateOptions = {}): boolean {
+  return readIntroState(options).shown !== true
 }
 
-export function markIntroShown(version: string, options: IntroStateOptions = {}): IntroState {
+export function markIntroShown(version = "", options: IntroStateOptions = {}): IntroState {
   const value = String(version || "").trim()
   const state: IntroState = {
     version: 1,
-    ...(value ? { lastShownVersion: value } : {}),
+    shown: true,
+    ...(value ? { shownVersion: value } : {}),
     shownAt: Date.now(),
   }
   const file = resolveIntroStateFile(options)

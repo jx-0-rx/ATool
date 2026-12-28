@@ -14,6 +14,7 @@ import path from "node:path"
 import readline from "node:readline"
 import { pathToFileURL } from "node:url"
 import { ANTIGRAVITY_PROVIDER_ID, discoverAntigravityModels, disposeAntigravityAcpRuntime, hasAgyBinary, runAntigravityTurn } from "./antigravity-harness.mjs"
+import { atoolIntroMarkdown } from "./atool-intro.mjs"
 import { withOpenCode } from "./antigravity-use.mjs"
 import { describeTool, homeDir, isAlive, oneLine, readJson, stateDir, writeJson } from "./conversations/common.mjs"
 import { openCodeRequest } from "./conversations/readers.mjs"
@@ -240,7 +241,9 @@ async function serve() {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href) {
   if (process.argv[2] === "--serve") await serve()
-  else if (process.argv[2] === "--list") {
+  else if (process.argv[2] === "--intro") {
+    process.stdout.write(atoolIntroMarkdown(), () => process.exit(0))
+  } else if (process.argv[2] === "--list") {
     const models = (await listClaudeModels()).map(({ id, name, group }) => ({ ref: id, id: id.slice(id.indexOf("/") + 1), name, group }))
     process.stdout.write(JSON.stringify(models), () => process.exit(0))
   }

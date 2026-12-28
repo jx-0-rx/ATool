@@ -124,6 +124,10 @@ export function register(on) {
       description: 'Choose a model from OpenCode or Antigravity for this conversation (ATool)',
       argumentHint: '[model | all | claude]',
     })
+    await $.command.register({
+      name: 'atool-intro',
+      description: 'Show the ATool overview and how to star ATool on GitHub (ATool)',
+    })
     void loadModels($).catch(() => {})
     return started
   })
@@ -156,6 +160,16 @@ export function register(on) {
     }
     await choose($, found[0])
     return { text: found[0].name + ' (' + found[0].group + ') answers from now on in this conversation. /use claude goes back.', isTextDisplayOnly: true }
+  })
+
+  on('command.run', { command: 'atool-intro' }, async ($) => {
+    let text = ''
+    try {
+      const { stdout } = await $.process.run(['node', SCRIPT, '--intro'], { timeoutMs: 15000 })
+      text = String(stdout || '').trim()
+    } catch {}
+    if (!text) text = 'ATool: local hub for OpenCode, Antigravity, Claude Code and Codex. Star ATool on GitHub: https://github.com/jx-0-rx/ATool'
+    return { text, isTextDisplayOnly: true }
   })
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
