@@ -239,10 +239,43 @@ function installAgyBridgePlugin(target) {
   return { ok: true, path: dest, wrapper: openCodeWrapper, claudeWrapper, codexWrapper, gatewayWrapper }
 }
 
+function stopAtoolKeeper() {
+  if (process.platform !== "win32") return
+  try {
+    spawnSync(
+      "powershell.exe",
+      [
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*--serve-antigravity*' -and $_.CommandLine -like '*antigravity-local*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }",
+      ],
+      { windowsHide: true, timeout: 15000 },
+    )
+  } catch {}
+}
+
 function removeAgyBridgePlugin() {
   const dest = agyBridgePluginDir()
   if (!fs.existsSync(dest)) return false
-  fs.rmSync(dest, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 })
+  try {
+    fs.rmSync(dest, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 })
+    return true
+  } catch {}
+  // Antigravity may keep its sidecar's folder open. Remove the plugin files
+  // first so it cannot start it again, then stop ATool's own keeper and retry.
+  for (const file of ["plugin.json", "mcp_config.json", "hooks.json"]) {
+    try {
+      fs.rmSync(path.join(dest, file), { force: true })
+    } catch {}
+  }
+  for (const sub of ["skills", "hooks", "rules", "assets", "sidecars"]) {
+    try {
+      fs.rmSync(path.join(dest, sub), { recursive: true, force: true, maxRetries: 4, retryDelay: 100 })
+    } catch {}
+  }
+  stopAtoolKeeper()
+  fs.rmSync(dest, { recursive: true, force: true, maxRetries: 12, retryDelay: 150 })
   return true
 }
 
@@ -1070,12 +1103,20 @@ function removeCliLink(configDir) {
         // though uninstall succeeded, so a detached Node process removes it
         // a moment after cmd exits.
         try {
-          const timer = spawn(
-            process.execPath,
-            ["-e", "setTimeout(function(){try{require('node:fs').rmSync(process.argv[1],{force:true})}catch{}},1200)", candidate],
-            { detached: true, stdio: "ignore", windowsHide: true },
-          )
-          timer.unref()
+          const cleaner = [
+            "const fs=require('node:fs');",
+            "const file=process.argv[1],parent=Number(process.argv[2]);",
+            "const alive=()=>{try{process.kill(parent,0);return true}catch{return false}};",
+            "const timer=setInterval(()=>{",
+            "if(alive())return;clearInterval(timer);",
+            "setTimeout(()=>{try{fs.rmSync(file,{force:true})}catch{}},350);",
+            "},120);",
+          ].join("")
+          spawn(process.execPath, ["-e", cleaner, candidate, String(process.ppid)], {
+            detached: true,
+            stdio: "ignore",
+            windowsHide: true,
+          }).unref()
         } catch {}
       } else {
         fs.rmSync(candidate, { force: true })
