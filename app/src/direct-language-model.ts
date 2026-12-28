@@ -775,7 +775,7 @@ function transportFromHeader(callOptions?: LanguageModelV3CallOptions): "direct"
 }
 
 /**
- * Model wrapper that selects the active transport per call, so switching /agy-mode does not require a reload.
+ * Model wrapper that selects the active transport per call, so switching /atool-mode does not require a reload.
  * Request-scoped task assignments arrive via the x-antigravity-transport header set by the session hook.
  */
 export function createAntigravityLanguageModel(options: AntigravityLanguageModelOptions): LanguageModelV3 {

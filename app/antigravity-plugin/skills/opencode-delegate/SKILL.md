@@ -21,7 +21,7 @@ Longer or multi-line task (write the task to a UTF-8 file first with your file t
 node "{{OPENCODE_DELEGATE_WRAPPER}}" --title "ATool bridge" --depth {{DEPTH}} --prompt-file "<absolute path to task.txt>"
 ```
 
-Useful flags: `--model <provider/model>` (e.g. `opencode-go/deepseek-v4.1-flash`, `claude-agent/opus`, `lmstudio/google/gemma-4-e4b`), `--agent <name>`, `--directory <absolute path>`, `--timeout <seconds>` (default 600). Claude Agent and free OpenCode Console-tier models are bridged by the gateway too; use this skill for providers that cannot be exposed through the gateway, or when you want to delegate to the OpenCode harness directly.
+Useful flags: `--model <provider/model>` (e.g. `opencode-go/deepseek-v4.1-flash`, `claude-agent/opus`, `lmstudio/google/gemma-4-e4b`), `--agent <name>`, `--directory <absolute path>`, `--timeout <seconds>` (default 600). Use this skill for OpenCode's free models, for providers that cannot be exposed through the gateway, or when you want to delegate to the OpenCode harness directly.
 
 ## Rules
 

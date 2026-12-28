@@ -176,9 +176,24 @@ export function googleAgyArgs(env = process.env) {
   return dir ? ["--gemini_dir", dir] : []
 }
 
-/** Drops an inherited OpenCode gateway, e.g. from ATool's "Open in a new window" session. */
-export function withoutAtoolGatewayEnv(source) {
+/**
+ * Folder to start `agy` in. From a network path such as \\wsl.localhost\..., agy
+ * for Windows finds /proc/version, believes it runs inside WSL, misses the saved
+ * Google session and opens its sign-in page in the browser. The project folder is
+ * still sent as the ACP session's `cwd` or with `--add-dir`.
+ */
+export function agyProcessCwd(cwd, env = process.env, platform = process.platform) {
+  return platform === "win32" && /^[\\/]{2}/.test(String(cwd ?? "")) ? homeDir(env) : cwd
+}
+
+/**
+ * Drops an inherited OpenCode gateway, e.g. from ATool's "Open in a new window" session.
+ * On Windows it also drops WSL's variables: a program started from a WSL terminal passes
+ * them on, and with them agy misses the saved Google session and opens its sign-in page.
+ */
+export function withoutAtoolGatewayEnv(source, platform = process.platform) {
   const env = { ...source }
+  if (platform === "win32") for (const key of Object.keys(env)) if (/^WSL_/i.test(key)) delete env[key]
   if (!isOpenCodeUrl(env.AGY_LLM_GATEWAY_URL)) return env
   for (const key of Object.keys(env)) if (key.toUpperCase().startsWith(GATEWAY_ENV_PREFIX)) delete env[key]
   return env

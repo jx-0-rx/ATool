@@ -570,6 +570,14 @@ function antigravityTurns(entries) {
   return closeEarlierTurns(turns)
 }
 
+/** Turns of the transcript that Antigravity names in a hook. The IDE keeps its own folder. */
+export async function readAntigravityTranscript(file) {
+  const full = path.join(path.dirname(file), "transcript_full.jsonl")
+  const entries = []
+  await readLines(fs.existsSync(full) ? full : file, (entry) => entries.push(entry))
+  return antigravityTurns(entries)
+}
+
 async function antigravityIndex() {
   const { app, cli } = antigravityDirs()
   const file = path.join(app, "conversation_summaries.db")

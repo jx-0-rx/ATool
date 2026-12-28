@@ -1,6 +1,6 @@
 ---
 name: opencode-providers
-description: Choose whether Antigravity's model picker shows Google or OpenCode Go/Console models, check the current mode, or use OpenCode models from a phone. Use for /opencode-providers or when the user asks to view, connect, switch or select OpenCode providers or models.
+description: Choose whether Antigravity's model picker shows Google models or the models of every OpenCode provider (Codex, Claude, OpenCode Go, API keys and others), check the current mode, or use OpenCode models from a phone. Use for /opencode-providers or when the user asks to view, connect, switch or select OpenCode providers or models.
 ---
 
 # OpenCode models in Antigravity
@@ -11,7 +11,7 @@ description: Choose whether Antigravity's model picker shows Google or OpenCode 
 node "{{OPENCODE_GATEWAY_WRAPPER}}" --doctor --json
 ```
 
-`antigravity.configured: false` means Antigravity uses Google sign-in, so its picker shows only Google models.
+`antigravity.configured: false` means Antigravity uses Google sign-in, so its picker shows only Google models. `mode: local-gateway` means every OpenCode provider, `direct-remote` means OpenCode Go or Console.
 
 ## 2. Reply with the panel link
 
@@ -36,13 +36,13 @@ node "{{ATOOL_SIDECAR_SCRIPT}}" --render-mobile
 <agent-embed src="file:///<artifact_dir>/atool-providers.html"></agent-embed>
 ```
 
-The widget writes an `/opencode-delegate` message for the model the user picks. The model runs in OpenCode on the PC and Antigravity stays on Google, so Remote Control keeps working.
+The widget writes a `/use` message for the model the user picks. The model runs in OpenCode on the PC and Antigravity stays on Google, so Remote Control keeps working.
 
 ## Commands
 
-None of these start a server or open a port.
-
 ```text
+node "{{OPENCODE_GATEWAY_WRAPPER}}" --visible-models
+node "{{OPENCODE_GATEWAY_WRAPPER}}" --connect-antigravity --models "codex/model-a,claude-agent/model-b"
 node "{{OPENCODE_GATEWAY_WRAPPER}}" --direct-models
 node "{{OPENCODE_GATEWAY_WRAPPER}}" --direct-antigravity --provider opencode-go --launch-agy --new-window
 node "{{OPENCODE_GATEWAY_WRAPPER}}" --direct-antigravity --provider opencode-go
@@ -50,15 +50,17 @@ node "{{OPENCODE_GATEWAY_WRAPPER}}" --direct-antigravity --provider opencode --m
 node "{{OPENCODE_GATEWAY_WRAPPER}}" --remove-antigravity-config
 ```
 
-- `--direct-models` lists what each provider can show.
+- `--visible-models` lists every model of the providers connected in OpenCode.
+- `--connect-antigravity` puts models from any of them in the app's picker, up to 32. Antigravity only accepts one HTTP address, so ATool's plugin opens a server on this computer while Antigravity is open and closes it with it.
+- `--direct-models` lists what OpenCode Go and Console can show without that server.
 - `--launch-agy --new-window` opens Antigravity CLI with OpenCode models in a new window (Windows). It changes no config, needs no restart and leaves the app on Google with Remote Control connected. Prefer it. On macOS and Linux, give the user the command without `--new-window` to run in a terminal.
 - `--direct-antigravity` alone switches the app's picker to OpenCode Go or Console. `--models` chooses up to 32 and is remembered per provider; `--models all` resets it.
 - `--remove-antigravity-config` returns to Google sign-in.
 
 ## Rules
 
-- Ask before switching away from Google. It replaces the Google models and sign-in, and the PC goes offline in Remote and Android until the user switches back on the PC. OpenCode Console is billed from the user's balance.
-- Antigravity cannot show Google and OpenCode models in the same picker. After any switch, tell the user to quit and reopen Antigravity.
-- LM Studio, Claude Agent, Codex and free OpenCode models cannot be added to the picker this way. Use the `opencode-delegate` skill for them.
-- Never start the local gateway server unless the user asks for it.
+- Ask before switching away from Google. It replaces the Google models and sign-in, and the PC goes offline in Remote and Android until the user switches back on the PC. OpenCode Console and API keys are billed to the user.
+- To keep Google models next to the others, add `antigravity/*` IDs to `--connect-antigravity`. They run in Antigravity CLI with the user's Google account, edit files without asking and do not run commands. After any switch, tell the user to quit and reopen Antigravity.
+- If a provider is missing, it is not connected in OpenCode. Send the user to **Connect another provider** in the panel, and never ask for an API key in the chat.
+- To use another provider's model in a conversation, tell the user to write `/use`. It leaves Antigravity on Google with Remote Control connected, and is the only way to use OpenCode's free models here.
 - Do not edit `~/.gemini/config/config.json` by hand.

@@ -195,7 +195,15 @@ export function claudeDesktopPath(env = process.env) {
 
 let cachedStoreCodex
 
-function windowsStoreCodexPath(env = process.env) {
+/** ATool's own launcher for the Codex app (see codex-app.mjs) is not a Codex to run. */
+export const isAtoolCodexLauncher = (file) => /[\\/]atool-codex-app[\\/]codex\.exe$/i.test(String(file ?? "").trim())
+
+function codexCliPath(env) {
+  const file = envPath(env, "CODEX_CLI_PATH")
+  return isAtoolCodexLauncher(file) ? "" : file
+}
+
+export function windowsStoreCodexPath(env = process.env) {
   if (!isWindows) return ""
   if (cachedStoreCodex !== undefined && env === process.env) return cachedStoreCodex
   let found = ""
@@ -230,7 +238,7 @@ export function resolveCodexBinary(env = process.env) {
   const localAppData = env.LOCALAPPDATA || path.join(home, "AppData", "Local")
   const pathMatch = firstFile([
     envPath(env, "ATOOL_CODEX_BIN"),
-    envPath(env, "CODEX_CLI_PATH"),
+    codexCliPath(env),
     findOnPath(isWindows ? ["codex.exe", "codex.cmd", "codex.bat", "codex"] : ["codex"], env),
   ])
   if (pathMatch) return pathMatch
@@ -368,7 +376,7 @@ export function discoverApps(env = process.env) {
   ])
   const codexDirect = firstFile([
     envPath(env, "ATOOL_CODEX_BIN"),
-    envPath(env, "CODEX_CLI_PATH"),
+    codexCliPath(env),
     findOnPath(isWindows ? ["codex.exe", "codex.cmd", "codex.bat", "codex"] : ["codex"], env),
   ])
   const localAppData = env.LOCALAPPDATA || path.join(home, "AppData", "Local")

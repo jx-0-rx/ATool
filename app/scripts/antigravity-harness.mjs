@@ -6,7 +6,8 @@
 // session reuse, thinking level selection (`thought_level`), streaming text and
 // reasoning deltas, cancellation and real token usage reporting.
 //
-// Antigravity itself never lists `antigravity/*` models.
+// Antigravity lists them too when it uses ATool's gateway instead of Google sign-in:
+// there they run in this separate `agy`, which stays on the user's Google account.
 
 import { spawn } from "node:child_process"
 import crypto from "node:crypto"
@@ -14,10 +15,11 @@ import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import readline from "node:readline"
-import { googleAgyArgs, withoutAtoolGatewayEnv } from "./agy-google-dir.mjs"
+import { agyProcessCwd, googleAgyArgs, withoutAtoolGatewayEnv } from "./agy-google-dir.mjs"
 import { spawnPortable } from "./windows-shim.mjs"
 import { sendJson, writeChunk } from "./opencode-gateway-adapters.mjs"
 import { attachmentAsText, attachmentText, readParts, textOf } from "./content-parts.mjs"
+import { callerDirectory } from "./opencode-harness.mjs"
 
 export const ANTIGRAVITY_PROVIDER_ID = "antigravity"
 export const ANTIGRAVITY_ACP_MODES = new Set(["plan", "accept-edits", "auto"])
@@ -155,6 +157,12 @@ function resolveAgyBinary(env = process.env) {
     if (isExecutable(candidate)) return candidate
   }
   return "agy"
+}
+
+/** Without the CLI nothing can run these models, not even Antigravity 2.0. */
+export function hasAgyBinary(env = process.env) {
+  const binary = resolveAgyBinary(env)
+  return binary !== "agy" && (!path.isAbsolute(binary) || isExecutable(binary))
 }
 
 function parseLauncherArgs(env = process.env) {
@@ -360,10 +368,11 @@ function mapAcpStopReason(stopReason) {
   return "stop"
 }
 
+const thoughtOption = (configOptions) =>
+  (Array.isArray(configOptions) ? configOptions : []).find((opt) => opt?.id === "thought_level" || opt?.category === "thought_level")
+
 function resolveAcpThoughtLevel(requested, sessionConfigOptions, entry) {
-  const thoughtOpt = (Array.isArray(sessionConfigOptions) ? sessionConfigOptions : []).find(
-    (opt) => opt?.id === "thought_level",
-  )
+  const thoughtOpt = thoughtOption(sessionConfigOptions)
   const allowed = Array.isArray(thoughtOpt?.options)
     ? thoughtOpt.options.map((opt) => String(opt?.value ?? "").trim().toLowerCase()).filter(Boolean)
     : []
@@ -380,9 +389,37 @@ function resolveAcpThoughtLevel(requested, sessionConfigOptions, entry) {
   return ""
 }
 
-class AcpGatewayRuntime {
-  constructor(env = process.env) {
+// What is particular to agy. `opencode-acp.mjs` describes OpenCode in the same way.
+const AGY_AGENT = {
+  name: "agy acp",
+  needsLogin: true,
+  start(cwd, env) {
+    const args = [...parseLauncherArgs(env), "acp", "--stdio", "--process-per-session", "--disable-telemetry", ...googleAgyArgs(env)]
+    return spawnPortable(resolveAgyBinary(env), args, {
+      cwd: agyProcessCwd(cwd, env),
+      env: buildAgyEnv(env),
+      windowsHide: true,
+      stdio: ["pipe", "pipe", "pipe"],
+    })
+  },
+  notFound: (env) => `Antigravity CLI (${resolveAgyBinary(env)}) was not found. Install it and sign in with "agy".`,
+  async prepare(runtime, session, { mode }) {
+    if (session.lastMode === mode) return
+    const change = { sessionId: session.acpSessionId, modeId: mode }
+    try {
+      await runtime.request("session/set_mode", change, { timeoutMs: 10_000 })
+    } catch (error) {
+      // Editing when read-only was asked for would be worse than failing.
+      if (mode === "plan") throw error
+    }
+    session.lastMode = mode
+  },
+}
+
+export class AcpGatewayRuntime {
+  constructor(env = process.env, agent = AGY_AGENT) {
     this.env = env
+    this.agent = agent
     this.child = null
     this.rl = null
     this.pending = new Map()
@@ -405,17 +442,9 @@ class AcpGatewayRuntime {
   }
 
   async #spawnAndInit(cwd) {
-    const binary = resolveAgyBinary(this.env)
-    const launcherArgs = parseLauncherArgs(this.env)
-    const args = [...launcherArgs, "acp", "--stdio", "--process-per-session", "--disable-telemetry", ...googleAgyArgs(this.env)]
     this.closed = false
     this.stderrTail = ""
-    const child = spawnPortable(binary, args, {
-      cwd,
-      env: buildAgyEnv(this.env),
-      windowsHide: true,
-      stdio: ["pipe", "pipe", "pipe"],
-    })
+    const child = this.agent.start(cwd, this.env)
     this.child = child
     const rl = readline.createInterface({ input: child.stdout })
     this.rl = rl
@@ -430,18 +459,14 @@ class AcpGatewayRuntime {
 
     rl.on("line", (line) => this.#handleLine(line))
     child.on("error", (error) => {
-      const err =
-        error?.code === "ENOENT"
-          ? new Error(`Antigravity CLI (${binary}) was not found. Install it and sign in with "agy".`)
-          : error
-      this.#handleExit(child, err)
+      this.#handleExit(child, error?.code === "ENOENT" ? new Error(this.agent.notFound(this.env)) : error)
     })
     child.on("close", (code, signal) => {
       const tail = this.stderrTail.trim().split(/\r?\n/).slice(-4).join(" | ")
       this.#handleExit(
         child,
         new Error(
-          `agy acp exited unexpectedly (code=${code ?? "?"}, signal=${signal ?? "none"})${tail ? `: ${tail}` : ""}`,
+          `${this.agent.name} exited unexpectedly (code=${code ?? "?"}, signal=${signal ?? "none"})${tail ? `: ${tail}` : ""}`,
         ),
       )
     })
@@ -458,6 +483,7 @@ class AcpGatewayRuntime {
       )
       const declared = initialized?.agentCapabilities?.promptCapabilities
       this.promptCapabilities = isRecord(declared) ? declared : {}
+      if (!this.agent.needsLogin) return
       try {
         await this.request("authenticate", { methodId: "oauth-personal" }, { timeoutMs: 30_000 })
       } catch (error) {
@@ -590,7 +616,7 @@ class AcpGatewayRuntime {
 
   request(method, params, options = {}) {
     if (this.closed || !this.child) {
-      return Promise.reject(new Error(`Cannot call ${method}: the agy acp process is not running`))
+      return Promise.reject(new Error(`Cannot call ${method}: the ${this.agent.name} process is not running`))
     }
     const id = this.nextId++
     const timeoutMs = options.timeoutMs ?? 30_000
@@ -607,7 +633,7 @@ class AcpGatewayRuntime {
       if (!this.#write({ jsonrpc: "2.0", id, method, params })) {
         if (timer) clearTimeout(timer)
         this.pending.delete(id)
-        reject(new Error(`Could not write to agy acp (${method})`))
+        reject(new Error(`Could not write to ${this.agent.name} (${method})`))
       }
     })
   }
@@ -625,7 +651,7 @@ class AcpGatewayRuntime {
     }
     const created = await this.request("session/new", { cwd, mcpServers: [] }, { timeoutMs: 30_000 })
     const acpSessionId = String(created?.sessionId ?? "")
-    if (!acpSessionId) throw new Error("agy acp did not return a sessionId")
+    if (!acpSessionId) throw new Error(`${this.agent.name} did not return a sessionId`)
     const session = {
       sessionKey,
       acpSessionId,
@@ -661,7 +687,7 @@ class AcpGatewayRuntime {
     this.rl = null
     this.sessions.clear()
     this.activeTurns.clear()
-    const error = new Error("Antigravity ACP runtime disposed")
+    const error = new Error(`${this.agent.name} was closed`)
     for (const entry of this.pending.values()) {
       if (entry.timer) clearTimeout(entry.timer)
       entry.reject(error)
@@ -690,7 +716,11 @@ export function disposeAntigravityAcpRuntime() {
  * that receives whether agy already holds this conversation. Returns undefined
  * when the caller cancelled.
  */
-export async function runAntigravityTurn({
+export function runAntigravityTurn({ env = process.env, ...turn }) {
+  return runAcpTurn(getAcpRuntime(env), turn)
+}
+
+export async function runAcpTurn(runtime, {
   entry,
   messages,
   cwd,
@@ -700,10 +730,10 @@ export async function runAntigravityTurn({
   signal,
   onUpdate,
   onPermission,
+  fullAccess = false,
   isCancelled = () => signal?.aborted,
-  env = process.env,
 }) {
-  const runtime = getAcpRuntime(env)
+  const { agent, env } = runtime
   await runtime.ensureStarted(cwd)
   const { session } = await runtime.ensureSession(`${sessionKey}::${cwd}`, cwd, mode)
 
@@ -724,30 +754,25 @@ export async function runAntigravityTurn({
     const isContinuation = session.turns > 0
     if (isCancelled()) return
 
-    if (session.lastMode !== mode) {
-      const change = { sessionId: session.acpSessionId, modeId: mode }
-      try {
-        await runtime.request("session/set_mode", change, { timeoutMs: 10_000 })
-      } catch (error) {
-        // Editing when read-only was asked for would be worse than failing.
-        if (mode === "plan") throw error
-      }
-      session.lastMode = mode
-    }
+    await agent.prepare(runtime, session, { mode, fullAccess, cwd })
 
     const requestedVariant =
       (typeof effort === "string" && effort.trim().toLowerCase()) ||
       (typeof env?.ATOOL_ANTIGRAVITY_VARIANT === "string" && env.ATOOL_ANTIGRAVITY_VARIANT.trim().toLowerCase()) ||
       ""
-    const thoughtLevel = resolveAcpThoughtLevel(requestedVariant, session.configOptions, entry)
-    const modelKey = `${entry.upstreamId}#${thoughtLevel}`
+    const modelKey = `${entry.upstreamId}#${requestedVariant}`
     if (session.lastModelKey !== modelKey) {
-      const setOption = (configId, value) =>
-        runtime.request("session/set_config_option", { sessionId: session.acpSessionId, configId, value }, { timeoutMs: 10_000 })
+      // The thinking levels depend on the model, so the reply to the first change matters.
+      const setOption = async (configId, value) => {
+        const changed = await runtime.request("session/set_config_option", { sessionId: session.acpSessionId, configId, value }, { timeoutMs: 10_000 })
+        if (Array.isArray(changed?.configOptions)) session.configOptions = changed.configOptions
+      }
       await setOption("model", entry.upstreamId)
-      if (thoughtLevel) {
+      const thoughtLevel = resolveAcpThoughtLevel(requestedVariant, session.configOptions, entry)
+      const option = thoughtOption(session.configOptions)
+      if (thoughtLevel && (option || agent === AGY_AGENT)) {
         try {
-          await setOption("thought_level", thoughtLevel)
+          await setOption(option?.id ?? "thought_level", thoughtLevel)
         } catch {}
       }
       session.lastModelKey = modelKey
@@ -765,7 +790,7 @@ export async function runAntigravityTurn({
       onUpdate(update)
     })
 
-    // agy confirms a cancelled turn. If it never does, its session is given up so
+    // The agent confirms a cancelled turn. If it never does, its session is given up so
     // the next message does not wait forever behind it.
     let giveUp
     const cancelled = new Promise((resolve) => (giveUp = resolve))
@@ -790,7 +815,7 @@ export async function runAntigravityTurn({
     const result = await Promise.race([turn, cancelled])
     session.turns += 1
     if (isCancelled()) return
-    return { usage: acpUsageToOpenAI(result?.usage, lastContextUsed), finishReason: mapAcpStopReason(result?.stopReason) }
+    return { usage: acpUsageToOpenAI(result?.usage, lastContextUsed), contextUsed: lastContextUsed, finishReason: mapAcpStopReason(result?.stopReason) }
   } finally {
     abortCleanup?.()
     clearTimeout(cancelTimer)
@@ -855,7 +880,7 @@ export async function handleAntigravityAcpChat({ entry, body, res, sessionId, si
     const result = await runAntigravityTurn({
       entry,
       messages,
-      cwd: extractWorkingDirFromMessages(messages, process.cwd()),
+      cwd: callerDirectory(messages) || extractWorkingDirFromMessages(messages, process.cwd()),
       sessionKey: conversationKey(sessionId, messages),
       mode: resolveAntigravityAcpMode(entry?.acpMode, env),
       effort: body?.reasoning_effort,

@@ -40,7 +40,10 @@ try {
   $nodeArgs = @($installer, "install")
   if ($env:ATOOL_CONFIG_DIR) { $nodeArgs += @("--config-dir", $env:ATOOL_CONFIG_DIR) }
   if ($env:ATOOL_TRANSPORT) { $nodeArgs += @("--transport", $env:ATOOL_TRANSPORT) }
+  if ($env:ATOOL_NATIVE_ONLY -eq "1") { $nodeArgs += "--native-only" }
+  if ($env:ATOOL_CODEX_APP -eq "1") { $nodeArgs += "--with-codex-app" }
   if ($NoReload) { $nodeArgs += "--no-reload" }
+  if ($env:ATOOL_NO_CLI_LINK -eq "1") { $nodeArgs += "--no-cli-link" }
   & $nodeCmd.Source @nodeArgs
   if ($LASTEXITCODE -ne 0) {
     throw "ATool install.mjs reported an error."

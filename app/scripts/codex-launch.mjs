@@ -26,6 +26,10 @@ const EFFORT_TEXT = {
   xhigh: "Extra reasoning depth for complex problems",
 }
 
+// Codex rejects any other level.
+const EFFORTS = new Set(["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"])
+const runnerName = (model) => model?.runner ?? "Antigravity"
+
 const seconds = (ms) => Math.floor(ms / 1000)
 const splitLines = (text) => (text ? String(text).replace(/\r\n/g, "\n").replace(/\n$/, "").split("\n") : [])
 
@@ -61,6 +65,25 @@ export function unifiedDiff(oldText, newText) {
   ].join("\n")
 }
 
+/** The diffs of an ACP tool call, as Codex reports them. */
+function fileChanges(content) {
+  return content
+    .filter((part) => part?.type === "diff")
+    .map((part) => {
+      const file = process.platform === "win32" ? part.path.replace(/^\/(?=[a-z]:)/i, "") : part.path
+      return part.oldText
+        ? { path: path.normalize(file), kind: { type: "update", move_path: null }, diff: unifiedDiff(part.oldText, part.newText) }
+        : { path: path.normalize(file), kind: { type: "add" }, diff: String(part.newText ?? "") }
+    })
+}
+
+// OpenCode sends no diff for a file it wrote without asking.
+function writtenFile(call) {
+  const file = call?.locations?.[0]?.path
+  const text = call?.rawInput?.content
+  return file && typeof text === "string" ? [{ path: path.normalize(file), kind: { type: "add" }, diff: text }] : []
+}
+
 function inputToContent(input) {
   const parts = []
   for (const item of Array.isArray(input) ? input : []) {
@@ -85,11 +108,24 @@ const contentText = (content) =>
     .map((part) => part.text)
     .join("\n")
 
-/** Turns answered by Antigravity. Codex's own history cannot hold them as turns. */
+function itemsPage(method, params, items) {
+  const entries = items.map((item) => ({ item, startedAtMs: item.startedAtMs ?? null, completedAtMs: item.completedAtMs ?? null, turnId: params.turnId }))
+  if (method === "thread/items/read") return { data: entries.filter((entry) => params.itemIds.includes(entry.item.id)) }
+  if (params.sortDirection === "desc") entries.reverse()
+  return { data: params.cursor ? [] : entries, nextCursor: null, backwardsCursor: null }
+}
+
+/** Turns answered by Antigravity or OpenCode. Codex's own history cannot hold them as turns. */
 export function createTurnStore(dir) {
+  // Codex does not save temporary chats, so neither does this.
+  const temporary = new Map()
   const fileFor = (threadId) => path.join(dir, `${String(threadId).replace(/[^\w-]/g, "")}.json`)
   return {
+    keepInMemory(threadId) {
+      temporary.set(threadId, { turns: [] })
+    },
     read(threadId) {
+      if (temporary.has(threadId)) return temporary.get(threadId)
       try {
         return JSON.parse(fs.readFileSync(fileFor(threadId), "utf8"))
       } catch {
@@ -97,9 +133,15 @@ export function createTurnStore(dir) {
       }
     },
     add(threadId, model, effort, turn) {
-      const turns = [...this.read(threadId).turns, turn]
+      this.write(threadId, { model, effort, turns: [...this.read(threadId).turns, turn] })
+    },
+    write(threadId, value) {
+      if (temporary.has(threadId)) {
+        temporary.set(threadId, value)
+        return
+      }
       fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
-      fs.writeFileSync(fileFor(threadId), JSON.stringify({ model, effort, turns }), { mode: 0o600 })
+      fs.writeFileSync(fileFor(threadId), JSON.stringify(value), { mode: 0o600 })
       const files = fs.readdirSync(dir).map((name) => path.join(dir, name))
       if (files.length <= MAX_STORED_THREADS) return
       const byAge = files.map((file) => ({ file, time: fs.statSync(file).mtimeMs })).sort((a, b) => a.time - b.time)
@@ -109,21 +151,29 @@ export function createTurnStore(dir) {
 }
 
 export class CodexAntigravityProxy {
-  constructor({ sendClient, sendServer, models, runTurn, store, preferred = {}, ownDefaults = false, onChosen = () => {}, configFile = "" }) {
+  constructor({ sendClient, sendServer, models, modelsReady, runTurn, store, preferred = {}, ownDefaults = false, inApp = false, onChosen = () => {}, configFile = "" }) {
     this.sendClientRaw = sendClient
     this.sendServerRaw = sendServer
-    this.models = new Map(models.map((model) => [model.id, model]))
+    this.setModels(models)
+    // Settles once `setModels()` has the first list, for a session that starts without one.
+    this.modelsReady = modelsReady
     this.runTurn = runTurn
     this.store = store
     this.preferred = preferred
     // With ATool's own provider, a chosen model must not become plain `codex`'s default.
     this.ownDefaults = ownDefaults
+    // Codex's app reads the default model from the settings and shows its own models first.
+    this.inApp = inApp
     this.onChosen = onChosen
     this.configFile = configFile
     this.threads = new Map()
     this.waiting = new Map()
     this.own = new Map()
     this.nextId = 1
+  }
+
+  setModels(models) {
+    this.models = new Map(models.map((model) => [model.id, model]))
   }
 
   toClient(message) {
@@ -172,11 +222,43 @@ export class CodexAntigravityProxy {
       case "model/list":
         this.waiting.set(message.id, { kind: "models", first: !params.cursor })
         break
+      case "config/read":
+        if (this.inApp && this.preferred.model) this.waiting.set(message.id, { kind: "config" })
+        break
       case "thread/start":
       case "thread/resume":
-      case "thread/fork":
         this.openThread(message, params)
         return
+      case "thread/fork":
+        void this.reply(message.id, () => this.fork(message, params))
+        return
+      case "thread/revert":
+        if (this.store.read(params.threadId).turns.length > 0) {
+          void this.reply(message.id, () => this.revert(params))
+          return
+        }
+        break
+      case "thread/items/list":
+      case "thread/items/read": {
+        const items = this.ownItems(params.threadId, params.turnId)
+        if (items) {
+          this.toClient({ id: message.id, result: itemsPage(message.method, params, items) })
+          return
+        }
+        break
+      }
+      case "thread/queue/add":
+      case "thread/queue/list":
+      case "thread/queue/update":
+      case "thread/queue/delete":
+      case "thread/queue/reorder":
+      case "thread/queue/start":
+        // Codex would start a queued message at once, because it does not know of these turns.
+        if (thread && (thread.model || thread.queue.length > 0)) {
+          this.useQueue(message, params, thread)
+          return
+        }
+        break
       case "thread/read":
         this.waiting.set(message.id, { kind: "read" })
         break
@@ -207,6 +289,13 @@ export class CodexAntigravityProxy {
           return
         }
         break
+      case "turn/settings/update":
+        if (thread?.turn && thread.turn.id === params.turnId) {
+          // The agent keeps its model until the turn ends.
+          this.toClient({ id: message.id, result: { status: "targetUnavailable" } })
+          return
+        }
+        break
       case "turn/interrupt":
         if (thread?.turn && (!params.turnId || thread.turn.id === params.turnId)) {
           thread.turn.abort.abort()
@@ -222,11 +311,136 @@ export class CodexAntigravityProxy {
     this.sendServerRaw(raw)
   }
 
-  openThread(message, params) {
+  /** Answers a request with what `task` returns, or with its error. */
+  async reply(id, task) {
+    try {
+      const result = await task()
+      if (result) this.toClient({ id, result })
+    } catch (error) {
+      this.toClient({ id, error: { code: -32600, message: error instanceof Error ? error.message : String(error) } })
+    }
+  }
+
+  openThread(message, params, kept) {
     const requested = params.model ?? (message.method === "thread/start" ? this.preferred.model : undefined)
     const own = this.models.has(requested) ? requested : null
-    this.waiting.set(message.id, { kind: "open", own, effort: this.preferred.effort, fork: message.method === "thread/fork" ? params.threadId : "" })
-    this.toServer(this.models.has(params.model) ? { ...message, params: { ...params, model: null } } : message)
+    this.waiting.set(message.id, { kind: "open", own, effort: this.preferred.effort, isNew: message.method === "thread/start", kept })
+    this.toServer({ ...message, params: this.models.has(params.model) ? { ...params, model: null } : params })
+  }
+
+  // --- History that Codex does not have ---------------------------------------
+
+  ownItems(threadId, turnId) {
+    if (!turnId) return undefined
+    const running = this.threads.get(threadId)?.turn
+    return running?.id === turnId ? running.items : this.store.read(threadId).turns.find((turn) => turn.id === turnId)?.items
+  }
+
+  /** Codex's own turns, oldest first. */
+  async codexTurns(threadId, itemsView) {
+    const { data } = await this.ask(this.toServer, "thread/turns/list", { threadId, limit: 100, sortDirection: "desc", itemsView })
+    return data.reverse()
+  }
+
+  /** Splits a thread at one turn: which stored turns come before it, and where Codex has to cut. */
+  async cutAt(threadId, turnId, included) {
+    const { turns } = this.store.read(threadId)
+    const native = await this.codexTurns(threadId, "notLoaded")
+    const index = turns.findIndex((turn) => turn.id === turnId)
+    if (index >= 0) {
+      const next = native.find((turn) => (turn.startedAt ?? 0) >= turns[index].startedAt)
+      return { kept: turns.slice(0, index + (included ? 1 : 0)), next: next?.id }
+    }
+    const at = native.findIndex((turn) => turn.id === turnId)
+    const limit = native[included ? at + 1 : at]?.startedAt ?? Infinity
+    return { kept: turns.filter((turn) => turn.startedAt < limit), next: included ? native[at + 1]?.id : turnId }
+  }
+
+  async revert({ threadId, beforeTurnId }) {
+    const { kept, next } = await this.cutAt(threadId, beforeTurnId, false)
+    const result = next
+      ? await this.ask(this.toServer, "thread/revert", { threadId, beforeTurnId: next })
+      : { ...(await this.ask(this.toServer, "thread/read", { threadId, includeTurns: false })), turnsBackwardsCursor: null, itemsBackwardsCursor: null }
+    this.store.write(threadId, { ...this.store.read(threadId), turns: kept })
+    const thread = this.threads.get(threadId)
+    if (thread) {
+      // The agent also remembers what was removed, so it starts over with the rest.
+      Object.assign(thread, { history: [], seen: 0, loaded: false, epoch: thread.epoch + 1 })
+      if (thread.model) result.thread.model = thread.model
+    }
+    if (!next) this.notify("thread/reverted", { threadId })
+    return result
+  }
+
+  async fork(message, params) {
+    const stored = this.store.read(params.threadId)
+    if (stored.turns.length === 0) return this.openThread(message, params)
+    const { lastTurnId, beforeTurnId, ...rest } = params
+    if (!lastTurnId && !beforeTurnId) return this.openThread(message, params, stored)
+    const { kept, next } = await this.cutAt(params.threadId, lastTurnId ?? beforeTurnId, Boolean(lastTurnId))
+    this.openThread(message, next ? { ...rest, beforeTurnId: next } : rest, { ...stored, turns: kept })
+  }
+
+  /** What was said before this app-server started. Codex only sends it in pages. */
+  async loadHistory(thread) {
+    if (thread.loaded) return
+    thread.loaded = true
+    const native = await this.codexTurns(thread.id, "full").catch(() => [])
+    thread.history = []
+    const turns = [...native, ...this.store.read(thread.id).turns].sort((a, b) => (a.startedAt ?? 0) - (b.startedAt ?? 0))
+    for (const turn of turns) for (const item of turn.items ?? []) this.remember(thread, item)
+  }
+
+  // --- Messages waiting for a turn to end -------------------------------------
+
+  useQueue(message, params, thread) {
+    const { queue } = thread
+    const at = queue.findIndex((item) => item.id === params.queuedSubmissionId)
+    const done = (result, changed = true) => {
+      this.toClient({ id: message.id, result })
+      if (changed) this.notify("thread/queue/changed", { threadId: thread.id })
+    }
+    const action = message.method.slice("thread/queue/".length)
+    if (action === "list") return done({ data: params.cursor ? [] : queue, nextCursor: null }, false)
+    if (action === "add") {
+      const added = {
+        id: crypto.randomUUID(),
+        input: params.input,
+        clientUserMessageId: params.clientUserMessageId,
+        responsesapiClientMetadata: params.responsesapiClientMetadata ?? null,
+      }
+      queue.push(added)
+      done({ queuedSubmission: added })
+      return this.startQueued(thread)
+    }
+    if (action === "delete") {
+      if (at >= 0) queue.splice(at, 1)
+      return done({ deleted: at >= 0 }, at >= 0)
+    }
+    if (action === "reorder") {
+      const place = (item) => (params.queuedSubmissionIds.includes(item.id) ? params.queuedSubmissionIds.indexOf(item.id) : Infinity)
+      queue.sort((a, b) => place(a) - place(b) || 0)
+      return done({})
+    }
+    const index = params.queuedSubmissionId ? at : 0
+    const problem = !queue[index] ? "That message is no longer waiting." : action === "start" && (thread.turn || thread.codexBusy) ? "A turn is still running." : ""
+    if (problem) return this.toClient({ id: message.id, error: { code: -32600, message: problem } })
+    if (action === "update") {
+      queue[index] = { ...queue[index], input: params.input, responsesapiClientMetadata: params.responsesapiClientMetadata ?? null }
+      return done({ queuedSubmission: queue[index] })
+    }
+    this.startQueued(thread, index, message.id)
+  }
+
+  startQueued(thread, index = 0, requestId) {
+    if (thread.turn || thread.codexBusy || !thread.queue[index]) return
+    const [{ input, clientUserMessageId }] = thread.queue.splice(index, 1)
+    this.notify("thread/queue/changed", { threadId: thread.id })
+    const params = { threadId: thread.id, input, clientUserMessageId }
+    if (thread.model) void this.startTurn(requestId, thread, params)
+    // One of Codex's own models was chosen meanwhile.
+    else if (requestId === undefined) this.ask(this.toServer, "turn/start", params).catch(() => {})
+    else void this.reply(requestId, () => this.ask(this.toServer, "turn/start", params))
   }
 
   applySettings(thread, params) {
@@ -262,6 +476,11 @@ export class CodexAntigravityProxy {
     const isEffort = (edit) => /(^|\.)model_reasoning_effort$/.test(edit.keyPath)
     const chosen = edits.find(isModel)
     const own = this.models.has(chosen?.value)
+    if (chosen && !own && !this.ownDefaults && this.preferred.model) {
+      // One of Codex's own models is the default again.
+      this.preferred = {}
+      this.onChosen(this.preferred)
+    }
     if (!edits.some((edit) => isModel(edit) || isEffort(edit)) || !(this.ownDefaults || own)) return false
     if (chosen?.value) {
       this.preferred = { model: chosen.value, effort: edits.find(isEffort)?.value ?? "" }
@@ -287,6 +506,13 @@ export class CodexAntigravityProxy {
     if (message.id !== undefined && !message.method) {
       const wait = this.waiting.get(message.id)
       this.waiting.delete(message.id)
+      if (wait?.kind === "models" && this.modelsReady) {
+        void this.modelsReady.then(() => {
+          if (message.result) this.patchResult(wait, message.result)
+          this.toClient(message)
+        })
+        return
+      }
       if (wait && message.result && this.patchResult(wait, message.result)) {
         this.toClient(message)
         return
@@ -303,6 +529,12 @@ export class CodexAntigravityProxy {
       }
     } else if (message.method === "item/completed") {
       this.remember(this.threads.get(message.params.threadId), message.params.item)
+    } else if (message.method === "turn/started" || message.method === "turn/completed") {
+      const thread = this.threads.get(message.params.threadId)
+      if (thread) {
+        thread.codexBusy = message.method === "turn/started"
+        if (!thread.codexBusy && message.params.turn?.status === "completed" && thread.queue.length > 0) setImmediate(() => this.startQueued(thread))
+      }
     }
     this.sendClientRaw(raw)
   }
@@ -312,7 +544,14 @@ export class CodexAntigravityProxy {
       if (!wait.first || !Array.isArray(result.data)) return false
       const template = result.data.find((model) => !model.hidden) ?? result.data[0]
       if (!template) return false
-      result.data = [...[...this.models.values()].map((model) => this.describeModel(model, template)), ...result.data]
+      const own = [...this.models.values()].map((model) => this.describeModel(model, template))
+      result.data = this.inApp ? [...result.data, ...own] : [...own, ...result.data]
+      return true
+    }
+    if (wait.kind === "config") {
+      if (!result.config || !this.models.has(this.preferred.model)) return false
+      result.config.model = this.preferred.model
+      if (this.preferred.effort) result.config.model_reasoning_effort = this.preferred.effort
       return true
     }
     if (wait.kind === "read") return this.addStoredTurns(result.thread)
@@ -329,7 +568,9 @@ export class CodexAntigravityProxy {
   }
 
   describeModel(model, template) {
-    const efforts = model.variants.length > 0 ? model.variants : ["medium"]
+    const known = model.variants.filter((effort) => EFFORTS.has(effort))
+    const efforts = known.length > 0 ? known : ["medium"]
+    const group = model.group ?? "Antigravity"
     return {
       ...template,
       id: model.id,
@@ -337,8 +578,9 @@ export class CodexAntigravityProxy {
       upgrade: null,
       upgradeInfo: null,
       availabilityNux: null,
-      displayName: `Antigravity · ${model.name}`,
-      description: "Runs in the Antigravity CLI with its own tools",
+      // The app's narrow menu cuts the end of a long name.
+      displayName: this.inApp ? `${model.name} · ${group}` : `${group} · ${model.name}`,
+      description: model.runner ? `Runs in ${model.runner} with its own tools` : "Runs in the Antigravity CLI with its own tools",
       modelSpecialty: null,
       hidden: false,
       supportedReasoningEfforts: efforts.map((effort) => ({ reasoningEffort: effort, description: EFFORT_TEXT[effort] ?? effort })),
@@ -364,6 +606,8 @@ export class CodexAntigravityProxy {
   }
 
   threadOpened(wait, result) {
+    if (result.thread.ephemeral) this.store.keepInMemory(result.thread.id)
+    if (wait.kept) this.store.write(result.thread.id, wait.kept)
     const stored = this.store.read(result.thread.id)
     const own = wait.own ?? (this.models.has(stored.model) ? stored.model : null)
     const thread = {
@@ -380,6 +624,10 @@ export class CodexAntigravityProxy {
       seen: 0,
       total: 0,
       turn: null,
+      queue: [],
+      codexBusy: false,
+      epoch: 0,
+      loaded: wait.isNew || result.thread.historyMode !== "paginated",
     }
     this.threads.set(thread.id, thread)
     this.addStoredTurns(result.thread)
@@ -429,12 +677,12 @@ export class CodexAntigravityProxy {
 
   async startTurn(requestId, thread, params) {
     if (thread.turn) {
-      this.toClient({ id: requestId, error: { code: -32600, message: "Antigravity is still answering in this session." } })
+      if (requestId !== undefined) this.toClient({ id: requestId, error: { code: -32600, message: `${runnerName(this.models.get(thread.model))} is still answering in this session.` } })
       return
     }
     const model = this.models.get(thread.model)
     const startedMs = Date.now()
-    const turn = { id: crypto.randomUUID(), abort: new AbortController(), steered: [], items: [], open: new Map() }
+    const turn = { id: crypto.randomUUID(), abort: new AbortController(), steered: [], items: [], open: new Map(), early: new Map(), runner: runnerName(model) }
     thread.turn = turn
     const view = (extra) => ({
       id: turn.id,
@@ -449,7 +697,7 @@ export class CodexAntigravityProxy {
       durationMs: null,
       ...extra,
     })
-    this.toClient({ id: requestId, result: { turn: view({ startedAt: null }) } })
+    if (requestId !== undefined) this.toClient({ id: requestId, result: { turn: view({ startedAt: null }) } })
     this.notify("thread/status/changed", { threadId: thread.id, status: { type: "active", activeFlags: [] } })
     this.notify("turn/started", { threadId: thread.id, turn: view() })
 
@@ -457,6 +705,7 @@ export class CodexAntigravityProxy {
     let error = null
     let next = params
     try {
+      await this.loadHistory(thread)
       while (next) {
         await this.prompt(thread, turn, model, next)
         if (turn.abort.signal.aborted) break
@@ -481,6 +730,8 @@ export class CodexAntigravityProxy {
     this.notify("thread/status/changed", { threadId: thread.id, status: { type: "idle" } })
     const answer = turn.items.findLast((item) => item.type === "agentMessage")
     this.notify("turn/completed", { threadId: thread.id, turn: view({ ...done, items: answer ? [answer] : [], itemsView: "summary" }) })
+    // After a stop, the waiting messages stay until the user sends them.
+    if (status === "completed") this.startQueued(thread)
   }
 
   async prompt(thread, turn, model, params) {
@@ -495,33 +746,40 @@ export class CodexAntigravityProxy {
     const result = await this.runTurn({
       entry: model,
       cwd: thread.cwd,
-      sessionKey: thread.id,
+      sessionKey: `${thread.id}:${thread.epoch}`,
       mode: readOnly ? "plan" : "default",
       effort: thread.effort,
+      fullAccess: !readOnly && thread.approvalPolicy === "never" && thread.sandbox?.type === "dangerFullAccess",
       signal: turn.abort.signal,
-      // agy keeps its own conversation; it only needs what other models said since.
+      // The agent keeps its own conversation; it only needs what other models said since.
       messages: (continues) => [...thread.history.slice(continues ? thread.seen : 0), { role: "user", content }],
       onUpdate: (update) => this.onUpdate(thread, turn, update),
       onPermission: (request) => this.onPermission(thread, turn, request, readOnly),
     })
+    if (turn.declined && !turn.message && thread.approvalPolicy === "never" && !turn.abort.signal.aborted) {
+      // Nobody was asked, so say why it ended.
+      const text = `${turn.runner} runs outside Codex's sandbox, so in this session it may not change files or run commands. Choose a permission mode that asks, or full access.`
+      this.onUpdate(thread, turn, { sessionUpdate: "agent_message_chunk", content: { type: "text", text } })
+    }
     this.closeText(thread, turn, turn.steered.length > 0 ? "commentary" : "final_answer")
     thread.history.push({ role: "user", content: contentText(content) })
     const reply = turn.items.filter((item) => item.type === "agentMessage").at(-1)?.text
     if (reply) thread.history.push({ role: "assistant", content: reply })
     thread.seen = thread.history.length
-    if (result?.usage) this.reportUsage(thread, turn, model, result.usage)
+    if (result?.usage) this.reportUsage(thread, turn, model, result)
   }
 
-  reportUsage(thread, turn, model, usage) {
+  reportUsage(thread, turn, model, { usage, contextUsed }) {
     const last = {
-      totalTokens: usage.total_tokens,
+      // Codex shows this as the context in use. A turn with tools adds up more than that.
+      totalTokens: contextUsed ?? usage.total_tokens,
       inputTokens: usage.prompt_tokens,
       cachedInputTokens: usage.prompt_tokens_details?.cached_tokens ?? 0,
       cacheWriteInputTokens: 0,
       outputTokens: usage.completion_tokens,
       reasoningOutputTokens: usage.completion_tokens_details?.reasoning_tokens ?? 0,
     }
-    thread.total += last.totalTokens
+    thread.total += usage.total_tokens
     this.notify("thread/tokenUsage/updated", {
       threadId: thread.id,
       turnId: turn.id,
@@ -610,7 +868,12 @@ export class CodexAntigravityProxy {
       const id = update.toolCallId
       if (!turn.open.has(id)) {
         if (turn.items.some((item) => item.id === id)) return
-        const item = this.toolItem(thread, update)
+        // OpenCode announces a tool before the model has written what to do with it.
+        const { cwd, ...input } = update.rawInput ?? update.args ?? {}
+        const known = { ...turn.early.get(id), ...update }
+        turn.early.set(id, known)
+        if (update.status === "pending" && turn.runner === "OpenCode" && Object.keys(input).length === 0) return
+        const item = this.toolItem(thread, known, turn.runner)
         turn.open.set(id, item)
         // An edit is shown once its real changes are known.
         if (item.type !== "fileChange") this.startItem(thread, turn, item)
@@ -619,7 +882,7 @@ export class CodexAntigravityProxy {
     }
   }
 
-  toolItem(thread, call) {
+  toolItem(thread, call, runner) {
     const id = call.toolCallId
     const input = call.rawInput ?? call.args ?? {}
     const title = String(call.title || call.name || "tool")
@@ -628,9 +891,9 @@ export class CodexAntigravityProxy {
       return { type: "fileChange", id, changes: [], status: "inProgress" }
     }
     const actions = {
-      execute: () => ({ type: "unknown", command: String(input.CommandLine ?? title) }),
+      execute: () => ({ type: "unknown", command: String(input.CommandLine ?? input.command ?? title) }),
       read: () => location && { type: "read", command: title, name: path.basename(location), path: location },
-      search: () => ({ type: "search", command: title, query: input.Query ?? input.Pattern ?? title, path: location ?? null }),
+      search: () => ({ type: "search", command: title, query: input.Query ?? input.Pattern ?? input.pattern ?? title, path: location ?? null }),
     }
     const action = actions[call.kind]?.()
     if (action) {
@@ -653,7 +916,7 @@ export class CodexAntigravityProxy {
     return {
       type: "dynamicToolCall",
       id,
-      namespace: "antigravity",
+      namespace: runner.toLowerCase(),
       tool: String(call.name || title),
       arguments: input,
       status: "inProgress",
@@ -670,21 +933,17 @@ export class CodexAntigravityProxy {
     const content = Array.isArray(update.content) ? update.content : []
     const text = content.map((part) => part?.content?.text ?? "").join("\n")
     if (item.type === "fileChange") {
-      item.changes = content
-        .filter((part) => part?.type === "diff")
-        .map((part) => {
-          const file = process.platform === "win32" ? part.path.replace(/^\/(?=[a-z]:)/i, "") : part.path
-          return part.oldText
-            ? { path: path.normalize(file), kind: { type: "update", move_path: null }, diff: unifiedDiff(part.oldText, part.newText) }
-            : { path: path.normalize(file), kind: { type: "add" }, diff: String(part.newText ?? "") }
-        })
+      const changes = fileChanges(content)
+      if (changes.length > 0) item.changes = changes
+      else if (item.changes.length === 0) item.changes = writtenFile(turn.early.get(id))
       item.status = ok ? "completed" : turn.declined === id ? "declined" : "failed"
-      if (item.changes.length > 0) this.addItem(thread, turn, item)
+      if (item.startedAtMs) this.completeItem(thread, turn, item)
+      else if (item.changes.length > 0) this.addItem(thread, turn, item)
       return
     }
     item.durationMs = Date.now() - (item.startedAtMs ?? Date.now())
     if (item.type === "commandExecution") {
-      item.exitCode = update.rawOutput?.exit_code ?? (ok ? 0 : 1)
+      item.exitCode = update.rawOutput?.exit_code ?? update.rawOutput?.metadata?.exit ?? (ok ? 0 : 1)
       item.aggregatedOutput = text.replace(/^Command exited with code \d+\.\s*(Command output:\r?\n)?/, "")
       item.status = turn.declined === id ? "declined" : ok ? "completed" : "failed"
     } else {
@@ -710,17 +969,24 @@ export class CodexAntigravityProxy {
       return !readOnly && thread.sandbox?.type === "dangerFullAccess"
     }
     const base = { threadId: thread.id, turnId: turn.id, itemId: toolCall.toolCallId, startedAtMs: Date.now() }
-    const command = String(toolCall.rawInput?.CommandLine ?? toolCall.title ?? toolCall.name ?? "tool")
+    // The app shows the changes of the edit it asks about.
+    const edit = turn.open.get(toolCall.toolCallId)
+    const changes = isEdit ? fileChanges(Array.isArray(toolCall.content) ? toolCall.content : []) : []
+    if (edit?.type === "fileChange" && changes.length > 0) {
+      edit.changes = changes
+      if (!edit.startedAtMs) this.startItem(thread, turn, edit)
+    }
+    const command = String(toolCall.rawInput?.CommandLine ?? toolCall.rawInput?.command ?? toolCall.title ?? toolCall.name ?? "tool")
     const reply = await this.ask(
       this.toClient,
       isEdit ? "item/fileChange/requestApproval" : "item/commandExecution/requestApproval",
       isEdit
-        ? { ...base, reason: `Antigravity wants to change ${toolCall.locations?.[0]?.path ?? command}`, grantRoot: null }
+        ? { ...base, reason: `${turn.runner} wants to change ${toolCall.locations?.[0]?.path ?? command}`, grantRoot: null }
         : {
             ...base,
             kind: "command",
             environmentId: null,
-            reason: "Requested by Antigravity. It runs outside Codex's sandbox.",
+            reason: `Requested by ${turn.runner}. It runs outside Codex's sandbox.`,
             command,
             cwd: thread.cwd,
             commandActions: [{ type: "unknown", command }],

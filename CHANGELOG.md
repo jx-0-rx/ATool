@@ -2,6 +2,48 @@
 
 All notable changes to ATool are documented in this file.
 
+## [0.6.4] - 2026-12-27
+
+### Added
+
+- **`/use` in Claude Code, the Claude app and Remote Control: OpenCode's and Antigravity's models in a Claude conversation.** `/use` offers models to tap, and the Claude app gets a model menu above the message box. You stay signed in to claude.ai, nothing listens on a port, and each model knows what was said before.
+  - They follow the permission mode: before a model edits files or runs commands, you are asked in Claude's own dialog, also on the phone.
+  - Claude's own model menu cannot show them. `/use claude` goes back. Needs Claude Code 2.1.336 or later.
+- **Install directly from GitHub Releases, with more install options.** Every release attaches the installers and archives themselves: `install.cmd` (Windows one-click), `install-online.ps1`, `install-online.sh`, `atool-bootstrap.mjs`, `ATool.zip`, `ATool.tar.gz` and `ATool-<tag>.sha256`. The website configurator adds a GitHub Releases (direct) method and installer option toggles (`--native-only`, `--with-codex-app`, `--no-reload`, `--no-cli-link`) next to transport, config directory, git clone and archive methods; the shell installers forward `ATOOL_NATIVE_ONLY=1`, `ATOOL_CODEX_APP=1`, `ATOOL_NO_RELOAD=1` and `ATOOL_NO_CLI_LINK=1`.
+- **ATool installs and runs without `agy`.** Node.js 18+ is the only hard requirement; `agy` is optional and only needed for Antigravity's own models in OpenCode, Claude Code and Codex. The installer, `atool check`/`status` and docs no longer present `agy` as a prerequisite, and `--with-codex-app` optionally adds ATool's models to the Codex app menu during install (Windows). Desktop apps (OpenCode Desktop, the Claude app, the Codex app and Antigravity 2.0/IDE) work without `agy`.
+- **Antigravity's and OpenCode's models in the Codex app's menu (Windows).** Run `atool connect codex-app` once and restart the app. They appear next to the ChatGPT models, including OpenCode's free ones, with your ChatGPT session as it is and without a local port. You can change model in the middle of a chat, and the next one knows what was said.
+  - They follow the app's permission mode. Editing or retrying a message, branching, and messages sent while a model works also behave as usual.
+  - They run in `agy` or OpenCode, outside Codex's sandbox. `atool disconnect codex-app` undoes it.
+- **`/use`: any OpenCode model in an Antigravity chat without leaving your Google account.** `/use` gives a short list and `/use all` every model, `/use 3 fix the bug` chooses one for that conversation and `/use google` goes back. Google's models, your sign-in and Remote Control stay as they are, and it opens no port.
+  - OpenCode runs the task with its own tools and permissions, in the same folder, and knows what was said before. Stopping in Antigravity also stops OpenCode.
+  - OpenCode's free models work here. On phones, the `/opencode-providers` widget now prepares a `/use` message.
+  - Known limit: the Antigravity Android app runs `/use` but does not draw the injected answer yet; Antigravity 2.0, the IDE and Remote web do.
+- **Every OpenCode provider in Antigravity.** The ATool Providers panel only offered OpenCode Go and Console. Its new **All providers** option shows the models of everything connected in OpenCode: Codex, Claude, API keys, local servers, and sign-ins such as GitHub Copilot, Bedrock or Vertex. Antigravity accepts 32 models at a time, so the panel groups them by provider, with search, and you choose which ones.
+  - Your Google models can be in the same list. They run in the Antigravity CLI (`agy`) with your Google account: they edit files without asking and do not run commands.
+  - Antigravity only accepts one HTTP address, so this option needs a server on this computer. ATool's plugin opens it with Antigravity, on `127.0.0.1` with a random key, and closes it with it. Google, OpenCode Go and OpenCode Console still work without it.
+  - Command: `atool gateway --connect-antigravity [--models LIST]`.
+- **Connect another provider**, in the same panel: every provider OpenCode knows, by API key or sign-in. It is saved in OpenCode and works in all the apps.
+- **Every OpenCode provider in `atool launch codex`**, along with Codex's own models. It only offered Antigravity and OpenCode Go. Add `--provider opencode-go` to keep connecting without a local port.
+
+### Changed
+
+- **Commands renamed from `/agy-*` to `/atool-*`, and the `Ctrl+P` palette group is now `ATool`.** New names: `/atool-mode`, `/atool-task`, `/atool-import`, `/atool-sync`, `/atool-usage`, `/atool-stats`, `/atool-status`, `/atool-reload`, `/atool-update`, `/atool-ui`, `/atool-providers`, `/atool-sidebar` and remote commands `/atool-direct`, `/atool-acp`, `/atool-toggle`, `/atool-task-plan`, `/atool-quota`. The old `/agy-*` TUI slash names remain aliases; remote/server commands use the new `/atool-*` names. Provider/model IDs (`antigravity/*`) are unchanged.
+- Codex sends the tools of its connected apps only when the model looks for them. In a test with one large app, a request went from 444 KB to 41 KB.
+- When a plan has run out, Antigravity shows it in about a second. Before, it retried for more than two minutes.
+- **OpenCode's free models are no longer listed in the gateway** (**All providers**, Claude Code and Codex). OpenCode's server now refuses them unless OpenCode itself runs the task, with a misleading "Free usage limit reached". Use `/use` in Antigravity and Claude Code, or `opencode-delegate` in Codex.
+- ATool starts OpenCode's service by itself when it is needed.
+
+### Fixed
+
+- `atool launch codex` saved the Antigravity answers of temporary Codex chats on disk.
+- **Codex models did not answer in an app that had MCP servers**, such as Claude Code: Codex refuses a whole request if a tool is named `mcp__...` or `exec_command`. ATool now renames those tools for Codex and restores the name in the answer.
+- **Programs installed with npm did not run from inside OpenCode on Windows**: delegating to Codex or Claude Code opened OpenCode again instead.
+- ATool used the older Codex that comes inside the Codex app even with a newer Codex CLI installed.
+- Claude could answer with OpenCode's own instructions and tools, and edit files in the wrong folder, if ATool's plugin was still loading. It now waits for the plugin and works in the folder of the calling app.
+- `atool <command> --help` ran the command instead of showing the help.
+- `--doctor` said that some connections were not available when they are.
+- **Antigravity's sign-in page opening again and again on Windows** when OpenCode had a project stored in WSL (`\\wsl.localhost\...`). Started from there, `agy` believed it was inside WSL and did not find the saved Google session. ATool now starts it from the user folder and passes the project separately. The same happened when OpenCode was started from a WSL terminal; ATool now removes WSL's variables.
+
 ## [0.6.3] - 2026-12-26
 
 ### Added

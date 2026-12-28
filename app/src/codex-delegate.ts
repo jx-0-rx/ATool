@@ -141,8 +141,6 @@ export function resolveCodexBinary(env: NodeJS.ProcessEnv = process.env): string
   if (override && isExecutable(override)) return override
   const fromEnv = env.CODEX_CLI_PATH?.trim()
   if (fromEnv && isExecutable(fromEnv)) return fromEnv
-  const fromConfig = codexCliPathFromConfig(env)
-  if (fromConfig) return fromConfig
   const names = process.platform === "win32" ? ["codex.exe", "codex.cmd", "codex.bat", "codex"] : ["codex"]
   const pathValue = env.PATH ?? env.Path ?? ""
   for (const dir of pathValue.split(path.delimiter).filter(Boolean)) {
@@ -151,6 +149,9 @@ export function resolveCodexBinary(env: NodeJS.ProcessEnv = process.env): string
       if (isExecutable(candidate)) return candidate
     }
   }
+  // The Codex app writes its own copy here, which can be older than the user's Codex CLI.
+  const fromConfig = codexCliPathFromConfig(env)
+  if (fromConfig) return fromConfig
   const fromStore = windowsStoreCodexPath()
   if (fromStore) return fromStore
   return process.platform === "win32" ? "codex.cmd" : "codex"

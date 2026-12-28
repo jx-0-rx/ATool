@@ -10,14 +10,16 @@
 // OpenAI `tool_calls` so Antigravity / Claude Code / Codex runs its own tools.
 
 import crypto from "node:crypto"
+import fs from "node:fs"
 import path from "node:path"
-import { readSseFrames, sendJson, writeChunk } from "./opencode-gateway-adapters.mjs"
-import { drained, responseFormatNote } from "./content-parts.mjs"
+import { answerStatus, readSseFrames, sendJson, writeChunk } from "./opencode-gateway-adapters.mjs"
+import { drained, responseFormatNote, textOf } from "./content-parts.mjs"
 
 // Time without any event from the session, not the length of the whole answer.
 const IDLE_TIMEOUT_MS = 180_000
 const SETUP_TIMEOUT_MS = 60_000
 const STEP_END_GRACE_MS = 2_000
+const PLUGIN_READY_MS = 20_000
 const EVENT_TYPES = [
   "session.text.delta",
   "session.reasoning.delta",
@@ -139,23 +141,42 @@ function extractErrorMessage(error) {
 }
 
 /**
+ * The project folder the calling app names in its own prompt. Agents such as Claude Agent
+ * tell the model the folder of the OpenCode session, so with any other one the model asks
+ * the app to edit files in the wrong place.
+ */
+export function callerDirectory(messages) {
+  const pattern =
+    /<cwd>\s*([^<\r\n]+?)\s*<\/cwd>|(?:command working directory|primary working directory|working directory|current directory):[ \t]*([^\r\n]+)/gi
+  for (const message of messages) {
+    if (message?.role === "assistant" || message?.role === "tool") continue
+    for (const match of textOf(message?.content).matchAll(pattern)) {
+      const folder = (match[1] || match[2]).trim().replace(/^[`"']|[`"']$/g, "")
+      // Network folders are left out: see agyProcessCwd().
+      if (!path.isAbsolute(folder) || /^[\\/]{2}/.test(folder)) continue
+      if (fs.statSync(folder, { throwIfNoEntry: false })?.isDirectory()) return folder
+    }
+  }
+  return undefined
+}
+
+/**
  * Run a single OpenAI `/v1/chat/completions` turn through OpenCode's session
  * engine using ATool's `gatewaySetContext` plugin RPC (`ctx.session.hook("context")`).
  *
- * Returns `{ handled: false }` when the running OpenCode server does not have
- * ATool's `gatewaySetContext` RPC registered (so the caller can fall back to
- * the legacy text-only session bridge).
+ * Without that RPC the model would answer with OpenCode's own prompt and tools, and
+ * could change files the calling app never approved, so the request fails instead.
  */
 export async function handleOpenCodeHarnessChat({ entry, body, res, service, signal, debug, env = process.env }) {
   const messages = Array.isArray(body?.messages) ? body.messages : []
   if (messages.length === 0) {
     sendJson(res, 400, { error: { message: "At least one message is required", type: "invalid_request_error" } })
-    return { handled: true }
+    return
   }
   const workdir =
     env.ATOOL_OPENCODE_GATEWAY_WORKDIR?.trim() && path.isAbsolute(env.ATOOL_OPENCODE_GATEWAY_WORKDIR.trim())
       ? env.ATOOL_OPENCODE_GATEWAY_WORKDIR.trim()
-      : process.cwd()
+      : callerDirectory(messages) || process.cwd()
 
   const work = new AbortController()
   const stopWork = () => work.abort()
@@ -217,27 +238,28 @@ export async function handleOpenCodeHarnessChat({ entry, body, res, service, sig
     const { tools, extraSystem } = mapToolsForPlugin(body)
     const formatNote = responseFormatNote(body?.response_format)
     if (formatNote) extraSystem.push(formatNote)
-    const rpcSet = await serviceJson(
-      service,
-      "POST",
-      `/api/rpc/antigravity-local/gatewaySetContext?${locationQuery}`,
-      { input: { sessionID, system: extraSystem, messages, tools, options: mapOptionsForPlugin(body) } },
-      combinedSignal,
-    )
-    if (!rpcSet.ok) {
-      if (rpcSet.status !== 404 && rpcSet.status !== 400 && rpcSet.status !== 501) {
-        throw new Error(`gatewaySetContext failed (${rpcSet.status}): ${String(rpcSet.text || "").slice(0, 240)}`)
+    const context = { input: { sessionID, system: extraSystem, messages, tools, options: mapOptionsForPlugin(body) } }
+    const deadline = Date.now() + PLUGIN_READY_MS
+    for (;;) {
+      const rpcSet = await serviceJson(
+        service,
+        "POST",
+        `/api/rpc/antigravity-local/gatewaySetContext?${locationQuery}`,
+        context,
+        combinedSignal,
+      )
+      if (rpcSet.ok) break
+      const missing = rpcSet.status === 404 || rpcSet.status === 501 || String(rpcSet.text).includes("rpc.unavailable")
+      if (!missing) throw new Error(`gatewaySetContext failed (${rpcSet.status}): ${String(rpcSet.text || "").slice(0, 240)}`)
+      // OpenCode loads its plugins the first time a folder is used, just after the session exists.
+      if (rpcSet.status !== 400 || Date.now() > deadline) {
+        throw Object.assign(new Error("OpenCode has not loaded ATool's plugin. Restart OpenCode and try again."), { status: 400 })
       }
-      debug?.("opencode-harness rpc unavailable, falling back", {
-        status: rpcSet.status,
-        detail: String(rpcSet.text || "").slice(0, 200),
-      })
-      await removeSession()
-      return { handled: false }
+      await new Promise((resolve) => setTimeout(resolve, 250))
     }
   } catch (error) {
     await removeSession()
-    if (signal?.aborted) return { handled: true }
+    if (signal?.aborted) return
     throw error
   }
   clearTimeout(idleTimer)
@@ -484,7 +506,7 @@ export async function handleOpenCodeHarnessChat({ entry, body, res, service, sig
       }
     }
 
-    if (signal?.aborted || res.writableEnded || res.destroyed) return { handled: true }
+    if (signal?.aborted || res.writableEnded || res.destroyed) return
     const finishReason = mapFinishReason(finishRaw, toolOrder.length > 0)
     if (streaming) {
       if (!res.headersSent) {
@@ -504,7 +526,7 @@ export async function handleOpenCodeHarnessChat({ entry, body, res, service, sig
       })
       writeChunk(res, "[DONE]")
       res.end()
-      return { handled: true }
+      return
     }
     if (message.tool_calls && !message.content) message.content = null
     sendJson(res, 200, {
@@ -515,9 +537,9 @@ export async function handleOpenCodeHarnessChat({ entry, body, res, service, sig
       choices: [{ index: 0, message, finish_reason: finishReason }],
       usage,
     })
-    return { handled: true }
+    return
   } catch (error) {
-    if (signal?.aborted || res.writableEnded || res.destroyed) return { handled: true }
+    if (signal?.aborted || res.writableEnded || res.destroyed) return
     const text = error instanceof Error ? error.message : String(error)
     debug?.("opencode-harness error", { model: entry.id, error: text })
     const payload = {
@@ -527,13 +549,12 @@ export async function handleOpenCodeHarnessChat({ entry, body, res, service, sig
       },
     }
     if (!res.headersSent) {
-      sendJson(res, 502, payload)
-      return { handled: true }
+      sendJson(res, answerStatus(502, text), payload)
+      return
     }
     writeChunk(res, payload)
     writeChunk(res, "[DONE]")
     res.end()
-    return { handled: true }
   } finally {
     clearInterval(keepAlive)
     combinedSignal.removeEventListener("abort", onAbort)

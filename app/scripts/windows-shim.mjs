@@ -42,11 +42,22 @@ function locateOnPath(command, env, cwd) {
   return command
 }
 
-function nodeTarget(script, args) {
-  return { command: process.execPath, args: [script, ...args] }
+/** Inside OpenCode this process is opencode.exe, which would open OpenCode instead of the script. */
+function nodeBinary(env) {
+  if (/^node(?:\.exe)?$/i.test(path.basename(process.execPath))) return process.execPath
+  const programs = env?.ProgramFiles || process.env.ProgramFiles
+  const found = [...pathDirs(env), ...pathDirs(process.env), ...(programs ? [path.join(programs, "nodejs")] : [])]
+    .map((dir) => path.join(dir, "node.exe"))
+    .find(isFile)
+  if (!found) throw new Error("Node.js was not found. Install Node.js 18 or newer, which this program needs to run.")
+  return found
 }
 
-function parseShim(file, args, depth) {
+function nodeTarget(script, args, env) {
+  return { command: nodeBinary(env), args: [script, ...args] }
+}
+
+function parseShim(file, args, depth, env) {
   let text
   try {
     text = fs.readFileSync(file, "utf8")
@@ -77,12 +88,12 @@ function parseShim(file, args, depth) {
       /\.(?:js|cjs|mjs)$/i.test(quoted[1])
     ) {
       const script = path.isAbsolute(quoted[1]) ? quoted[1] : path.resolve(dir, quoted[1])
-      if (isFile(script)) return nodeTarget(script, args)
+      if (isFile(script)) return nodeTarget(script, args, env)
     }
     const unquoted = /^@?node(?:\.exe)?\s+["']?([^"'\s]+\.(?:js|cjs|mjs))["']?\s+%\*/i.exec(line)
     if (unquoted) {
       const script = path.isAbsolute(unquoted[1]) ? unquoted[1] : path.resolve(dir, unquoted[1])
-      if (isFile(script)) return nodeTarget(script, args)
+      if (isFile(script)) return nodeTarget(script, args, env)
     }
     if (/%\*|%~/.test(line) && quoted.length > 0) {
       for (const token of quoted) {
@@ -97,9 +108,9 @@ function parseShim(file, args, depth) {
     // That is the interpreter, never the target.
     if (/^node\.exe$/i.test(path.basename(candidate))) continue
     if (/\.(?:exe|com)$/i.test(candidate)) return { command: candidate, args }
-    if (/\.(?:js|cjs|mjs)$/i.test(candidate)) return nodeTarget(candidate, args)
+    if (/\.(?:js|cjs|mjs)$/i.test(candidate)) return nodeTarget(candidate, args, env)
     if (/\.(?:cmd|bat)$/i.test(candidate) && depth < 4) {
-      const nested = parseShim(candidate, args, depth + 1)
+      const nested = parseShim(candidate, args, depth + 1, env)
       if (nested) return nested
     }
   }
@@ -119,7 +130,7 @@ export function resolveSpawnTarget(command, args = [], options = {}) {
   file = locateOnPath(file, env, options.cwd)
   if (!/\.(?:cmd|bat)$/i.test(file)) return { command: file, args }
   if (!isFile(file)) return { command: file, args }
-  const target = parseShim(file, args, 0)
+  const target = parseShim(file, args, 0, env)
   if (target) return target
   throw new Error(
     `Cannot start "${file}" safely: ATool could not resolve the batch file to an executable or Node script. ` +

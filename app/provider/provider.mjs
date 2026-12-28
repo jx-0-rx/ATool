@@ -38764,10 +38764,17 @@ function locateOnPath(command, env, cwd) {
   }
   return command;
 }
-function nodeTarget(script, args2) {
-  return { command: process.execPath, args: [script, ...args2] };
+function nodeBinary(env) {
+  if (/^node(?:\.exe)?$/i.test(path4.basename(process.execPath))) return process.execPath;
+  const programs = env?.ProgramFiles || process.env.ProgramFiles;
+  const found = [...pathDirs(env), ...pathDirs(process.env), ...programs ? [path4.join(programs, "nodejs")] : []].map((dir) => path4.join(dir, "node.exe")).find(isFile);
+  if (!found) throw new Error("Node.js was not found. Install Node.js 18 or newer, which this program needs to run.");
+  return found;
 }
-function parseShim(file2, args2, depth) {
+function nodeTarget(script, args2, env) {
+  return { command: nodeBinary(env), args: [script, ...args2] };
+}
+function parseShim(file2, args2, depth, env) {
   let text2;
   try {
     text2 = fs4.readFileSync(file2, "utf8");
@@ -38792,12 +38799,12 @@ function parseShim(file2, args2, depth) {
     const quoted = [...line.matchAll(/"([^"]+)"/g)].map((match9) => match9[1].trim()).filter(Boolean);
     if (quoted.length >= 2 && /^node(?:\.exe)?$/i.test(path4.basename(quoted[0])) && /\.(?:js|cjs|mjs)$/i.test(quoted[1])) {
       const script = path4.isAbsolute(quoted[1]) ? quoted[1] : path4.resolve(dir, quoted[1]);
-      if (isFile(script)) return nodeTarget(script, args2);
+      if (isFile(script)) return nodeTarget(script, args2, env);
     }
     const unquoted = /^@?node(?:\.exe)?\s+["']?([^"'\s]+\.(?:js|cjs|mjs))["']?\s+%\*/i.exec(line);
     if (unquoted) {
       const script = path4.isAbsolute(unquoted[1]) ? unquoted[1] : path4.resolve(dir, unquoted[1]);
-      if (isFile(script)) return nodeTarget(script, args2);
+      if (isFile(script)) return nodeTarget(script, args2, env);
     }
     if (/%\*|%~/.test(line) && quoted.length > 0) {
       for (const token of quoted) {
@@ -38810,9 +38817,9 @@ function parseShim(file2, args2, depth) {
     if (!isFile(candidate)) continue;
     if (/^node\.exe$/i.test(path4.basename(candidate))) continue;
     if (/\.(?:exe|com)$/i.test(candidate)) return { command: candidate, args: args2 };
-    if (/\.(?:js|cjs|mjs)$/i.test(candidate)) return nodeTarget(candidate, args2);
+    if (/\.(?:js|cjs|mjs)$/i.test(candidate)) return nodeTarget(candidate, args2, env);
     if (/\.(?:cmd|bat)$/i.test(candidate) && depth < 4) {
-      const nested = parseShim(candidate, args2, depth + 1);
+      const nested = parseShim(candidate, args2, depth + 1, env);
       if (nested) return nested;
     }
   }
@@ -38825,7 +38832,7 @@ function resolveSpawnTarget(command, args2 = [], options3 = {}) {
   file2 = locateOnPath(file2, env, options3.cwd);
   if (!/\.(?:cmd|bat)$/i.test(file2)) return { command: file2, args: args2 };
   if (!isFile(file2)) return { command: file2, args: args2 };
-  const target = parseShim(file2, args2, 0);
+  const target = parseShim(file2, args2, 0, env);
   if (target) return target;
   throw new Error(
     `Cannot start "${file2}" safely: ATool could not resolve the batch file to an executable or Node script. Set ATOOL_CODEX_BIN / ATOOL_CLAUDE_BIN / ATOOL_OPENCODE_BIN / AGY_BIN to the real executable instead.`
@@ -40175,7 +40182,7 @@ function selectDirectCodec(modelID, info) {
 function unsupportedDirectModelError(modelID) {
   return new PromiseAIError({
     reason: new PromiseAIError.Unsupported({
-      message: `Direct mode does not support model "${modelID}" (available families: Gemini, Claude, and GPT/OpenAI from Antigravity). Switch to ACP mode (/agy-mode) or use a supported model.`,
+      message: `Direct mode does not support model "${modelID}" (available families: Gemini, Claude, and GPT/OpenAI from Antigravity). Switch to ACP mode (/atool-mode) or use a supported model.`,
       operation: "streamGenerateContent"
     })
   });

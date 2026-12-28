@@ -202,7 +202,7 @@ try {
 
   // Sign-in: declined, tampered identity, remote override, then approved.
   assert.match(await command(["--chatgpt-status"]), /not connected/)
-  assert.match(await command(["--provider", "chatgpt", "--list-models"], 1), /--chatgpt-login/)
+  assert.match(await command(["--provider", "chatgpt", "--list-models"], 1), /atool login chatgpt/)
   const declined = await login({ error: "access_denied" })
   assert.equal(declined.status, 1)
   assert.match(declined.output, /declined/)

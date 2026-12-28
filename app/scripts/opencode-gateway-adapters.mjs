@@ -770,6 +770,12 @@ export function writeChunk(res, payload) {
   return res.write(`data: ${typeof payload === "string" ? payload : JSON.stringify(payload)}\n\n`)
 }
 
+/** A spent plan answers 402: apps repeat a 429 or a 5xx for minutes, and here that cannot help. */
+export function answerStatus(status, text) {
+  const spent = /usage limit reached|UsageLimitError|insufficient[_ ](quota|balance|credits|funds)/i.test(String(text))
+  return spent && (status === 429 || status >= 500) ? 402 : status
+}
+
 function upstreamErrorMessage(text) {
   const parsed = parseJsonSafe(text)
   const message = parsed?.error?.message || parsed?.message
@@ -1053,11 +1059,11 @@ export async function relayUpstreamResponse({ descriptor, requestBody, upstream,
     }
     if (descriptor.protocol === "openai-chat") {
       const contentType = upstream.headers.get("content-type") || "application/json"
-      res.writeHead(upstream.status, { "content-type": contentType })
+      res.writeHead(answerStatus(upstream.status, text), { "content-type": contentType })
       res.end(text)
       return
     }
-    sendJson(res, upstream.status, { error: { message: upstreamErrorMessage(text), type: "upstream_error" } })
+    sendJson(res, answerStatus(upstream.status, text), { error: { message: upstreamErrorMessage(text), type: "upstream_error" } })
     return
   }
 

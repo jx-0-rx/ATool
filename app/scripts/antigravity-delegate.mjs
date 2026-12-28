@@ -12,7 +12,7 @@ import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import readline from "node:readline"
-import { googleAgyArgs, withoutAtoolGatewayEnv } from "./agy-google-dir.mjs"
+import { agyProcessCwd, googleAgyArgs, withoutAtoolGatewayEnv } from "./agy-google-dir.mjs"
 import { spawnPortable } from "./windows-shim.mjs"
 
 const MAX_DEPTH = 4
@@ -245,12 +245,14 @@ async function runHeadless(options, prompt, workdir) {
   if (options.model) args.push("--model", options.model)
   for (const dir of options.addDirs) args.push("--add-dir", path.resolve(workdir, dir))
   if (options.allowCommands) args.push("--dangerously-skip-permissions")
+  const cwd = agyProcessCwd(workdir)
+  if (cwd !== workdir) args.push("--add-dir", workdir)
   // `agy --print` takes its prompt attached to the flag.
   args.push(`--print=${prompt}`)
 
   const started = Date.now()
   const child = spawnPortable(binary, args, {
-    cwd: workdir,
+    cwd,
     env: buildAgyEnv({ ...process.env, ATOOL_DELEGATION_DEPTH: String(options.depth) }),
     windowsHide: true,
     stdio: ["ignore", "pipe", "pipe"],
@@ -352,7 +354,7 @@ function acpChunkText(update) {
 
 function createAcpClient({ binary, args, workdir, allowCommands }) {
   const child = spawnPortable(binary, args, {
-    cwd: workdir,
+    cwd: agyProcessCwd(workdir),
     env: buildAgyEnv(process.env),
     windowsHide: true,
     stdio: ["pipe", "pipe", "pipe"],

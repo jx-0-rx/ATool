@@ -147,7 +147,7 @@ function planError(message, status, code) {
 }
 
 function signInAgainError(detail) {
-  return planError(`${detail} Run: node opencode-gateway.mjs --chatgpt-login`, 401, "chatgpt_sign_in_required")
+  return planError(`${detail} To connect it, run: atool login chatgpt`, 401, "chatgpt_sign_in_required")
 }
 
 async function postForm(url, fields) {

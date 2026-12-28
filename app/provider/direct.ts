@@ -1509,7 +1509,7 @@ export function selectDirectCodec(
 export function unsupportedDirectModelError(modelID: string): AIError {
   return new AIError({
     reason: new AIError.Unsupported({
-      message: `Direct mode does not support model "${modelID}" (available families: Gemini, Claude, and GPT/OpenAI from Antigravity). Switch to ACP mode (/agy-mode) or use a supported model.`,
+      message: `Direct mode does not support model "${modelID}" (available families: Gemini, Claude, and GPT/OpenAI from Antigravity). Switch to ACP mode (/atool-mode) or use a supported model.`,
       operation: "streamGenerateContent",
     }),
   })

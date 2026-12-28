@@ -76,6 +76,22 @@ function extractInstructions(messages, toolChoiceNote = "") {
   return { baseInstructions, developerInstructions }
 }
 
+// Codex refuses the whole request if a tool has one of its own names (`exec_command`,
+// `mcp__...`), as those of Claude Code and Codex do, or characters it does not accept.
+function codexToolName(name) {
+  return name
+    .replace(/^mcp__/, "mcp-")
+    .replace(/^exec_command$/, "exec-command")
+    .replace(/[^a-zA-Z0-9_-]/g, "-")
+}
+
+function callerToolName(name, body) {
+  if (!name.includes("-")) return name
+  const names = (Array.isArray(body?.tools) ? body.tools : []).map((tool) => String(tool?.function?.name || "").trim())
+  if (names.includes(name)) return name
+  return names.find((candidate) => codexToolName(candidate) === name) || name
+}
+
 function mapDynamicTools(body) {
   const choice = body?.tool_choice
   if (choice === "none") return { dynamicTools: [], toolChoiceNote: "Do not call any tools on this turn." }
@@ -96,14 +112,14 @@ function mapDynamicTools(body) {
         : { type: "object", properties: {} }
     dynamicTools.push({
       type: "function",
-      name,
+      name: codexToolName(name),
       description: typeof tool.function.description === "string" ? tool.function.description : "",
       inputSchema,
     })
   }
   let toolChoiceNote = ""
   if (forcedName) {
-    toolChoiceNote = `You must call the tool '${forcedName}' to answer this request.`
+    toolChoiceNote = `You must call the tool '${codexToolName(forcedName)}' to answer this request.`
   } else if (choice === "required" && dynamicTools.length > 0) {
     toolChoiceNote = "You must call at least one of the declared tools on this turn."
   }
@@ -132,7 +148,7 @@ function formatTranscriptHistory(messages) {
       const parts = []
       if (text) parts.push(text)
       for (const call of calls) {
-        const name = call?.function?.name || "tool"
+        const name = codexToolName(String(call?.function?.name || "tool"))
         const args = typeof call?.function?.arguments === "string" ? call.function.arguments : JSON.stringify(call?.function?.arguments ?? {})
         parts.push(`[called tool ${name}(${args})]`)
       }
@@ -746,6 +762,7 @@ export async function handleCodexHarnessChat({ entry, body, res, sessionId, sign
   const message = { role: "assistant", content: "" }
   const emitDelta = (delta) => {
     if (delta.content) answer += delta.content
+    for (const call of delta.tool_calls || []) call.function.name = callerToolName(call.function.name, body)
     if (streaming) {
       if (!res.headersSent) {
         res.writeHead(200, {

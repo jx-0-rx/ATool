@@ -70,6 +70,7 @@ const log = process.env.LAB_CODEX_LOG
 const write = (message) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\\n")
 let turn = 0
 let waiting = null
+let tools = []
 const finish = (status = "completed", error) => write({ method: "turn/completed", params: { turn: { id: "t" + turn, status, error } } })
 if (process.argv.includes("--version")) { console.log("codex-cli 9.9.9"); process.exit(0) }
 readline.createInterface({ input: process.stdin }).on("line", (line) => {
@@ -78,6 +79,9 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
   if (message.method !== "model/list") fs.appendFileSync(log, line + "\\n")
   if (message.method === "initialize") return write({ id: message.id, result: {} })
   if (message.method === "model/list") return write({ id: message.id, result: { data: [{ id: "gpt-lab", model: "gpt-lab", displayName: "GPT Lab", supportedReasoningEfforts: [{ reasoningEffort: "low" }, { reasoningEffort: "high" }], defaultReasoningEffort: "low", inputModalities: ["text", "image"] }] } })
+  if (message.method === "thread/start") tools = (message.params.dynamicTools || []).map((tool) => tool.name)
+  const reserved = tools.find((name) => name.startsWith("mcp__") || name === "exec_command")
+  if (message.method === "thread/start" && reserved) return write({ id: message.id, error: { code: -32600, message: "dynamic tool name is reserved: " + reserved } })
   if (message.method === "thread/start") return write({ id: message.id, result: { thread: { id: "thread-" + process.pid } } })
   if (message.method === "turn/start") {
     turn += 1
@@ -93,7 +97,7 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
       for (const id of ["call_a_" + turn, "call_b_" + turn]) {
         waiting.add(9000 + turn * 10 + waiting.size)
         write({ method: "rawResponseItem/completed", params: { item: { type: "function_call" } } })
-        write({ id: [...waiting].at(-1), method: "item/tool/call", params: { callId: id, tool: "read_file", arguments: { path: id } } })
+        write({ id: [...waiting].at(-1), method: "item/tool/call", params: { callId: id, tool: tools[0] || "read_file", arguments: { path: id } } })
       }
       return write({ method: "rawResponse/completed", params: {} })
     }
@@ -308,11 +312,12 @@ export async function startLab({ gatewayArgs = [] } = {}) {
       res.write(chunk({ content: "LAB_OK" }))
       if (mode === "truncated") return res.end()
       if (mode === "reset") return setTimeout(() => req.socket.destroy(), 30)
+      if (mode === "search") res.write(chunk({ tool_calls: [{ index: 0, id: "call_s", type: "function", function: { name: "tool_search", arguments: '{"query":"pictures"}' } }] }))
       if (mode === "tools") {
         for (const index of [0, 1]) res.write(chunk({ tool_calls: [{ index, id: `call_${index}`, type: "function", function: { name: "read_file", arguments: '{"path":' } }] }))
         for (const index of [0, 1]) res.write(chunk({ tool_calls: [{ index, function: { arguments: `"${index}"}` } }] }))
       }
-      const finish = { length: "length", filter: "content_filter", tools: "tool_calls" }[mode] || "stop"
+      const finish = { length: "length", filter: "content_filter", tools: "tool_calls", search: "tool_calls" }[mode] || "stop"
       res.write(sse({ id: "c", object: "chat.completion.chunk", choices: [{ index: 0, delta: {}, finish_reason: finish }] }))
       res.write(sse({ id: "c", object: "chat.completion.chunk", choices: [], usage }))
       return res.end("data: [DONE]\n\n")

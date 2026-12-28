@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "atool-models": {
+      "command": "node",
+      "args": [
+        "{{OPENCODE_GATEWAY_WRAPPER}}",
+        "--serve-antigravity"
+      ]
+    }
+  }
+}

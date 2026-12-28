@@ -46,7 +46,7 @@
     section { margin-top: 20px; }
     .muted { color: var(--muted-foreground, #9da7b3); font-size: 12px; }
     p { margin: 8px 0 0; }
-    button, input[type="search"] {
+    button, input:not([type="checkbox"]), select {
       font: inherit;
       min-height: 36px;
       padding: 6px 12px;
@@ -63,17 +63,25 @@
       border-color: transparent;
       font-weight: 600;
     }
-    #sources { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 8px; }
-    #search { width: 100%; margin: 8px 0; }
-    #models { max-height: 45vh; overflow-y: auto; }
+    #sources { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 8px; }
+    #search, #find { width: 100%; margin: 8px 0; }
+    #models, #integrations { max-height: 45vh; overflow-y: auto; }
+    details { border-top: 1px solid var(--card-border, #3a3f4b); }
+    summary { padding: 8px 4px; cursor: pointer; font-weight: 600; }
+    summary span { font-weight: 400; }
+    details button { min-height: 28px; padding: 2px 10px; margin: 0 0 4px 4px; }
+    #integrations .bar { padding: 4px; border-top: 1px solid var(--card-border, #3a3f4b); }
+    form { display: grid; gap: 8px; margin: 8px 0; padding: 12px; border: 1px solid var(--card-border, #3a3f4b); border-radius: 8px; }
+    form label { display: grid; gap: 4px; }
+    form a { overflow-wrap: anywhere; color: var(--primary, #58a6ff); }
     #models label { display: flex; align-items: center; gap: 10px; padding: 6px 4px; cursor: pointer; }
     #models input { width: 18px; height: 18px; flex: none; accent-color: var(--primary, #58a6ff); }
     #notice { margin-top: 12px; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--warning, #d29922); white-space: pre-wrap; overflow-wrap: anywhere; }
     #notice.error { border-color: var(--error, #f85149); }
     [hidden] { display: none !important; }
     @media (max-width: 480px) {
-      #sources { grid-template-columns: 1fr; }
-      button, input[type="search"] { min-height: 44px; font-size: 16px; }
+      #sources { grid-template-columns: 1fr 1fr; }
+      button, input:not([type="checkbox"]), select { min-height: 44px; font-size: 16px; }
       #models label { min-height: 44px; }
     }
   </style>
@@ -94,6 +102,7 @@
     <h2>Models shown in Antigravity</h2>
     <div id="sources">
       <button type="button" data-source="google">Google</button>
+      <button type="button" data-source="all">All providers</button>
       <button type="button" data-source="opencode-go">OpenCode Go</button>
       <button type="button" data-source="opencode">OpenCode Console</button>
     </div>
@@ -102,8 +111,9 @@
 
   <section id="picker" hidden>
     <div class="bar"><h2>Choose models</h2><span id="count" class="muted"></span></div>
-    <input id="search" type="search" placeholder="Filter models" aria-label="Filter models">
+    <input id="search" type="search" placeholder="Search models or providers" aria-label="Search models or providers">
     <div id="models"></div>
+    <p id="missing" class="muted" hidden></p>
   </section>
 
   <section id="cli" class="bar" hidden>
@@ -116,15 +126,17 @@
     <button id="apply" type="button" disabled>Apply</button>
   </section>
 
-  <section class="muted">
-    LM Studio, Claude Agent, Codex and free OpenCode models can't be listed in Antigravity without a local server.
-    To use them, send <code>/opencode-delegate</code> in the chat with the model you want.
+  <section id="connect" hidden>
+    <h2>Connect another provider</h2>
+    <p id="connect-note" class="muted"></p>
+    <input id="find" type="search" placeholder="Search providers" aria-label="Search providers">
+    <div id="integrations"></div>
   </section>
 
   <script>
     const $ = (id) => document.getElementById(id)
     const request = (url, options) => (window.sidecar?.fetch ? window.sidecar.fetch(url, options) : fetch(url, options))
-    const NAMES = { google: "Google", "opencode-go": "OpenCode Go", opencode: "OpenCode Console", other: "another gateway" }
+    const NAMES = { google: "Google", all: "all your providers", "opencode-go": "OpenCode Go", opencode: "OpenCode Console", other: "another gateway" }
     let state = null
     let source = "google"
     let chosen = new Set()
@@ -143,8 +155,28 @@
       const ids = (info?.models || []).map((model) => model.id)
       const wanted = state.mode === source ? state.active : info?.selection
       const kept = wanted ? ids.filter((id) => wanted.includes(id)) : []
-      chosen = new Set(kept.length ? kept : ids.slice(0, state.limit))
+      chosen = new Set(kept.length ? kept : someOfEach(info?.models || []))
       render()
+    }
+
+    // A first choice with models of every provider, not 32 of the first one.
+    function someOfEach(models) {
+      const groups = [...groupByProvider(models).values()]
+      const ids = []
+      for (let index = 0; ids.length < state.limit && groups.some((group) => index < group.length); index++) {
+        for (const group of groups) if (group[index] && ids.length < state.limit) ids.push(group[index].id)
+      }
+      return ids
+    }
+
+    function groupByProvider(models) {
+      const groups = new Map()
+      for (const model of models) {
+        const name = model.provider || ""
+        if (!groups.has(name)) groups.set(name, [])
+        groups.get(name).push(model)
+      }
+      return groups
     }
 
     function hasChanges() {
@@ -159,10 +191,7 @@
       $("apply").textContent = source === "google" ? "Use Google in this app" : "Use in this app (" + chosen.size + ")"
     }
 
-    function renderModels() {
-      const query = $("search").value.trim().toLowerCase()
-      const rows = (sourceInfo()?.models || []).filter((model) => (model.id + " " + model.name).toLowerCase().includes(query))
-      $("models").replaceChildren(...rows.map((model) => {
+    function modelRow(model) {
         const label = document.createElement("label")
         const box = document.createElement("input")
         box.type = "checkbox"
@@ -175,13 +204,56 @@
           }
           box.checked ? chosen.add(model.id) : chosen.delete(model.id)
           renderCount()
+          box.closest("details")?.updateCount()
         }
         const name = document.createElement("span")
         name.textContent = model.name
         label.append(box, name)
         return label
-      }))
+    }
+
+    function providerGroup(name, models, open) {
+      const group = document.createElement("details")
+      const summary = document.createElement("summary")
+      const count = document.createElement("span")
+      count.className = "muted"
+      summary.append(name + " ", count)
+      group.updateCount = () => {
+        count.textContent = models.filter((model) => chosen.has(model.id)).length + " of " + models.length
+      }
+      group.updateCount()
+      const pick = (text, change) => {
+        const button = document.createElement("button")
+        button.type = "button"
+        button.textContent = text
+        button.onclick = () => { change(); fill(); group.updateCount(); renderCount() }
+        return button
+      }
+      const fill = () => group.replaceChildren(summary,
+        pick("Add all", () => {
+          for (const model of models) if (chosen.size < state.limit) chosen.add(model.id)
+          notice(models.every((model) => chosen.has(model.id)) ? "" : "Antigravity shows up to " + state.limit + " models, so not all of them fit.")
+        }),
+        pick("Clear", () => models.forEach((model) => chosen.delete(model.id))),
+        ...models.map(modelRow))
+      // Rows are built when opened: OpenCode can offer more than a thousand models.
+      group.ontoggle = () => { if (group.open && group.children.length === 1) fill() }
+      group.append(summary)
+      group.open = open
+      return group
+    }
+
+    function renderModels() {
+      const query = $("search").value.trim().toLowerCase()
+      const rows = (sourceInfo()?.models || []).filter((model) => (model.id + " " + model.name + " " + (model.provider || "")).toLowerCase().includes(query))
+      const groups = groupByProvider(rows)
+      $("models").replaceChildren(...(source === "all"
+        ? [...groups].map(([name, models]) => providerGroup(name, models, Boolean(query) && rows.length <= 200))
+        : rows.map(modelRow)))
       if (!rows.length) $("models").textContent = "No models match."
+      const skipped = sourceInfo()?.skipped || []
+      $("missing").hidden = !skipped.length
+      $("missing").textContent = "Not available now: " + skipped.map((item) => item.id + " (" + item.reason + ")").join("; ")
     }
 
     function render() {
@@ -191,15 +263,19 @@
       })
       const info = sourceInfo()
       $("explain").textContent = source === "google"
-        ? "Uses your Google sign-in and its models."
+        ? "Uses your Google sign-in and its models. To use a model from another provider without leaving Google, write /use in a chat. Remote keeps working."
         : info?.error
           ? "Could not read these models: " + info.error
-          : source === "opencode" ? "Billed from your OpenCode balance." : "Uses your OpenCode Go limits."
+          : source === "all"
+            ? "Your Google models together with every provider connected in OpenCode, such as Codex and Claude. The Google ones run through Antigravity CLI: they edit files without asking and do not run commands. ATool serves them on this computer only, while Antigravity is open. Antigravity shows up to " + state.limit + " at a time."
+            : source === "opencode" ? "Billed from your OpenCode balance. Connects directly, without a local server." : "Uses your OpenCode Go limits. Connects directly, without a local server."
       $("picker").hidden = source === "google" || !info?.models.length
-      $("cli").hidden = $("picker").hidden
+      $("cli").hidden = $("picker").hidden || source === "all"
+      $("connect").hidden = source !== "all"
+      if (source === "all" && !integrations) loadIntegrations()
       $("apply-note").textContent = source === "google"
         ? "Loads right away. Anything Antigravity is running now stops."
-        : "Replaces Google in this app right away. Anything it is running now stops. Remote and Android go offline until you switch back on this PC."
+        : (source === "all" ? "Loads right away." : "Replaces Google in this app right away.") + " Anything it is running now stops. Remote and Android go offline until you switch back on this PC."
       if (!$("picker").hidden) renderModels()
       renderCount()
     }
@@ -207,6 +283,179 @@
     function show(next) {
       state = next
       pickSource(NAMES[state.mode] && state.mode !== "other" ? state.mode : "google")
+    }
+
+    let integrations = null
+    const post = async (url, body) => (await request(url, { method: "POST", body: JSON.stringify(body || {}) })).json()
+
+    async function loadIntegrations() {
+      integrations = []
+      const result = await post("/api/integrations").catch((error) => ({ ok: false, error: String(error) }))
+      if (!result.ok) {
+        integrations = null
+        $("connect-note").textContent = result.error
+        return
+      }
+      integrations = result.integrations
+      renderIntegrations()
+    }
+
+    function renderIntegrations() {
+      const query = $("find").value.trim().toLowerCase()
+      const found = integrations.filter((item) => (item.id + " " + item.name).toLowerCase().includes(query))
+      const shown = found.slice(0, 60)
+      $("connect-note").textContent = integrations.length + " providers. The key is saved in OpenCode, so it works there too."
+      $("integrations").replaceChildren(...shown.map((item) => {
+        const row = document.createElement("div")
+        row.className = "bar"
+        const name = document.createElement("span")
+        name.textContent = item.name + (item.connected ? " (connected)" : "")
+        row.append(name)
+        if (item.methods.length) {
+          const button = document.createElement("button")
+          button.type = "button"
+          button.textContent = item.connected ? "Add account" : "Connect"
+          button.onclick = () => {
+            document.querySelector("#integrations form")?.remove()
+            row.after(connectForm(item))
+            document.querySelector("#integrations form").scrollIntoView({ block: "nearest" })
+          }
+          row.append(button)
+        } else if (!item.connected) {
+          const note = document.createElement("span")
+          note.className = "muted"
+          note.textContent = "Connect it from OpenCode"
+          row.append(note)
+        }
+        return row
+      }))
+      if (found.length > shown.length) $("integrations").append((found.length - shown.length) + " more. Type to search.")
+      if (!found.length) $("integrations").textContent = "No providers match."
+    }
+
+    function field(title, input) {
+      const label = document.createElement("label")
+      label.append(title, input)
+      return label
+    }
+
+    function connectForm(item) {
+      const form = document.createElement("form")
+      const method = document.createElement("select")
+      item.methods.forEach((entry, index) => method.append(new Option(entry.label, index)))
+      const fields = document.createElement("div")
+      const status = document.createElement("div")
+      status.className = "muted"
+      const submit = document.createElement("button")
+      submit.className = "primary"
+      let inputs = []
+      let key = null
+
+      const visible = (entry) => (entry.when || []).every((rule) => {
+        const other = inputs.find((item) => item.entry.key === rule.key)
+        return ((other?.input.value ?? "") === String(rule.value)) === (rule.op === "eq")
+      })
+      const refresh = () => inputs.forEach((item) => {
+        item.label.hidden = !visible(item.entry)
+        item.input.required = Boolean(item.entry.required) && !item.label.hidden
+      })
+      const build = () => {
+        const chosenMethod = item.methods[method.value]
+        inputs = chosenMethod.form.filter((entry) => !entry.hidden).map((entry) => {
+          const options = entry.type === "boolean" ? [{ value: "true", label: "Yes" }, { value: "false", label: "No" }] : entry.options || []
+          const input = document.createElement(options.length && !entry.custom ? "select" : "input")
+          if (input.tagName === "SELECT") options.forEach((option) => input.append(new Option(option.label, option.value)))
+          else input.placeholder = entry.placeholder || ""
+          if (entry.default !== undefined) input.value = String(entry.default)
+          input.onchange = refresh
+          return { entry, input, label: field(entry.title || entry.key, input) }
+        })
+        key = null
+        fields.replaceChildren(...inputs.map((item) => item.label))
+        if (chosenMethod.type === "key") {
+          key = document.createElement("input")
+          key.type = "password"
+          key.autocomplete = "off"
+          key.required = true
+          fields.append(field("API key", key))
+        }
+        submit.textContent = chosenMethod.type === "key" ? "Connect " + item.name : "Sign in"
+        status.replaceChildren()
+        refresh()
+      }
+      const answers = () => {
+        const values = inputs.filter((item) => !item.label.hidden && item.input.value !== "").map(({ entry, input }) => [
+          entry.key,
+          entry.type === "boolean" ? input.value === "true" : ["number", "integer"].includes(entry.type) ? Number(input.value) : entry.type === "multiselect" ? [input.value] : input.value,
+        ])
+        return values.length ? Object.fromEntries(values) : undefined
+      }
+      const done = async () => {
+        form.remove()
+        notice(item.name + " is connected. Loading its models...")
+        await reload()
+        notice(item.name + " is connected. Choose its models above and apply.")
+      }
+      form.onsubmit = async (event) => {
+        event.preventDefault()
+        submit.disabled = true
+        status.textContent = "Connecting..."
+        try {
+          const chosenMethod = item.methods[method.value]
+          if (chosenMethod.type === "key") {
+            const result = await post("/api/connect-key", { id: item.id, key: key.value, answer: answers() })
+            if (!result.ok) throw new Error(result.error)
+            return await done()
+          }
+          const started = await post("/api/sign-in", { id: item.id, methodID: chosenMethod.id, answer: answers() })
+          if (!started.ok) throw new Error(started.error)
+          const link = document.createElement("a")
+          link.href = /^https?:/.test(started.url) ? started.url : "#"
+          link.target = "_blank"
+          link.rel = "noreferrer"
+          link.textContent = started.url
+          status.replaceChildren("Open this page to sign in: ", link, document.createElement("br"), started.instructions || "")
+          const attempt = { id: item.id, attemptID: started.attemptID }
+          if (started.mode === "code") {
+            const code = document.createElement("input")
+            const send = document.createElement("button")
+            send.type = "button"
+            send.textContent = "Finish"
+            send.onclick = async () => {
+              const result = await post("/api/sign-in-code", { ...attempt, code: code.value })
+              if (result.ok) return done()
+              notice(result.error, true)
+            }
+            status.append(field("Code", code), send)
+            return
+          }
+          while (form.isConnected) {
+            await new Promise((resolve) => setTimeout(resolve, 2000))
+            const result = await post("/api/sign-in-status", attempt)
+            if (!result.ok) throw new Error(result.error)
+            if (result.status === "complete") return await done()
+            if (result.status !== "pending") throw new Error(result.message || "The sign-in did not finish.")
+          }
+        } catch (error) {
+          status.textContent = error.message || String(error)
+          submit.disabled = false
+        }
+      }
+      method.onchange = build
+      if (item.methods.length > 1) form.append(field("How to connect", method))
+      form.append(fields, submit, status)
+      build()
+      return form
+    }
+
+    // After connecting: keep what the user had chosen and show the new models.
+    async function reload() {
+      const keep = chosen
+      state = await (await request("/api/state", { method: "GET" })).json()
+      integrations = null
+      pickSource("all")
+      chosen = keep
+      render()
     }
 
     async function busy(task, blocked = "button") {
@@ -232,6 +481,7 @@
       button.onclick = () => { if (state) { notice(""); pickSource(button.dataset.source) } }
     })
     $("search").oninput = renderModels
+    $("find").oninput = () => { if (integrations) renderIntegrations() }
     $("conversations").onclick = () => { location.href = "/conversations" + location.search }
     $("refresh").onclick = load
     $("open-cli").onclick = () => busy(async () => {

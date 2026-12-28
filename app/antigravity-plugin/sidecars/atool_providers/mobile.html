@@ -18,7 +18,7 @@ button{background:var(--primary,#1a73e8);color:var(--primary-foreground,#fff);fo
 <label for="model">OpenCode model</label>
 <select id="model"></select>
 <label for="task">Task</label>
-<textarea id="task" rows="3" placeholder="What should it do?"></textarea>
+<textarea id="task" rows="3" placeholder="What should it do? (optional)"></textarea>
 <button id="copy" type="button">Copy message for the chat</button>
 <p id="note" role="status"></p>
 <textarea id="out" rows="4" readonly aria-label="Message to send"></textarea>
@@ -36,8 +36,7 @@ for (const group of data.groups) {
 }
 $("copy").onclick = async () => {
   const task = $("task").value.trim()
-  if (!task) { $("note").textContent = "Write a task first."; return }
-  const text = "/opencode-delegate Use --model " + $("model").value + " for this task: " + task
+  const text = ("/use " + $("model").value + " " + task).trim()
   $("out").value = text
   $("out").style.display = "block"
   $("out").select()

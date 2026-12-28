@@ -482,7 +482,7 @@ export class SessionSyncWatcher {
       const title = (summary.title || summary.id).slice(0, 80)
       this.toast({
         title: "Antigravity",
-        message: `Both Antigravity and OpenCode changed "${title}". Automatic mirror updates are paused to avoid overwriting OpenCode changes; run /agy-import to create a fresh import.`,
+        message: `Both Antigravity and OpenCode changed "${title}". Automatic mirror updates are paused to avoid overwriting OpenCode changes; run /atool-import to create a fresh import.`,
         variant: "warning",
         duration: 12000,
         sessionID: link.openCodeSessionID,

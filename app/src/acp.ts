@@ -4,7 +4,7 @@ import os from "node:os"
 import path from "node:path"
 import { StringDecoder } from "node:string_decoder"
 import type { CatalogModelInfo } from "./model-meta.ts"
-import { googleAgyArgs, withoutAtoolGatewayEnv } from "../scripts/agy-google-dir.mjs"
+import { agyProcessCwd, googleAgyArgs, withoutAtoolGatewayEnv } from "../scripts/agy-google-dir.mjs"
 import { spawnPortable } from "../scripts/windows-shim.mjs"
 
 export type AcpContentBlock =
@@ -256,7 +256,7 @@ export class AcpProcess {
       ...(options.extraArgs ?? []),
     ]
     this.proc = spawnPortable(this.binary, args, {
-      cwd: options.cwd,
+      cwd: agyProcessCwd(options.cwd),
       env: options.env ?? buildAgyEnv(),
       stdio: ["pipe", "pipe", "pipe"],
       windowsHide: true,

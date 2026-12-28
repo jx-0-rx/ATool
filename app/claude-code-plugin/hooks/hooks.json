@@ -1,5 +1,6 @@
 {
-  "description": "Delivers ATool messages and synced turns to open Claude Code conversations.",
+  "description": "Delivers ATool messages and synced turns to open Claude Code conversations, and lets models from other providers answer in them.",
+  "modules": ["./models.js"],
   "hooks": {
     "SessionStart": [
       {

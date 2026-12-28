@@ -33,7 +33,7 @@ const CLI_LINK_STATE_FILE = "antigravity-cli.json"
 const help = `ATool cross-platform installer
 
 Usage:
-  node install.mjs install   [--config-dir PATH] [--transport direct|acp] [--native-only] [--no-reload] [--no-cli-link]
+  node install.mjs install   [--config-dir PATH] [--transport direct|acp] [--native-only] [--with-codex-app] [--no-reload] [--no-cli-link]
   node install.mjs uninstall [--config-dir PATH] [--no-reload]
   node install.mjs check     [--config-dir PATH]
   node install.mjs link      [--config-dir PATH]
@@ -56,6 +56,7 @@ Options:
   --config-dir PATH   OpenCode config directory (default: $OPENCODE_CONFIG_DIR, $ATOOL_CONFIG_DIR, or ~/.config/opencode)
   --transport MODE    Set transport mode: acp (default, official agy acp) or direct (opt-in, OpenCode harness); preserves an existing mode when omitted
   --native-only       Skip optional Antigravity/Claude Code/Codex bridge plugins and skills
+  --with-codex-app    Also add ATool's models to the Codex app menu (Windows; same as "atool connect codex-app")
   --no-reload         Do not run "opencode reload" after install/uninstall
   --no-cli-link       Do not create the "atool" command shortcut
   --help, -h          Show this help
@@ -214,17 +215,19 @@ function installAgyBridgePlugin(target) {
   fillBridgeSkill(path.join(dest, "skills", "atool-conversations", "SKILL.md"), {
     CONVERSATIONS_SCRIPT: displayPath(path.join(target, "scripts", "conversations.mjs")),
   })
+  // Runs through a shell, inside double quotes.
+  const shellPath = (file) => (IS_WIN ? displayPath(file) : file.replace(/[\\"$`]/g, "\\$&"))
   fillBridgeSkill(path.join(dest, "hooks.json"), {
-    // Runs through a shell, inside double quotes.
-    CONVERSATIONS_HOOK: IS_WIN
-      ? displayPath(path.join(dest, "hooks", "conversations-hook.mjs"))
-      : path.join(dest, "hooks", "conversations-hook.mjs").replace(/[\\"$`]/g, "\\$&"),
+    CONVERSATIONS_HOOK: shellPath(path.join(dest, "hooks", "conversations-hook.mjs")),
+    USE_SCRIPT: shellPath(path.join(target, "scripts", "antigravity-use.mjs")),
   })
   const sidecarScriptPath = path.join(dest, "sidecars", "atool_providers", "main.mjs")
   fillBridgeSkill(path.join(dest, "skills", "opencode-providers", "SKILL.md"), {
     OPENCODE_GATEWAY_WRAPPER: displayPath(gatewayWrapper),
     ATOOL_SIDECAR_SCRIPT: displayPath(sidecarScriptPath),
   })
+  // Serves "All providers" while Antigravity is open; it has no tools and is idle otherwise.
+  fillBridgeSkill(path.join(dest, "mcp_config.json"), { OPENCODE_GATEWAY_WRAPPER: displayPath(gatewayWrapper) })
   const sidecarJsonPath = path.join(dest, "sidecars", "atool_providers", "sidecar.json")
   if (fs.existsSync(sidecarJsonPath)) {
     fillBridgeSkill(sidecarJsonPath, {
@@ -278,6 +281,10 @@ function installClaudeBridgePlugin(target) {
   })
   fillBridgeSkill(path.join(dest, "skills", "atool-conversations", "SKILL.md"), {
     CONVERSATIONS_SCRIPT: displayPath(path.join(target, "scripts", "conversations.mjs")),
+  })
+  // Inside a JavaScript string in single quotes.
+  fillBridgeSkill(path.join(dest, "hooks", "models.js"), {
+    CLAUDE_USE_SCRIPT: displayPath(path.join(target, "scripts", "claude-use.mjs")).replace(/[\\']/g, "\\$&"),
   })
   return { ok: true, path: dest, wrappers: { openCodeWrapper, antigravityWrapper, codexWrapper } }
 }
@@ -867,8 +874,10 @@ function runCommand(command, args, options = {}) {
 }
 
 function checkOpenCodeAndAgy(noReload) {
+  let opencodeFound = false
   const opencode = resolveOpenCodeCli()
   if (opencode) {
+    opencodeFound = true
     console.log(`[OK] OpenCode detected: ${opencode.version || "found"}${opencode.desktop ? " (bundled with OpenCode Desktop)" : ""}`)
     if (/^v?1\./.test(opencode.version)) {
       console.log("[!] OpenCode V2 is recommended (tested on 2.6.5).")
@@ -879,15 +888,17 @@ function checkOpenCodeAndAgy(noReload) {
       else console.log("[!] Could not run 'opencode reload'; restart OpenCode.")
     }
   } else {
-    console.log("[!] OpenCode was not found in PATH; install OpenCode V2 or its Desktop app.")
+    console.log("[i] OpenCode CLI was not found in PATH (optional for installing). Files are ready for OpenCode Desktop or a later OpenCode V2 install.")
   }
 
   const agy = runCommand("agy", ["--version"])
-  if (agy.ok) {
+  const agyFound = agy.ok
+  if (agyFound) {
     console.log(`[OK] Antigravity CLI (agy) detected: ${agy.stdout.trim().split(/\r?\n/).at(-1) || "found"}`)
   } else {
-    console.log("[--] Antigravity CLI (agy) is not on PATH (optional). Antigravity 2.0/IDE still gets the ATool panel and conversations; Antigravity models in other apps need agy.")
+    console.log("[i] Antigravity CLI (agy) is not installed (optional). Everything else works without it: OpenCode, Claude Code, the Claude app, Codex, the Codex app, and the ATool panel, conversations and /use in Antigravity 2.0/IDE. Only Antigravity's own models in other apps need agy.")
   }
+  return { opencodeFound, agyFound }
 }
 
 function ensureAppSource() {
@@ -1145,6 +1156,7 @@ function install(options) {
   const providerPath = path.join(target, PROVIDER_REL)
   if (!fs.existsSync(providerPath)) throw new Error(`The provider was not copied to ${providerPath}`)
   console.log(`[OK] App installed at ${target}`)
+  runCodexApp(target, "--refresh")
 
   // Create the GUI package link before writing opencode.json so a live config
   // reload already sees the Rune ./gui-experimental manifest.
@@ -1156,6 +1168,16 @@ function install(options) {
     console.log(
       `[!] Could not link the Desktop GUI plugin (${reason}). The TUI and server parts still work; OpenCode Desktop needs this link to discover ATool.`,
     )
+  }
+
+  if (options.withCodexApp && !options.nativeOnly) {
+    const connected = runCodexApp(target, "--connect")
+    if (connected.status === 0) {
+      console.log("[OK] Codex app connected: close it completely and open it again to see ATool's models next to ChatGPT's.")
+    } else {
+      const reason = (connected.stderr || connected.stdout || connected.error?.message || "unknown error").trim().split(/\r?\n/)[0]
+      console.log(`[!] Could not connect the Codex app (${reason}). On Windows run "atool connect codex-app" once the Codex app is installed.`)
+    }
   }
 
   if (options.nativeOnly) {
@@ -1280,18 +1302,22 @@ function install(options) {
     console.log(`[!] Could not create the atool command (${cliLink.error}). Run "node install.mjs link" to retry.`)
   }
 
-  checkOpenCodeAndAgy(options.noReload)
+  const detected = checkOpenCodeAndAgy(options.noReload)
 
   console.log("")
-  console.log("Done. ATool restored the 'antigravity' provider and its companion plugin.")
-  console.log("  - Models:  opencode models  ->  antigravity/...")
-  console.log('  - Usage:   /models  or  opencode run -m "antigravity/gemini-helium" "your prompt"')
-  console.log("  - Mode:    /agy-mode  (ACP = default agy acp; Direct = opt-in OpenCode harness)")
-  console.log("  - Quota:   /agy-usage  (RPC antigravity-local/usage)")
-  console.log("  - Desktop: titlebar pill, composer pill + limits popover, ATool panel, Home card and settings (approve ATool once)")
-  console.log("  - Login:   /connect -> Antigravity -> Sign in with Google (uses the agy session)")
-  console.log("  - Bridges: Antigravity/Claude Code/Codex -> OpenCode and each other, plus codex_delegate, claude_code_delegate and antigravity_delegate tools")
-  console.log('  - Diagnostics: /agy-status  (or "node install.mjs check" from the repository/archive)')
+  console.log("Done. ATool is installed for OpenCode, Claude Code, the Claude app, Codex, the Codex app and Antigravity 2.0/IDE.")
+  console.log("  - OpenCode: provider, companion plugin and Desktop GUI (approve ATool once in Desktop)")
+  console.log("  - Other apps: /use in Claude Code, the Claude app and Antigravity chat; shared conversations across all four apps")
+  console.log("  - Codex app: atool connect codex-app adds the models to its menu on Windows")
+  if (options.nativeOnly) console.log("  - Native-only: Antigravity/Claude Code/Codex bridge plugins were skipped")
+  console.log("  - Commands: /atool-mode, /atool-usage, /atool-update, /atool-status, /atool-ui  (old /agy-* names still work)")
+  console.log('  - Diagnostics: /atool-status  (or "node install.mjs check" from the repository/archive)')
+  if (detected.agyFound) {
+    console.log("  - Antigravity models: opencode models -> antigravity/...  (login: /connect -> Antigravity -> Sign in with Google, or agy login)")
+  } else {
+    console.log("  - Antigravity's own models in OpenCode/Claude/Codex need the optional agy CLI: https://antigravity.google/download")
+    console.log("    Without it, OpenCode's models work in every app, including /use inside Antigravity 2.0/IDE.")
+  }
 }
 
 // Disconnects ATool's own ChatGPT sign-in and its OpenCode provider while the
@@ -1312,6 +1338,13 @@ function removeChatGptPlan(target, configPath) {
       console.log(`[OK] ${result.stdout.trim()}`)
     }
   }
+}
+
+// The launcher stays outside the install folder, so it works while ATool is updated.
+function runCodexApp(target, action) {
+  const script = path.join(target, "scripts", "codex-app.mjs")
+  if (process.platform !== "win32" || !fs.existsSync(script)) return { stdout: "" }
+  return runCommand(process.execPath, [script, action])
 }
 
 function conversationsStateDir() {
@@ -1390,6 +1423,7 @@ function uninstall(options) {
   const removedCli = removeCliLink(configDir)
   if (removedCli.length > 0) console.log(`[OK] atool command removed: ${removedCli.join(", ")}`)
   removeChatGptPlan(target, configPath)
+  if (runCodexApp(target, "--disconnect").stdout.startsWith("The Codex app uses")) console.log("[OK] The Codex app uses only its own models again.")
 
   if (fs.existsSync(configPath)) {
     backupConfig(configPath, "atool-uninstall")
@@ -1780,6 +1814,8 @@ function check(options) {
     if (antigravityModels.length > 0) {
       console.log(`[OK] Visible antigravity models: ${antigravityModels.length}`)
       for (const line of antigravityModels.slice(0, 10)) console.log(`     ${line}`)
+    } else if (!runCommand("agy", ["--version"]).ok) {
+      console.log("[i] No antigravity/ models listed: the optional agy CLI is not installed (not an error). OpenCode's own providers still work.")
     } else {
       console.log("[!] No antigravity/ models are visible yet. Reload OpenCode.")
     }
@@ -1819,14 +1855,14 @@ function check(options) {
       } catch {}
     }
   } else {
-    console.log("[!] 'agy' was not found in PATH.")
+    console.log("[i] agy is not installed (optional). Only Antigravity's own models in other apps need it; ATool, the desktop apps, OpenCode's models inside Antigravity and conversations work without it.")
   }
 
   console.log("Done.")
 }
 
 function parseArgs(argv) {
-  const options = { command: undefined, configDir: undefined, transport: undefined, noReload: false, nativeOnly: false, noCliLink: false, help: false }
+  const options = { command: undefined, configDir: undefined, transport: undefined, noReload: false, nativeOnly: false, withCodexApp: false, noCliLink: false, help: false }
   const args = [...argv]
   if (args.length > 0 && !args[0].startsWith("-")) {
     options.command = args.shift()
@@ -1839,6 +1875,8 @@ function parseArgs(argv) {
       options.noReload = true
     } else if (arg === "--native-only") {
       options.nativeOnly = true
+    } else if (arg === "--with-codex-app") {
+      options.withCodexApp = true
     } else if (arg === "--no-cli-link") {
       options.noCliLink = true
     } else if (arg === "--config-dir") {

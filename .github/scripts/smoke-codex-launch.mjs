@@ -27,7 +27,7 @@ const settings = {
   collaborationMode: { mode: "default", settings: { model: "native", reasoning_effort: "medium", developer_instructions: null } },
 }
 
-function open({ runTurn = async () => ({}), preferred, approve = () => "accept", ownDefaults = true, store = createTurnStore(path.join(work, "turns")) } = {}) {
+function open({ runTurn = async () => ({}), preferred, approve = () => "accept", ownDefaults = true, store = createTurnStore(path.join(work, "turns")), results: extra = {}, ...options } = {}) {
   const toServer = []
   const events = []
   const asked = []
@@ -38,9 +38,11 @@ function open({ runTurn = async () => ({}), preferred, approve = () => "accept",
     "model/list": () => ({ data: [nativeModel], nextCursor: null }),
     "thread/start": () => ({ thread: { id: "t1", preview: "", name: null, turns: [] }, model: "native", reasoningEffort: "medium", cwd: work, approvalPolicy: "on-request", sandbox: { type: "workspaceWrite" } }),
     "thread/resume": () => results["thread/start"](),
+    ...extra,
   }
   const proxy = new CodexAntigravityProxy({
     models,
+    ...options,
     store,
     preferred,
     ownDefaults,
@@ -55,7 +57,7 @@ function open({ runTurn = async () => ({}), preferred, approve = () => "accept",
         if (message.method === "thread/settings/update") {
           proxy.fromServer(JSON.stringify({ method: "thread/settings/updated", params: { threadId: "t1", threadSettings: settings } }))
         }
-        proxy.fromServer(JSON.stringify({ id: message.id, result: results[message.method]?.() ?? {} }))
+        proxy.fromServer(JSON.stringify({ id: message.id, result: results[message.method]?.(message.params) ?? {} }))
       })
     },
     sendClient(raw) {
@@ -223,6 +225,137 @@ try {
   assert.deepEqual((await steering).items.filter((item) => item.type === "agentMessage").map((item) => item.text), ["one", "two"])
   const failed = await control.turn("fail")
   assert.deepEqual([failed.done.status, failed.done.error.message], ["failed", "quota reached"])
+
+  // The Codex app: its own models come first and the chosen one is its default.
+  const app = open({
+    inApp: true,
+    ownDefaults: false,
+    preferred: { model: GEMINI, effort: "low" },
+    results: { "config/read": () => ({ config: { model: "native", model_reasoning_effort: "medium" } }) },
+  })
+  assert.deepEqual((await app.request("model/list")).result.data.map((model) => model.displayName), ["Native", "Gemini Test · Antigravity"])
+  assert.deepEqual((await app.request("config/read")).result.config, { model: GEMINI, model_reasoning_effort: "low" })
+  await app.request("config/value/write", { keyPath: "model", value: "native", mergeStrategy: "replace" })
+  assert.equal((await app.request("config/read")).result.config.model, "native", "choosing a Codex model again removes ATool's default")
+  assert.deepEqual(app.chosen, [{}])
+
+  // A first list that is still loading does not leave the menu without models.
+  let loaded
+  const late = open({ inApp: true, modelsReady: new Promise((resolve) => { loaded = resolve }), models: [] })
+  const listing = late.request("model/list")
+  late.proxy.setModels(models)
+  loaded()
+  assert.equal((await listing).result.data.length, 2)
+
+  // The app reads history in pages, and Codex does not have these turns.
+  const pages = createTurnStore(path.join(work, "pages"))
+  const native = [{ id: "n1", startedAt: 1, items: [{ type: "userMessage", content: [{ type: "text", text: "first" }] }, { type: "agentMessage", text: "from native" }] }]
+  const paged = () => ({
+    store: pages,
+    inApp: true,
+    results: {
+      "thread/resume": () => ({ thread: { id: "t1", historyMode: "paginated", turns: [] }, model: "native", reasoningEffort: "medium", cwd: work, approvalPolicy: "on-request", sandbox: { type: "workspaceWrite" } }),
+      "thread/fork": () => ({ thread: { id: "t2", historyMode: "paginated", turns: [] }, model: "native", cwd: work, approvalPolicy: "on-request", sandbox: { type: "workspaceWrite" } }),
+      "thread/turns/list": () => ({ data: [...native].reverse(), nextCursor: null }),
+      "thread/read": () => ({ thread: { id: "t1", turns: [] } }),
+    },
+  })
+  const told = []
+  const history = open({ ...paged(), runTurn: async (options) => { told.push({ key: options.sessionKey, messages: options.messages(false) }); options.onUpdate(say(`answer ${told.length}`)); return {} } })
+  await history.request("thread/resume", { threadId: "t1" })
+  const one = await history.turn("one", { model: GEMINI })
+  const two = await history.turn("two")
+  const texts = (messages) => messages.map((message) => message.content?.[0]?.text ?? message.content)
+  assert.deepEqual(texts(told[0].messages), ["first", "from native", "one"], "a resumed thread knows what Codex's models said")
+  const items = await history.request("thread/items/list", { threadId: "t1", turnId: one.done.id, sortDirection: "desc" })
+  assert.deepEqual(items.result.data.map((entry) => [entry.turnId, entry.item.type]), [[one.done.id, "agentMessage"], [one.done.id, "userMessage"]])
+  const read = await history.request("thread/items/read", { threadId: "t1", turnId: one.done.id, itemIds: [items.result.data[0].item.id] })
+  assert.equal(read.result.data[0].item.text, "answer 1")
+  assert.ok(!history.toServer.some((message) => message.method.startsWith("thread/items/")))
+
+  // Branching from a turn takes only what came before it.
+  await history.request("thread/fork", { threadId: "t1", lastTurnId: one.done.id })
+  assert.deepEqual(pages.read("t2").turns.map((turn) => turn.id), [one.done.id])
+  assert.ok(!JSON.stringify(history.toServer.find((message) => message.method === "thread/fork")).includes(one.done.id))
+
+  // Codex does not save a temporary chat, so ATool must not either.
+  const temporary = createTurnStore(path.join(work, "temporary"))
+  const hidden = open({
+    store: temporary,
+    preferred: { model: GEMINI },
+    results: { "thread/start": () => ({ thread: { id: "t1", ephemeral: true, turns: [] }, model: "native", cwd: work, approvalPolicy: "never", sandbox: { type: "readOnly" } }) },
+  })
+  await hidden.request("thread/start")
+  await hidden.turn("secret")
+  assert.equal(temporary.read("t1").turns.length, 1)
+  assert.ok(!fs.existsSync(path.join(work, "temporary")))
+
+  // Editing a message removes it and what followed, also for the agent.
+  const reverted = await history.request("thread/revert", { threadId: "t1", beforeTurnId: two.done.id })
+  assert.equal(reverted.result.thread.model, GEMINI)
+  assert.ok(!history.toServer.some((message) => message.method === "thread/revert"), "Codex does not know that turn")
+  await history.turn("two again")
+  assert.deepEqual(texts(told[2].messages), ["first", "from native", "one", "answer 1", "two again"])
+  assert.notEqual(told[2].key, told[1].key)
+
+  // Messages sent during a turn wait for it, and stay after a stop.
+  const waits = []
+  const queued = open({
+    preferred: { model: GEMINI },
+    store: createTurnStore(path.join(work, "queue")),
+    runTurn: ({ signal, messages, onUpdate }) => new Promise((resolve) => {
+      const text = messages(true).at(-1).content[0].text
+      waits.push({ text, finish: () => { onUpdate(say(text)); resolve({}) } })
+      signal.addEventListener("abort", () => resolve(undefined))
+    }),
+  })
+  const add = async (text) => (await queued.request("thread/queue/add", { threadId: "t1", input: queued.input(text), clientUserMessageId: text })).result.queuedSubmission.id
+  const waiting2 = async () => (await queued.request("thread/queue/list", { threadId: "t1" })).result.data.map((item) => item.clientUserMessageId)
+  const turnOf = async (count) => { while (waits.length < count) await new Promise((resolve) => setTimeout(resolve, 5)) }
+  await queued.request("thread/start")
+  await queued.request("turn/start", { threadId: "t1", input: queued.input("a") })
+  await add("b")
+  const c = await add("c")
+  await add("d")
+  assert.equal((await queued.request("thread/queue/delete", { threadId: "t1", queuedSubmissionId: c })).result.deleted, true)
+  assert.deepEqual(await waiting2(), ["b", "d"])
+  await turnOf(1)
+  waits[0].finish()
+  await turnOf(2)
+  assert.deepEqual([waits[1].text, await waiting2()], ["b", ["d"]])
+  const active2 = queued.events.findLast((event) => event.method === "turn/started").params.turn.id
+  await queued.request("turn/interrupt", { threadId: "t1", turnId: active2 })
+  await queued.until((event) => event.method === "turn/completed" && event.params.turn.status === "interrupted")
+  assert.deepEqual(await waiting2(), ["d"])
+  assert.equal((await queued.request("thread/queue/start", { threadId: "t1" })).result.turn.status, "inProgress")
+  await turnOf(3)
+  assert.equal(waits[2].text, "d")
+  assert.ok(!queued.toServer.some((message) => message.method.startsWith("thread/queue/")))
+
+  // OpenCode's calls: a tool is shown once its input is known, and a silent refusal is explained.
+  const openCode = open({
+    models: [{ id: "opencode/free", upstreamId: "opencode/free", name: "Free", group: "OpenCode API", runner: "OpenCode", variants: ["max", "odd"], defaultVariant: "max" }],
+    preferred: { model: "opencode/free" },
+    store: createTurnStore(path.join(work, "opencode")),
+    async runTurn(options) {
+      const update = (sessionUpdate, extra) => options.onUpdate({ sessionUpdate, toolCallId: "w", ...extra })
+      update("tool_call", { status: "pending", kind: "edit", title: "write", rawInput: {} })
+      update("tool_call_update", { status: "in_progress", kind: "edit", title: "write", rawInput: { path: "n.txt", content: "N" }, locations: [{ path: path.join(work, "n.txt") }] })
+      const allowed = options.fullAccess || (await options.onPermission({ toolCall: { toolCallId: "w", kind: "edit", content: [{ type: "diff", path: path.join(work, "n.txt"), oldText: null, newText: "N" }] } }))
+      update("tool_call_update", { status: allowed ? "completed" : "failed", content: [] })
+      return { usage: { total_tokens: 90, prompt_tokens: 80, completion_tokens: 10 }, contextUsed: 30 }
+    },
+  })
+  assert.deepEqual((await openCode.request("model/list")).result.data[0].supportedReasoningEfforts.map((level) => level.reasoningEffort), ["max"])
+  await openCode.request("thread/start")
+  const written = await openCode.turn("x")
+  assert.deepEqual([openCode.asked[0].method, openCode.asked[0].params.reason.startsWith("OpenCode wants")], ["item/fileChange/requestApproval", true])
+  assert.deepEqual([written.items[1].type, written.items[1].changes[0].diff, written.items[1].status], ["fileChange", "N", "completed"])
+  assert.equal(openCode.events.find((event) => event.method === "thread/tokenUsage/updated").params.tokenUsage.last.totalTokens, 30)
+  const silent = await openCode.turn("x", { approvalPolicy: "never" })
+  assert.match(silent.items.at(-1).text, /outside Codex's sandbox/)
+  const full2 = await openCode.turn("x", { approvalPolicy: "never", sandboxPolicy: { type: "dangerFullAccess" } })
+  assert.deepEqual([full2.items[1].changes[0].diff, openCode.asked.length], ["N", 1])
 
   // The provider key never appears in the command line.
   const overrides = profileOverrides({

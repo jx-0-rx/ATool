@@ -95,7 +95,7 @@ const { AntigravityBridge } = await import("../../app/src/bridge.ts")
 const { runAgyUsage } = await import("../../app/src/usage.ts")
 const { buildAgyEnv } = await import("../../app/src/acp.ts")
 const { chosenVariant } = await import("../../app/src/model-meta.ts")
-const { googleGeminiDir } = await import("../../app/scripts/agy-google-dir.mjs")
+const { googleGeminiDir, withoutAtoolGatewayEnv } = await import("../../app/scripts/agy-google-dir.mjs")
 
 const storage = new Map()
 let changes = 0
@@ -165,6 +165,10 @@ try {
   // An inherited OpenCode session environment must not reach agy either.
   const cleaned = buildAgyEnv({ AGY_LLM_GATEWAY_URL: "https://opencode.ai/x", AGY_LLM_GATEWAY_API_KEY: "k", KEEP: "1" })
   assert.deepEqual(cleaned, { KEEP: "1" })
+  // WSL's variables make agy for Windows miss the saved Google session.
+  const fromWsl = { WSL_DISTRO_NAME: "Ubuntu", WSL_INTEROP: "/run/x", WSLENV: "A", KEEP: "1" }
+  assert.deepEqual(withoutAtoolGatewayEnv(fromWsl, "win32"), { WSLENV: "A", KEEP: "1" })
+  assert.deepEqual(withoutAtoolGatewayEnv(fromWsl, "linux"), fromWsl)
   const own = { AGY_LLM_GATEWAY_URL: "https://llm.example.com/v1", AGY_LLM_GATEWAY_API_KEY: "k" }
   assert.deepEqual(buildAgyEnv(own), own, "a gateway ATool did not set is respected")
 

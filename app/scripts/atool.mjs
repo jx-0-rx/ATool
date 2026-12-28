@@ -40,7 +40,9 @@ Setup and maintenance:
 Connections:
   status [--json]                Show detected apps, connections and what is optional
   doctor                         Run status and the detailed installer checks
-  launch <app> [args...]         Launch opencode | antigravity | ide | claude | codex | agy
+  launch <app> [args...]         Launch opencode | antigravity | ide | claude | codex | codex-app | agy
+  connect codex-app              Add Antigravity's and OpenCode's models to the Codex app's menu (Windows)
+  disconnect codex-app           Leave the Codex app with its own models
   gateway [args...]              Provider, model, gateway and login commands
   conversations [args...]        List/read/copy/send/sync conversations across the four apps
   models [args...]               Show the models visible in each app (--json supported)
@@ -55,7 +57,8 @@ Examples:
   atool update --check
   atool launch claude
   atool launch codex
-  atool gateway --provider all --configure-antigravity
+  atool connect codex-app
+  atool gateway --connect-antigravity
   atool gateway --visible-models
 `
 
@@ -77,6 +80,14 @@ function readJson(file) {
     return JSON.parse(fs.readFileSync(file, "utf8"))
   } catch {
     return undefined
+  }
+}
+
+function readStatus(text) {
+  try {
+    return JSON.parse(text) || {}
+  } catch {
+    return {}
   }
 }
 
@@ -142,12 +153,16 @@ function conversationsScript() {
   return path.join(SCRIPTS_DIR, "conversations.mjs")
 }
 
+function codexAppScript() {
+  return path.join(SCRIPTS_DIR, "codex-app.mjs")
+}
+
 function runGateway(args, env = process.env) {
   return runNode(gatewayScript(), args, { env: envWithApps(env) })
 }
 
 function formatVersionLine(label, installed, version) {
-  const padded = label.padEnd(22)
+  const padded = label.padEnd(22) + (label.length >= 22 ? " " : "")
   return `${installed ? "[OK]" : "[--]"} ${padded}${installed ? version || "detected" : "not found"}`
 }
 
@@ -191,6 +206,7 @@ export function buildStatus({ env = process.env, configDir: configDirOption } = 
     ? path.resolve(env.ATOOL_ANTIGRAVITY_CONFIG.trim())
     : path.join(home, ".gemini", "config", "config.json")
   const antigravityConfig = readJson(antigravityConfigFile) || {}
+  const codexApp = isFile(codexAppScript()) && apps.codex.desktop ? readStatus(quiet(process.execPath, [codexAppScript(), "--status"], env).out) : {}
   const cliLink = readJson(path.join(configDir, "antigravity-cli.json"))
   const transportState = readJson(path.join(configDir, "antigravity-transport.json"))
   const transport = transportState?.transport || "acp"
@@ -224,6 +240,7 @@ export function buildStatus({ env = process.env, configDir: configDirOption } = 
       logins,
     },
     bridges,
+    codexApp: { connected: Boolean(codexApp.connected) },
     conversations,
     transport,
     gateway: {
@@ -263,8 +280,8 @@ function printStatus(status) {
   console.log(`  ${formatVersionLine("Claude Code", apps.claude.installed, apps.versions.claude || describeKind(apps.claude.kind))}`)
   if (apps.claude.desktop) console.log(`         Claude Desktop: detected`)
   console.log(`  ${formatVersionLine("Codex", apps.codex.installed, `${apps.versions.codex || describeKind(apps.codex.kind)}${apps.logins.codex ? " (signed in)" : ""}`.trim())}`)
-  if (apps.codex.desktop) console.log(`         Codex App: detected`)
-  console.log(`  ${formatVersionLine("Antigravity CLI (agy)", Boolean(apps.antigravity.cli), `${apps.versions.agy || "detected"}${apps.logins.agy ? " (signed in)" : ""}`.trim())}`)
+  if (apps.codex.desktop) console.log(`         Codex App: detected${status.codexApp.connected ? ", with ATool's models in its menu" : cli.platform === "win32" ? " (add Antigravity's and OpenCode's models: atool connect codex-app)" : ""}`)
+  console.log(`  ${formatVersionLine("Antigravity CLI (agy, optional)", Boolean(apps.antigravity.cli), `${apps.versions.agy || "detected"}${apps.logins.agy ? " (signed in)" : ""}`.trim())}`)
   console.log(`  ${formatVersionLine("Antigravity 2.0", Boolean(apps.antigravity.desktop), "detected")}`)
   console.log(`  ${formatVersionLine("Antigravity IDE", Boolean(apps.antigravity.ide), "detected")}`)
   console.log("")
@@ -426,7 +443,7 @@ function commandLaunch(args) {
   const app = String(args[0] || "").toLowerCase()
   let rest = args.slice(1)
   if (rest[0] === "--") rest = rest.slice(1)
-  if (!app) return fail("Usage: atool launch <opencode|antigravity|ide|claude|codex|agy> [args...]")
+  if (!app) return fail("Usage: atool launch <opencode|antigravity|ide|claude|codex|codex-app|agy> [args...]")
   const env = envWithApps(process.env)
   const apps = discoverApps(process.env)
   if (app === "opencode") {
@@ -452,13 +469,19 @@ function commandLaunch(args) {
     if (!apps.codex.cli && !apps.codex.desktop) return fail("Codex was not found. Install Codex CLI or the Codex App.")
     return runGateway(["--launch-codex", "--", ...rest], env).code
   }
+  if (app === "codex-app") return runNode(codexAppScript(), ["--open"]).code
   if (app === "agy") {
     if (!apps.antigravity.cli) {
       return fail("The Antigravity CLI (agy) was not found. Antigravity 2.0/IDE can still use the panel and OpenCode models; Antigravity models in other apps need agy.")
     }
     return runGateway(["--direct-antigravity", "--launch-agy", "--", ...rest], env).code
   }
-  return fail(`Unknown app "${app}". Use opencode, antigravity, ide, claude, codex or agy.`)
+  return fail(`Unknown app "${app}". Use opencode, antigravity, ide, claude, codex, codex-app or agy.`)
+}
+
+function commandConnect(command, args) {
+  if (String(args[0] || "").toLowerCase() !== "codex-app") return fail(`Usage: atool ${command} codex-app`)
+  return runNode(codexAppScript(), [`--${command}`]).code
 }
 
 function commandLogin(args) {
@@ -485,6 +508,13 @@ export async function main(argv = process.argv.slice(2)) {
       console.log(`ATool CLI v${VERSION}`)
       return 0
     }
+    // These act at once, so asking for help must never run them. The others show their own.
+    const acts = ["install", "update", "upgrade", "rollback", "uninstall", "remove", "link", "status", "info", "doctor", "check", "login", "connect", "disconnect"]
+    const asked = acts.includes(command) ? args : command === "launch" || command === "run" ? args.slice(0, 1) : []
+    if (asked.includes("--help") || asked.includes("-h")) {
+      console.log(help)
+      return 0
+    }
     if (command === "install") return await commandInstall(args)
     if (command === "update" || command === "upgrade") return await commandUpdate(args)
     if (command === "rollback") return commandRollback(args)
@@ -493,6 +523,7 @@ export async function main(argv = process.argv.slice(2)) {
     if (command === "status" || command === "info") return status({}, args)
     if (command === "doctor" || command === "check") return commandDoctor(args)
     if (command === "launch" || command === "run") return commandLaunch(args)
+    if (command === "connect" || command === "disconnect") return commandConnect(command, args)
     if (command === "gateway") return runGateway(args).code
     if (command === "conversations" || command === "conv") return runNode(conversationsScript(), args, { env: envWithApps(process.env) }).code
     if (command === "models") return runGateway(["--visible-models", ...args]).code

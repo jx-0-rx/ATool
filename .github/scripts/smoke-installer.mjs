@@ -120,6 +120,8 @@ for (const file of ["main.mjs", "index.html", "mobile.html", "package.json", "si
 }
 assert.ok(!fs.readFileSync(path.join(providersPanel, "sidecar.json"), "utf8").includes("{{"), "Antigravity providers panel placeholders replaced")
   const claudeBridge = path.join(fakeHome, ".claude", "skills", "atool-bridge")
+const claudeMod = /^const SCRIPT = '(.+)'$/m.exec(fs.readFileSync(path.join(claudeBridge, "hooks", "models.js"), "utf8"))?.[1]
+assert.ok(claudeMod && fs.existsSync(claudeMod), "Claude Code mod points at the installed script")
   assert.ok(fs.existsSync(path.join(claudeBridge, ".claude-plugin", "plugin.json")), "Claude Code bridge plugin installed in the skills directory")
   const claudeAgyWrapperSkill = fs.readFileSync(path.join(claudeBridge, "skills", "antigravity-delegate", "SKILL.md"), "utf8")
   assert.ok(claudeAgyWrapperSkill.includes(path.join(target, "scripts", "antigravity-delegate.mjs").replace(/\\/g, "/")), "Claude Code Antigravity skill points at the installed wrapper")
@@ -444,6 +446,9 @@ assert.ok(!fs.readFileSync(path.join(providersPanel, "sidecar.json"), "utf8").in
     const oddBridge = path.join(oddHome, ".gemini", "config", "plugins", "atool-opencode-bridge")
     const sidecar = JSON.parse(fs.readFileSync(path.join(oddBridge, "sidecars", "atool_providers", "sidecar.json"), "utf8"))
     assert.ok(fs.existsSync(sidecar.env.ATOOL_GATEWAY_SCRIPT), sidecar.env.ATOOL_GATEWAY_SCRIPT)
+    const keeper = JSON.parse(fs.readFileSync(path.join(oddBridge, "mcp_config.json"), "utf8")).mcpServers["atool-models"]
+    assert.ok(fs.existsSync(keeper.args[0]), keeper.args[0])
+    assert.equal(keeper.args[1], "--serve-antigravity")
     const hook = JSON.parse(fs.readFileSync(path.join(oddBridge, "hooks.json"), "utf8"))["atool-conversations"].PreInvocation[0].command
     const hookRun = spawnSync("/bin/sh", ["-c", hook], { input: "{}", encoding: "utf8", env: { ...process.env, PATH: `${path.dirname(process.execPath)}:${process.env.PATH}` } })
     assert.equal(hookRun.stdout, "{}", hookRun.stderr)

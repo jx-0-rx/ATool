@@ -3,8 +3,8 @@
     "PreInvocation": [
       {
         "type": "command",
-        "command": "node \"{{CONVERSATIONS_HOOK}}\"",
-        "timeout": 10
+        "command": "node \"{{CONVERSATIONS_HOOK}}\" \"{{USE_SCRIPT}}\"",
+        "timeout": 3600
       }
     ]
   }

@@ -302,8 +302,8 @@ export default Plugin.define({
     }
 
     // Register server-side commands before loading the model catalog so
-    // remote/mobile clients see /agy-direct, /agy-acp, /agy-toggle,
-    // /agy-task-plan and /agy-quota as soon as the plugin activates, even while
+    // remote/mobile clients see /atool-direct, /atool-acp, /atool-toggle,
+    // /atool-task-plan and /atool-quota as soon as the plugin activates, even while
     // `agy acp` catalog discovery or Direct model discovery is still in flight.
     try {
       if (ctx.command && typeof (ctx.command as any).transform === "function") {
@@ -1252,7 +1252,7 @@ export default Plugin.define({
             description: notice.description,
             metadata: {
               source: "antigravity",
-              command: "agy-quota",
+              command: "atool-quota",
               ...(notice.group ? { group: notice.group } : {}),
               ...(notice.bucket ? { bucket: notice.bucket } : {}),
               ...(typeof notice.remaining === "number" ? { remaining: notice.remaining } : {}),
@@ -1363,7 +1363,7 @@ export default Plugin.define({
     startServerSyncWatcher()
 
     // Warm the quota cache shortly after the plugin loads, off the startup path,
-    // so the first `/agy-usage` opens immediately. Opt out with the env flag.
+    // so the first `/atool-usage` opens immediately. Opt out with the env flag.
     let usageWarmup: ReturnType<typeof setTimeout> | undefined
     if (process.env.ANTIGRAVITY_DISABLE_USAGE_WARMUP !== "1") {
       usageWarmup = setTimeout(() => {

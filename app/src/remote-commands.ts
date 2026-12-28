@@ -164,7 +164,7 @@ export function buildQuotaNotices(groups: readonly RemoteUsageGroup[] | undefine
 /**
  * Server-side commands available to remote clients (OpenCode Mobile/Web/etc.)
  * that do not run TUI plugins. TUI local slash handlers keep precedence for
- * their own `/agy-*` names; these use distinct names to avoid duplicate menu
+ * their own `/atool-*` names; these use distinct names to avoid duplicate menu
  * entries while driving the same transport sidecars.
  */
 export function buildRemoteCommands(deps: RemoteCommandDeps): RemoteCommandDefinition[] {
@@ -195,27 +195,27 @@ export function buildRemoteCommands(deps: RemoteCommandDeps): RemoteCommandDefin
   }
   return [
     {
-      name: "agy-direct",
-      description: "Antigravity: switch transport to Direct (global mode)",
-      execute: async (input) => setMode("direct", "/agy-direct", input),
+      name: "atool-direct",
+      description: "ATool: switch transport to Direct (global mode)",
+      execute: async (input) => setMode("direct", "/atool-direct", input),
     },
     {
-      name: "agy-acp",
-      description: "Antigravity: switch transport to ACP (global mode)",
-      execute: async (input) => setMode("acp", "/agy-acp", input),
+      name: "atool-acp",
+      description: "ATool: switch transport to ACP (global mode)",
+      execute: async (input) => setMode("acp", "/atool-acp", input),
     },
     {
-      name: "agy-toggle",
-      description: "Antigravity: toggle transport between Direct and ACP (global mode)",
+      name: "atool-toggle",
+      description: "ATool: toggle transport between Direct and ACP (global mode)",
       execute: async (input) => {
         const next: AntigravityTransport = deps.getTransport() === "acp" ? "direct" : "acp"
-        await setMode(next, "/agy-toggle", input)
+        await setMode(next, "/atool-toggle", input)
       },
     },
     {
-      name: "agy-task-plan",
+      name: "atool-task-plan",
       description:
-        "Antigravity: set task transport [next|session] <off|direct|acp|direct->acp|acp->direct|direct<->acp|acp<->direct>",
+        "ATool: set task transport [next|session] <off|direct|acp|direct->acp|acp->direct|direct<->acp|acp<->direct>",
       execute: async (input) => {
         const raw = typeof input?.prompt?.text === "string" ? input.prompt.text.trim() : ""
         const tokens = raw ? raw.split(/\s+/) : []
@@ -230,22 +230,22 @@ export function buildRemoteCommands(deps: RemoteCommandDeps): RemoteCommandDefin
         const plan = normalizeTaskPlan(tokens.join(" "))
         if (!plan) {
           throw new Error(
-            "Usage: /agy-task-plan [next|session] <off|direct|acp|direct->acp|acp->direct|direct<->acp|acp<->direct>",
+            "Usage: /atool-task-plan [next|session] <off|direct|acp|direct->acp|acp->direct|direct<->acp|acp<->direct>",
           )
         }
         if (scope === "pending") {
           deps.taskTransports.setPending(plan)
-          deps.log?.("task", true, `remote command /agy-task-plan next task: plan=${plan}`)
+          deps.log?.("task", true, `remote command /atool-task-plan next task: plan=${plan}`)
           if (input?.sessionID) {
             await notify({
               sessionID: input.sessionID,
-              command: "/agy-task-plan",
+              command: "/atool-task-plan",
               text:
                 plan === "off"
                   ? "Antigravity: pending task transport plan cleared."
                   : `Antigravity: next new task transport plan set to ${taskPlanShortLabel(plan)}.`,
               description: "Antigravity: task transport",
-              metadata: { source: "antigravity", command: "agy-task-plan", scope: "next", plan },
+              metadata: { source: "antigravity", command: "atool-task-plan", scope: "next", plan },
             })
           }
           return
@@ -256,23 +256,23 @@ export function buildRemoteCommands(deps: RemoteCommandDeps): RemoteCommandDefin
         deps.log?.(
           "task",
           true,
-          `remote command /agy-task-plan session ${sessionID}: plan=${plan === "off" ? "off" : taskPlanShortLabel(plan)}`,
+          `remote command /atool-task-plan session ${sessionID}: plan=${plan === "off" ? "off" : taskPlanShortLabel(plan)}`,
         )
         await notify({
           sessionID,
-          command: "/agy-task-plan",
+          command: "/atool-task-plan",
           text:
             plan === "off"
               ? "Antigravity: task transport plan cleared for this session."
               : `Antigravity: task transport plan set to ${taskPlanShortLabel(plan)} for this session.`,
           description: "Antigravity: task transport",
-          metadata: { source: "antigravity", command: "agy-task-plan", scope: "session", sessionID, plan },
+          metadata: { source: "antigravity", command: "atool-task-plan", scope: "session", sessionID, plan },
         })
       },
     },
     {
-      name: "agy-quota",
-      description: "Antigravity: show remaining usage limits and reset times",
+      name: "atool-quota",
+      description: "ATool: show remaining usage limits and reset times",
       execute: async (input) => {
         let groups: readonly RemoteUsageGroup[] = []
         let failure: string | undefined
@@ -294,18 +294,18 @@ export function buildRemoteCommands(deps: RemoteCommandDeps): RemoteCommandDefin
         deps.log?.(
           "usage",
           !failure,
-          `remote command /agy-quota: ${failure ? `failed: ${failure}` : `${reportable.length} notice(s)`}`,
+          `remote command /atool-quota: ${failure ? `failed: ${failure}` : `${reportable.length} notice(s)`}`,
         )
         if (!input?.sessionID) return
         for (const notice of reportable) {
           await notify({
             sessionID: input.sessionID,
-            command: "/agy-quota",
+            command: "/atool-quota",
             text: notice.text,
             description: notice.description,
             metadata: {
               source: "antigravity",
-              command: "agy-quota",
+              command: "atool-quota",
               ...(notice.group ? { group: notice.group } : {}),
               ...(notice.bucket ? { bucket: notice.bucket } : {}),
               ...(typeof notice.remaining === "number" ? { remaining: notice.remaining } : {}),

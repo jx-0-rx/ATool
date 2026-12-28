@@ -10,7 +10,7 @@
     String(value == null ? "" : value).replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
   const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
   const STORAGE_KEY = "atool-site-demo-v1";
-  const VERSION = "0.6.3";
+  const VERSION = "0.6.4";
 
   // Public demo: no account quota or plan data is included.
   const QUOTA_GROUPS = [];
@@ -55,6 +55,7 @@
   const CONVERSATIONS = [];
 
   const RELEASES = [
+    { tag: "v0.6.4", version: "0.6.4", date: "2026-12-27", name: "ATool v0.6.4 - Desktop apps, /use in Claude and Antigravity, /atool-* commands and direct release installers", notes: "Claude Code, the Claude app and Remote Control get /use and a model menu for OpenCode and Antigravity models; the Codex app menu lists them on Windows; Antigravity chat gets /use and the All providers panel. Commands are renamed to /atool-* (old /agy-* names remain aliases) and the Ctrl+P palette group is ATool. Every release attaches the installers directly (install.cmd, install-online.ps1, install-online.sh, atool-bootstrap.mjs) and installation works without agy, which is optional and only needed for Antigravity models in other apps." },
     { tag: "v0.6.3", version: "0.6.3", date: "2026-12-26", name: "ATool v0.6.3 - Installer, CLI and updater fixes", notes: "Keeps every entry of the Windows user PATH, starts atool from user folders with accents, runs npm shims next to a node.exe, returns the exit code of atool launch, stops oversized downloads early and never removes your own files on uninstall." },
     { tag: "v0.6.2", version: "0.6.2", date: "2026-12-26", name: "ATool v0.6.2 - Symlinked CLI entrypoint fix", notes: "Fixes atool and install.mjs when invoked through symlinked directories (such as macOS /var -> /private/var or symlinked config folders). Includes everything from v0.6.1: unified atool CLI, Node-only bootstrap, pure-JS archive extraction, desktop-bundled CLI discovery and the v0.6.0 review fixes." },
     { tag: "v0.6.1", version: "0.6.1", date: "2026-12-26", name: "ATool v0.6.1 - Unified atool CLI, Node-only bootstrap and desktop app discovery", notes: "One CLI to install, update with SHA-256 verification and rollback, diagnose, launch and manage ATool across OpenCode, Antigravity, Claude Code and Codex. Pure-JS ZIP/TAR.GZ extraction with no PowerShell/tar/unzip requirement, `atool` command shortcut, desktop-bundled CLI discovery (OpenCode Desktop, Claude Desktop, Codex App, Antigravity 2.0/IDE), plus the v0.6.0 security, streaming and concurrency fixes." },
@@ -325,7 +326,7 @@ After the tool returns, verify the game files exist and reply with the tool's an
         state.updates.checked = true;
         state.updates.message = `ATool v${state.updates.available} is available (you have v${state.updates.installed}).`;
         state.updates.showReleases = true;
-        state.updates.selectedRelease = "v0.6.3";
+        state.updates.selectedRelease = "v0.6.4";
         toast("success", "ATool orchestrator", "Saved Planner Demo Model A (High) · Executor Demo Model B (High).");
       },
     },
@@ -346,10 +347,10 @@ After the tool returns, verify the game files exist and reply with the tool's an
         installed: VERSION,
         previous: "",
         staged: "",
-        available: "0.6.4",
+        available: "0.6.5",
         checked: false,
         rollbackAvailable: false,
-        selectedRelease: "v0.6.3",
+        selectedRelease: "v0.6.4",
         showReleases: false,
         showLog: false,
         message: "",
@@ -387,6 +388,7 @@ After the tool returns, verify the game files exist and reply with the tool's an
         method: "cli",
         transport: "current",
         configDir: "",
+        options: { nativeOnly: false, codexApp: false, noReload: false, noCliLink: false },
         checklist: { install: false, models: false, desktop: false, settings: false, tos: false },
       },
       delegation: {
@@ -857,9 +859,12 @@ After the tool returns, verify the game files exist and reply with the tool's an
       if (saved.install && typeof saved.install === "object") {
         const i = saved.install;
         if (["windows", "linux", "macos"].includes(i.os)) state.install.os = i.os;
-        if (["cli", "online", "git", "archive"].includes(i.method)) state.install.method = i.method;
+        if (["cli", "online", "release", "git", "archive"].includes(i.method)) state.install.method = i.method;
         if (["current", "acp", "direct"].includes(i.transport)) state.install.transport = i.transport;
         if (typeof i.configDir === "string") state.install.configDir = i.configDir.slice(0, 160);
+        if (i.options && typeof i.options === "object") {
+          for (const key of Object.keys(state.install.options)) state.install.options[key] = i.options[key] === true;
+        }
         if (i.checklist && typeof i.checklist === "object") {
           for (const key of Object.keys(state.install.checklist)) state.install.checklist[key] = i.checklist[key] === true;
         }
@@ -880,6 +885,7 @@ After the tool returns, verify the game files exist and reply with the tool's an
             method: state.install.method,
             transport: state.install.transport,
             configDir: state.install.configDir,
+            options: state.install.options,
             checklist: state.install.checklist,
           },
         })
@@ -1455,7 +1461,7 @@ After the tool returns, verify the game files exist and reply with the tool's an
       { id: "cmd:download-update", group: "Commands", title: "ATool: Download available update", desc: "Download and verify the latest ATool update", keywords: "antigravity agy update download upgrade stage", run: () => { state.paletteOpen = false; downloadUpdate(); } },
       { id: "cmd:install-update", group: "Commands", title: "ATool: Install downloaded update", desc: "Install the downloaded update (enabled when staged)", keywords: "antigravity agy update install upgrade reload", enabled: Boolean(state.updates.staged), run: () => { state.paletteOpen = false; installUpdate(); } },
       { id: "cmd:rollback-update", group: "Commands", title: "ATool: Roll back last update", desc: "Restore the previous version from backup", keywords: "antigravity agy update rollback restore backup", enabled: Boolean(state.updates.rollbackAvailable), run: () => { state.paletteOpen = false; rollbackUpdate(); } },
-      { id: "cmd:post-quota", group: "Commands", title: "ATool: Post quota summary to chat", desc: "Post compact quota notices into the session (same as /agy-quota)", keywords: "antigravity agy quota usage limits chat mobile remote notice", run: () => { state.paletteOpen = false; postQuotaReport(); renderAll(); } },
+      { id: "cmd:post-quota", group: "Commands", title: "ATool: Post quota summary to chat", desc: "Post compact quota notices into the session (same as /atool-quota)", keywords: "antigravity agy quota usage limits chat mobile remote notice", run: () => { state.paletteOpen = false; postQuotaReport(); renderAll(); } },
     ];
   }
   function openPalette() {
@@ -1738,7 +1744,7 @@ After the tool returns, verify the game files exist and reply with the tool's an
       return "Quota data is intentionally not included in this public demo. No account, plan or usage information is simulated or displayed. This reply is generated locally by the browser mock.";
     }
     if (/acp|direct|transport|mode|complian|tos|terms/.test(p)) {
-      return `Current effective transport: ${MODE_LABELS[turnMode]}${plan ? ` (task plan: ${PLAN_LABELS[plan]})` : ""}.\nDirect keeps OpenCode's prompt, tools, MCP, compaction and cache affinity, but using Antigravity OAuth inside OpenCode's loop is NOT ToS-compliant. ACP runs agy acp's own harness and is the supported route. Switch with the titlebar pill, the composer control, or /agy-mode acp.`;
+      return `Current effective transport: ${MODE_LABELS[turnMode]}${plan ? ` (task plan: ${PLAN_LABELS[plan]})` : ""}.\nDirect keeps OpenCode's prompt, tools, MCP, compaction and cache affinity, but using Antigravity OAuth inside OpenCode's loop is NOT ToS-compliant. ACP runs agy acp's own harness and is the supported route. Switch with the titlebar pill, the composer control, or /atool-mode acp.`;
     }
     if (/\btask\b|\bplan\b/.test(p)) {
       return `${taskStatusLine()}.\nHandoff and alternating plans advance after a successful simulated turn. Choose “Next task” in the Task plan card, then press “+ New task” above the chat to see a pending plan applied.`;
@@ -1752,7 +1758,7 @@ After the tool returns, verify the game files exist and reply with the tool's an
       const u = state.updates;
       let next = u.installed === u.available ? "This is the latest simulated release." : `v${u.available} is available.`;
       if (u.staged) next = `v${u.staged} is downloaded and verified, ready to install.`;
-      return `ATool v${u.installed} is installed${u.previous ? ` (previous v${u.previous})` : ""}. ${next}${u.rollbackAvailable ? " A rollback backup is ready." : ""}\nUse the Updates card or /agy-update to check, download, install or roll back. Updates install nothing silently.`;
+      return `ATool v${u.installed} is installed${u.previous ? ` (previous v${u.previous})` : ""}. ${next}${u.rollbackAvailable ? " A rollback backup is ready." : ""}\nUse the Updates card or /atool-update to check, download, install or roll back. Updates install nothing silently.`;
     }
     if (/orchestrator/.test(p)) {
       const o = state.orch.saved;
@@ -1970,21 +1976,25 @@ After the tool returns, verify the game files exist and reply with the tool's an
     if (!original) return;
     pushTerm(`\u203a ${original}`, "in");
     const parts = original.split(/\s+/);
-    const cmd = parts[0].toLowerCase();
+    let cmd = parts[0].toLowerCase();
+    // Old /agy-* names and aliases keep working.
+    if (cmd.startsWith("/agy-")) cmd = "/atool-" + cmd.slice(5);
+    else if (cmd.startsWith("/antigravity-")) cmd = "/atool-" + cmd.slice(13);
+    cmd = ({ "/atool-task-plan": "/atool-task", "/atool-task-mode": "/atool-task", "/atool-models": "/atool-reload", "/atool-settings": "/atool-ui", "/atool-welcome": "/atool-intro" })[cmd] || cmd;
     const args = parts.slice(1);
     const arg = args.join(" ").toLowerCase();
     switch (cmd) {
       case "help":
-        pushTerm("Commands: /agy-mode [direct|acp] · /agy-task [next|session] <plan|off> · /agy-usage · /agy-stats", "ok");
-        pushTerm("/agy-status · /agy-reload · /agy-sync [off|cli|app|all|status|overwrite on|off] · /agy-quota");
-        pushTerm("/agy-update [check|status|notes|install|rollback|help] · /agy-import · /agy-ui · /agy-sidebar · clear");
-        pushTerm("Note: /agy-intro was removed in v0.5.1 — the intro opens automatically once after install/update.", "dim");
+        pushTerm("Commands: /atool-mode [direct|acp] · /atool-task [next|session] <plan|off> · /atool-usage · /atool-stats", "ok");
+        pushTerm("/atool-status · /atool-reload · /atool-sync [off|cli|app|all|status|overwrite on|off] · /atool-quota");
+        pushTerm("/atool-update [check|status|notes|install|rollback|help] · /atool-import · /atool-ui · /atool-sidebar · clear");
+        pushTerm("Note: /atool-intro was removed in v0.5.1 — the intro opens automatically once after install/update.", "dim");
         break;
       case "clear":
         state.terminal = [];
         renderAll();
         return;
-      case "/agy-mode": {
+      case "/atool-mode": {
         if (args[0] && ["direct", "acp"].includes(args[0].toLowerCase())) {
           setMode(args[0].toLowerCase(), true);
           pushTerm(`Mode: ${MODE_LABELS[state.mode]}${state.mode === "direct" ? " (OpenCode harness)" : " (agy acp, default)"}`, "ok");
@@ -1994,8 +2004,8 @@ After the tool returns, verify the game files exist and reply with the tool's an
         }
         break;
       }
-      case "/agy-task":
-      case "/agy-task-plan": {
+      case "/atool-task":
+      case "/atool-task-plan": {
         let target = state.task.target || "session";
         const rest = [...args];
         if (rest[0] && ["next", "session"].includes(rest[0].toLowerCase())) {
@@ -2013,19 +2023,19 @@ After the tool returns, verify the game files exist and reply with the tool's an
         pushTerm(taskStatusLine(), "dim");
         break;
       }
-      case "/agy-direct":
-      case "/agy-acp":
-      case "/agy-toggle": {
-        if (cmd === "/agy-toggle") setMode(state.mode === "direct" ? "acp" : "direct", true);
-        else setMode(cmd === "/agy-acp" ? "acp" : "direct", true);
+      case "/atool-direct":
+      case "/atool-acp":
+      case "/atool-toggle": {
+        if (cmd === "/atool-toggle") setMode(state.mode === "direct" ? "acp" : "direct", true);
+        else setMode(cmd === "/atool-acp" ? "acp" : "direct", true);
         pushTerm(`Global transport: ${MODE_LABELS[state.mode]} (server notice posted with resume:false)`, "ok");
         break;
       }
-      case "/agy-usage": {
+      case "/atool-usage": {
         for (const line of formatUsageLines()) pushTerm(line, line === "QUOTA" || line === "SESSION" ? "bar" : line.includes("disabled") ? "dim" : "");
         break;
       }
-      case "/agy-stats": {
+      case "/atool-stats": {
         const s = state.session;
         pushTerm(`SESSION (${s.title})`, "bar");
         pushTerm("Model: " + SESSION_MODEL + " · medium · transport " + MODE_LABELS[effectiveMode()] + (activePlan() ? ` · plan ${PLAN_LABELS[activePlan()]}` : ""));
@@ -2034,18 +2044,18 @@ After the tool returns, verify the game files exist and reply with the tool's an
         pushTerm(`Equivalent API cost: latest $${s.lastCost.toFixed(3)} · cumulative $${s.cost.toFixed(3)} · ${s.turns} turn${s.turns === 1 ? "" : "s"}`, "ok");
         break;
       }
-      case "/agy-status":
+      case "/atool-status":
         pushTerm(`Transport: ${MODE_LABELS[state.mode]} (${state.mode === "direct" ? "OpenCode harness" : "agy acp fallback"})${activePlan() ? ` · effective ${MODE_LABELS[effectiveMode()]} (task plan ${PLAN_LABELS[activePlan()]})` : ""}`, "ok");
         pushTerm("Connected: yes · 2 demo models · runtime: demo (simulated)");
         pushTerm(`Overrides: ${taskStatusLine()}`);
         pushTerm(`Sync: ${state.sync.scope} · overwrite ${state.sync.overwrite ? "on" : "off"} · linked ${state.sync.links} · watcher ${state.sync.scope === "off" ? "stopped" : "running"}`);
         pushTerm(`Orchestrator: ${state.orch.saved ? `${orchLabel(state.orch.saved.plannerModel, state.orch.saved.plannerEffort)} / ${orchLabel(state.orch.saved.executorModel, state.orch.saved.executorEffort)}` : "not set"}`);
         break;
-      case "/agy-reload":
+      case "/atool-reload":
         state.modelsReloaded = true;
         pushTerm("Reloaded 2 demo models (simulated).", "ok");
         break;
-      case "/agy-sync": {
+      case "/atool-sync": {
         if (arg === "" || arg === "status") {
           const labels = { off: "Off", cli: "CLI", app: "App/IDE", all: "CLI + App/IDE" };
           pushTerm(`Sync: ${labels[state.sync.scope]} · watcher ${state.sync.scope === "off" ? "stopped" : "running"} · linked ${state.sync.links}${state.sync.paused ? ` (${state.sync.paused} paused)` : ""}`, "bar");
@@ -2054,7 +2064,7 @@ After the tool returns, verify the game files exist and reply with the tool's an
         } else if (arg === "overwrite" || arg.startsWith("overwrite ")) {
           const flag = args[1] ? args[1].toLowerCase() : "";
           if (flag !== "on" && flag !== "off") {
-            pushTerm("Use /agy-sync overwrite on or /agy-sync overwrite off.", "err");
+            pushTerm("Use /atool-sync overwrite on or /atool-sync overwrite off.", "err");
           } else {
             const result = setSyncOverwrite(flag === "on", true);
             pushTerm(result.message + " Antigravity stores are never modified.", flag === "on" ? "warn" : "ok");
@@ -2067,7 +2077,7 @@ After the tool returns, verify the game files exist and reply with the tool's an
         }
         break;
       }
-      case "/agy-quota": {
+      case "/atool-quota": {
         const count = postQuotaReport();
         if (count === 0) pushTerm("Quota data is not included in this public demo; nothing to post.", "dim");
         else {
@@ -2076,7 +2086,7 @@ After the tool returns, verify the game files exist and reply with the tool's an
         }
         break;
       }
-      case "/agy-update": {
+      case "/atool-update": {
         const op = (args[0] || "center").toLowerCase();
         if (op === "center") {
           pushTerm("Update center (simulation)", "bar");
@@ -2089,7 +2099,7 @@ After the tool returns, verify the game files exist and reply with the tool's an
             pushTerm(`ATool v${state.updates.installed} is up to date (latest simulated release v${state.updates.available}).`, "ok");
           } else {
             state.updates.message = `ATool v${state.updates.available} is available (you have v${state.updates.installed}).`;
-            pushTerm(`ATool v${state.updates.installed} — latest release v${state.updates.available}. Download with /agy-update download`, "ok");
+            pushTerm(`ATool v${state.updates.installed} — latest release v${state.updates.available}. Download with /atool-update download`, "ok");
           }
         } else if (op === "download") {
           state.updates.checked = true;
@@ -2098,10 +2108,10 @@ After the tool returns, verify the game files exist and reply with the tool's an
           } else {
             state.updates.staged = state.updates.available;
             state.updates.message = `v${state.updates.staged} downloaded and verified.`;
-            pushTerm(`Downloaded and SHA-256 verified v${state.updates.staged}. Install with /agy-update install`, "ok");
+            pushTerm(`Downloaded and SHA-256 verified v${state.updates.staged}. Install with /atool-update install`, "ok");
           }
         } else if (op === "install") {
-          if (!state.updates.staged) pushTerm("No staged update. Run /agy-update download first.", "warn");
+          if (!state.updates.staged) pushTerm("No staged update. Run /atool-update download first.", "warn");
           else {
             const next = state.updates.staged;
             state.updates.previous = state.updates.installed;
@@ -2138,22 +2148,20 @@ After the tool returns, verify the game files exist and reply with the tool's an
         }
         break;
       }
-      case "/agy-import":
+      case "/atool-import":
         state.sync.sessionsLoaded = true;
         pushTerm("No Antigravity conversations are included in this public demo.", "dim");
         pushTerm("In the real TUI a picker opens; in the Desktop demo use Panel → Antigravity sessions → Import.", "dim");
         break;
-      case "/agy-ui":
+      case "/atool-ui":
         pushTerm(`UI settings: Tab switch ${"on"} · footer badge on · model picker on · sidebar context off · update notifications on · auto-download on`, "dim");
         pushTerm("Open Settings in the Desktop demo to change the 14 GUI preferences live.", "dim");
         break;
-      case "/agy-sidebar":
+      case "/atool-sidebar":
         pushTerm("Sidebar limits block toggled (TUI-only visibility mode).", "ok");
         break;
-      case "/agy-intro":
-      case "/antigravity-intro":
-      case "/agy-welcome":
-        pushTerm(`Unknown command "${cmd}". In v0.5.1 /agy-intro was removed: the welcome intro opens automatically once after install/update.`, "err");
+      case "/atool-intro":
+        pushTerm(`Unknown command "${original.split(/\s+/)[0]}". The welcome intro opens automatically once after install/update.`, "err");
         pushTerm("There is no slash command, alias, palette entry or shortcut for it.", "dim");
         break;
       default:
@@ -2175,21 +2183,21 @@ After the tool returns, verify the game files exist and reply with the tool's an
     if (!root) return;
     const query = (state.cmdQuery || "").trim().toLowerCase();
     const allChips = [
-      ["/agy-status", "Provider status", "Active transport, demo model count, overrides, sync and orchestrator."],
-      ["/agy-usage", "Quota and usage", "Explains that quota data is not included, plus open-session stats."],
-      ["/agy-stats", "Session stats", "Context, tokens, cache and equivalent API cost."],
-      ["/agy-mode acp", "Switch to ACP", "Argument: direct or acp. With no argument it toggles."],
-      ["/agy-task next direct->acp", "Next-task handoff", "Assign a plan to next task: next|session + off, direct, acp or handoff."],
-      ["/agy-sync cli", "Sync CLI store", "off, cli, app or all — starts/restarts the watcher."],
-      ["/agy-sync overwrite on", "Overwrite mirrors", "Antigravity wins on conflict; stores remain read-only."],
-      ["/agy-quota", "Quota notices", "Quota data is disabled in this public demo; nothing is posted."],
-      ["/agy-update check", "Check updates", "Checks releases; download/install/rollback/notes/status also work."],
-      ["/agy-update notes", "Release notes", "Lists recent GitHub releases."],
-      ["/agy-reload", "Reload models", "Reloads the two generic demo models."],
-      ["/agy-import", "Import sessions", "Shows the empty conversation state (no personal chats included)."],
-      ["/agy-ui", "UI settings", "TUI preferences overview."],
-      ["/agy-sidebar", "Sidebar block", "Toggle sidebar limits block (TUI-only)."],
-      ["/agy-intro", "Removed in v0.5.1", "Try it to see: the intro is automatic after install/update only."],
+      ["/atool-status", "Provider status", "Active transport, demo model count, overrides, sync and orchestrator."],
+      ["/atool-usage", "Quota and usage", "Explains that quota data is not included, plus open-session stats."],
+      ["/atool-stats", "Session stats", "Context, tokens, cache and equivalent API cost."],
+      ["/atool-mode acp", "Switch to ACP", "Argument: direct or acp. With no argument it toggles."],
+      ["/atool-task next direct->acp", "Next-task handoff", "Assign a plan to next task: next|session + off, direct, acp or handoff."],
+      ["/atool-sync cli", "Sync CLI store", "off, cli, app or all — starts/restarts the watcher."],
+      ["/atool-sync overwrite on", "Overwrite mirrors", "Antigravity wins on conflict; stores remain read-only."],
+      ["/atool-quota", "Quota notices", "Quota data is disabled in this public demo; nothing is posted."],
+      ["/atool-update check", "Check updates", "Checks releases; download/install/rollback/notes/status also work."],
+      ["/atool-update notes", "Release notes", "Lists recent GitHub releases."],
+      ["/atool-reload", "Reload models", "Reloads the two generic demo models."],
+      ["/atool-import", "Import sessions", "Shows the empty conversation state (no personal chats included)."],
+      ["/atool-ui", "UI settings", "TUI preferences overview."],
+      ["/atool-sidebar", "Sidebar block", "Toggle sidebar limits block (TUI-only)."],
+      ["/atool-intro", "Removed in v0.5.1", "Try it to see: the intro is automatic after install/update only."],
       ["help", "Help", "Lists available commands."],
     ];
     const rank = ([cmd, title, desc]) => {
@@ -2351,49 +2359,71 @@ After the tool returns, verify the game files exist and reply with the tool's an
   // ---------- Install configurator ----------
   function buildInstallCommand() {
     const i = state.install;
+    const o = i.options || {};
     const cfg = i.configDir.trim().replace(/[\r\n]/g, " ");
     const psQuote = (v) => `'${String(v).replace(/'/g, "''")}'`;
     const shQuote = (v) => `'${String(v).replace(/'/g, "'\\''")}'`;
     // These commands run in cmd.exe and PowerShell. Double quotes work in both, except
     // that PowerShell expands $ and backticks; only then use its literal quotes.
-    // Windows paths cannot contain ", and a final \ would escape the closing quote.
+    // Windows paths cannot contain ", and a final \\ would escape the closing quote.
     const winPath = cfg.replace(/"/g, "").replace(/([^:\\])\\+$/, "$1").replace(/^([a-z]:)\\+$/i, "$1/");
-    const winQuote = (v) => (/[$`]/.test(v) ? psQuote(v) : `"${v}"`);
-    const winFlags = `${winPath ? ` --config-dir ${winQuote(winPath)}` : ""}${i.transport !== "current" ? ` --transport ${i.transport}` : ""}`;
-    const unixFlags = `${cfg ? ` --config-dir ${shQuote(cfg)}` : ""}${i.transport !== "current" ? ` --transport ${i.transport}` : ""}`;
+    const winQuote = (v) => (/[$\x60]/.test(v) ? psQuote(v) : `"${v}"`);
+    const optFlags = [o.nativeOnly ? "--native-only" : "", o.codexApp ? "--with-codex-app" : "", o.noReload ? "--no-reload" : "", o.noCliLink ? "--no-cli-link" : ""].filter(Boolean);
+    const winFlags = `${winPath ? ` --config-dir ${winQuote(winPath)}` : ""}${i.transport !== "current" ? ` --transport ${i.transport}` : ""}${optFlags.length ? " " + optFlags.join(" ") : ""}`;
+    const unixFlags = `${cfg ? ` --config-dir ${shQuote(cfg)}` : ""}${i.transport !== "current" ? ` --transport ${i.transport}` : ""}${optFlags.length ? " " + optFlags.join(" ") : ""}`;
+    const envPairs = [
+      ...(i.transport !== "current" ? [["ATOOL_TRANSPORT", i.transport]] : []),
+      ...(cfg ? [["ATOOL_CONFIG_DIR", cfg]] : []),
+      ...(o.nativeOnly ? [["ATOOL_NATIVE_ONLY", "1"]] : []),
+      ...(o.codexApp ? [["ATOOL_CODEX_APP", "1"]] : []),
+      ...(o.noReload ? [["ATOOL_NO_RELOAD", "1"]] : []),
+      ...(o.noCliLink ? [["ATOOL_NO_CLI_LINK", "1"]] : []),
+    ];
+    const winEnvLines = envPairs.map(([key, value]) => `$env:${key}=${psQuote(value)}`);
+    const shEnv = envPairs.map(([key, value]) => `${key}=${shQuote(value)}`).join(" ");
+    const github = "https://github.com/jx-0-rx/ATool/releases/latest/download";
+    const pages = "https://jx-0-rx.github.io/ATool";
     if (i.method === "cli") {
       const flags = i.os === "windows" ? winFlags : unixFlags;
       const download = i.os === "windows"
-        ? "curl.exe -fsSL https://jx-0-rx.github.io/ATool/atool-bootstrap.mjs -o atool-bootstrap.mjs"
-        : "curl -fsSL https://jx-0-rx.github.io/ATool/atool-bootstrap.mjs -o atool-bootstrap.mjs";
+        ? `curl.exe -fsSL ${pages}/atool-bootstrap.mjs -o atool-bootstrap.mjs`
+        : `curl -fsSL ${pages}/atool-bootstrap.mjs -o atool-bootstrap.mjs`;
       return `${download}\nnode atool-bootstrap.mjs${flags}`;
     }
-    if (i.method === "online") {
+    if (i.method === "online" || i.method === "release") {
+      const base = i.method === "release" ? github : pages;
       if (i.os === "windows") {
-        const env = [];
-        if (i.transport !== "current") env.push(`$env:ATOOL_TRANSPORT=${psQuote(i.transport)}`);
-        if (cfg) env.push(`$env:ATOOL_CONFIG_DIR=${psQuote(cfg)}`);
-        if (env.length === 0) {
-          return `powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://jx-0-rx.github.io/ATool/install-online.ps1 | iex"`;
+        if (i.method === "release") {
+          return [
+            ...winEnvLines,
+            `Invoke-WebRequest ${github}/install-online.ps1 -OutFile install-online.ps1`,
+            "powershell -NoProfile -ExecutionPolicy Bypass -File .\\install-online.ps1",
+          ].join("\n");
         }
-        const body = `${env.join("; ")}; irm https://jx-0-rx.github.io/ATool/install-online.ps1 | iex`;
+        if (envPairs.length === 0) {
+          return `powershell -NoProfile -ExecutionPolicy Bypass -Command "irm ${base}/install-online.ps1 | iex"`;
+        }
+        const body = `${winEnvLines.join("; ")}; irm ${base}/install-online.ps1 | iex`;
         return `powershell -NoProfile -ExecutionPolicy Bypass -Command '${body.replace(/'/g, "''")}'`;
       }
-      const env = [];
-      if (i.transport !== "current") env.push(`ATOOL_TRANSPORT=${i.transport}`);
-      if (cfg) env.push(`ATOOL_CONFIG_DIR=${shQuote(cfg)}`);
-      return `curl -fsSL https://jx-0-rx.github.io/ATool/install-online.sh | ${env.length ? env.join(" ") + " " : ""}bash`;
+      if (i.method === "release") {
+        return [
+          `curl -fsSL ${github}/install-online.sh -o install-online.sh`,
+          `${shEnv ? shEnv + " " : ""}bash install-online.sh`,
+        ].join("\n");
+      }
+      return `curl -fsSL ${base}/install-online.sh | ${shEnv ? shEnv + " " : ""}bash`;
     }
     if (i.method === "git") {
       return `git clone https://github.com/jx-0-rx/ATool.git\ncd ATool\nnode install.mjs install${i.os === "windows" ? winFlags : unixFlags}`;
     }
     if (i.os === "windows") {
-      return `Invoke-WebRequest https://github.com/jx-0-rx/ATool/releases/latest/download/ATool.zip -OutFile ATool.zip\nInvoke-WebRequest https://github.com/jx-0-rx/ATool/releases/latest/download/ATool-v0.6.3.sha256 -OutFile ATool-v0.6.3.sha256\n$expected = ((Get-Content ATool-v0.6.3.sha256 | Select-String 'ATool.zip').Line -split '\\s+')[0]\nif ((Get-FileHash ATool.zip -Algorithm SHA256).Hash -ne $expected.ToUpper()) { throw 'ATool.zip checksum mismatch' }\nExpand-Archive ATool.zip -DestinationPath ATool -Force\ncd ATool\nnode install.mjs install${winFlags}`;
+      return `Invoke-WebRequest ${github}/ATool.zip -OutFile ATool.zip\nInvoke-WebRequest ${github}/ATool-v${VERSION}.sha256 -OutFile ATool-v${VERSION}.sha256\n$expected = ((Get-Content ATool-v${VERSION}.sha256 | Select-String 'ATool.zip').Line -split '\\s+')[0]\nif ((Get-FileHash ATool.zip -Algorithm SHA256).Hash -ne $expected.ToUpper()) { throw 'ATool.zip checksum mismatch' }\nExpand-Archive ATool.zip -DestinationPath ATool -Force\ncd ATool\nnode install.mjs install${winFlags}`;
     }
     const hashCheck = i.os === "macos"
-      ? "grep 'ATool.tar.gz' ATool-v0.6.3.sha256 | shasum -a 256 -c -"
-      : "grep 'ATool.tar.gz' ATool-v0.6.3.sha256 | sha256sum -c -";
-    return `curl -fL -O https://github.com/jx-0-rx/ATool/releases/latest/download/ATool.tar.gz\ncurl -fL -O https://github.com/jx-0-rx/ATool/releases/latest/download/ATool-v0.6.3.sha256\n${hashCheck}\nmkdir -p ATool\ntar -xzf ATool.tar.gz -C ATool\ncd ATool\nnode install.mjs install${unixFlags}`;
+      ? `grep 'ATool.tar.gz' ATool-v${VERSION}.sha256 | shasum -a 256 -c -`
+      : `grep 'ATool.tar.gz' ATool-v${VERSION}.sha256 | sha256sum -c -`;
+    return `curl -fL -O ${github}/ATool.tar.gz\ncurl -fL -O ${github}/ATool-v${VERSION}.sha256\n${hashCheck}\nmkdir -p ATool\ntar -xzf ATool.tar.gz -C ATool\ncd ATool\nnode install.mjs install${unixFlags}`;
   }
   function renderInstallCode() {
     const code = $("#install-code");
@@ -2401,16 +2431,32 @@ After the tool returns, verify the game files exist and reply with the tool's an
     const note = $("#install-transport-note");
     if (note) {
       const i = state.install;
-      const hasOnlineOptions = i.transport !== "current" || i.configDir.trim() !== "";
+      const o = i.options || {};
+      const chosen = [
+        i.transport !== "current" ? `ATOOL_TRANSPORT=${i.transport}` : "",
+        i.configDir.trim() ? "ATOOL_CONFIG_DIR" : "",
+        o.nativeOnly ? "ATOOL_NATIVE_ONLY=1" : "",
+        o.codexApp ? "ATOOL_CODEX_APP=1" : "",
+        o.noReload ? "ATOOL_NO_RELOAD=1" : "",
+        o.noCliLink ? "ATOOL_NO_CLI_LINK=1" : "",
+      ].filter(Boolean);
       note.textContent =
         i.method === "cli"
-          ? "The atool bootstrap uses Node.js only (no PowerShell, tar.exe or unzip): it downloads the latest release, requires and verifies its SHA-256 checksum, extracts the archive in pure JavaScript, installs ATool and leaves the atool command ready. Works from cmd.exe, PowerShell, Linux and macOS; change the transport later with atool or /agy-mode."
+          ? "The atool bootstrap uses Node.js only (no PowerShell, tar.exe or unzip): it downloads the latest release, verifies its SHA-256 checksum, extracts the archive in pure JavaScript, installs ATool and leaves the atool command ready. Every installer option is forwarded; change the transport later with atool or /atool-mode."
           : i.method === "online"
-          ? hasOnlineOptions
-            ? `The one-line script receives your choices as environment variables (${[i.transport !== "current" ? `ATOOL_TRANSPORT=${i.transport}` : "", i.configDir.trim() ? "ATOOL_CONFIG_DIR" : ""].filter(Boolean).join(" + ")}), so this exact command installs with those options. Change the transport later with /agy-mode or the Desktop pill.`
-            : "The one-line installer needs no flags. Pick a transport or custom config directory to pass them as environment variables, or change the mode later with /agy-mode or the Desktop pill."
+          ? (chosen.length
+            ? `The one-line script receives your choices as environment variables (${chosen.join(" + ")}), so this exact command installs with those options. Change the transport later with /atool-mode or the Desktop pill.`
+            : "The one-line installer needs no flags. Pick an option, transport or custom config directory to pass them as environment variables.")
+          : i.method === "release"
+          ? (chosen.length
+            ? `Downloads the installer directly from GitHub Releases and passes your choices as environment variables (${chosen.join(" + ")}).`
+            : "Downloads the installer directly from the latest GitHub Release and runs it. No PowerShell module or package manager is needed.")
+          : i.method === "git"
+          ? "Clones the repository and runs its installer with these options. Update later with atool update."
+          : i.method === "archive"
+          ? "Downloads the release archive and checksum, verifies the archive and runs its installer with these options."
           : i.transport === "acp"
-            ? "Installs with ACP as the saved default transport. Direct remains available anytime from the pill or /agy-mode."
+            ? "Installs with ACP as the saved default transport. Direct remains available anytime from the pill or /atool-mode."
             : i.transport === "direct"
               ? "Direct is not ToS-compliant with Antigravity OAuth. Prefer ACP or an official Gemini API key."
               : "Keeps your existing transport (ACP by default on a fresh install).";
@@ -2430,6 +2476,9 @@ After the tool returns, verify the game files exist and reply with the tool's an
     mark("[data-transport]", "transport", i.transport);
     const input = $("#install-config-dir");
     if (input && document.activeElement !== input) input.value = i.configDir;
+    $$("[data-install-option]").forEach((box) => {
+      box.checked = i.options[box.dataset.installOption] === true;
+    });
     renderInstallCode();
     $$("[data-check]").forEach((box) => {
       const done = i.checklist[box.dataset.check] === true;
@@ -2657,7 +2706,7 @@ After the tool returns, verify the game files exist and reply with the tool's an
       renderInstall();
     },
     "install-method": (d) => {
-      state.install.method = ["cli", "online", "git", "archive"].includes(d.method) ? d.method : "cli";
+      state.install.method = ["cli", "online", "release", "git", "archive"].includes(d.method) ? d.method : "cli";
       savePersisted();
       renderInstall();
     },
@@ -2753,6 +2802,12 @@ After the tool returns, verify the game files exist and reply with the tool's an
       renderInstall();
       return;
     }
+    if (el.matches("[data-install-option]")) {
+      state.install.options[el.dataset.installOption] = el.checked;
+      savePersisted();
+      renderInstall();
+      return;
+    }
   }
 
   function handleInput(event) {
@@ -2838,7 +2893,7 @@ After the tool returns, verify the game files exist and reply with the tool's an
   function init() {
     loadPersisted();
     initTerminal();
-    state.cmdExample = "/agy-status";
+    state.cmdExample = "/atool-status";
     const realReason = realDemoSupportReason();
     const narrowScreen = Boolean(window.matchMedia && window.matchMedia("(max-width: 720px)").matches);
     if (realReason) {

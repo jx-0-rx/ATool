@@ -73,7 +73,7 @@ body:
     id: logs
     attributes:
       label: Relevant logs or diagnostics
-      description: Output from `node install.mjs check`, `/agy-status`, or error toasts. Redact any secrets first.
+      description: Output from `node install.mjs check`, `/atool-status`, or error toasts. Redact any secrets first.
       render: text
   - type: checkboxes
     id: checks

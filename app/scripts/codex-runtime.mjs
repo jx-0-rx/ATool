@@ -6,6 +6,7 @@ import { spawn, spawnSync } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
+import { isAtoolCodexLauncher } from "./atool-apps.mjs"
 import { spawnPortable, spawnSyncPortable } from "./windows-shim.mjs"
 
 export function isExecutable(file) {
@@ -29,7 +30,7 @@ function codexCliPathFromConfig(env = process.env) {
   try {
     const text = fs.readFileSync(path.join(codexHomeDir(env), "config.toml"), "utf8")
     const match = /^\s*CODEX_CLI_PATH\s*=\s*['"]([^'"]+)['"]/m.exec(text)
-    if (match && isExecutable(match[1])) return match[1]
+    if (match && !isAtoolCodexLauncher(match[1]) && isExecutable(match[1])) return match[1]
   } catch {}
   return ""
 }
@@ -65,9 +66,7 @@ export function resolveCodexBinary(env = process.env) {
   const override = env.ATOOL_CODEX_BIN?.trim()
   if (override && isExecutable(override)) return override
   const fromEnv = env.CODEX_CLI_PATH?.trim()
-  if (fromEnv && isExecutable(fromEnv)) return fromEnv
-  const fromConfig = codexCliPathFromConfig(env)
-  if (fromConfig) return fromConfig
+  if (fromEnv && !isAtoolCodexLauncher(fromEnv) && isExecutable(fromEnv)) return fromEnv
   const names = process.platform === "win32" ? ["codex.exe", "codex.cmd", "codex.bat", "codex"] : ["codex"]
   const pathValue = env.PATH ?? env.Path ?? ""
   for (const dir of pathValue.split(path.delimiter).filter(Boolean)) {
@@ -76,6 +75,9 @@ export function resolveCodexBinary(env = process.env) {
       if (isExecutable(candidate)) return candidate
     }
   }
+  // The Codex app writes its own copy here, which can be older than the user's Codex CLI.
+  const fromConfig = codexCliPathFromConfig(env)
+  if (fromConfig) return fromConfig
   const fromStore = windowsStoreCodexPath()
   if (fromStore) return fromStore
   return process.platform === "win32" ? "codex.cmd" : "codex"

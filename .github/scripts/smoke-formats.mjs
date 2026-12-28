@@ -263,6 +263,27 @@ test("event order is valid for Claude Code and Codex, with parallel tool calls",
   }
 })
 
+test("Codex loads the tools of its connected apps only when the model asks", async () => {
+  const search = { type: "tool_search", execution: "client", description: "Finds tools", parameters: { type: "object", properties: { query: { type: "string" } }, required: ["query"] } }
+  const input = [{ type: "message", role: "user", content: [{ type: "input_text", text: "MODE:search" }] }]
+  const events = sseEvents(await (await lab.request("/v1/responses", { model: MODELS.chat, stream: true, tools: [search], input })).text())
+  const call = events.at(-1).response.output.at(-1)
+  assert.equal(call.type, "tool_search_call")
+  assert.equal(call.execution, "client")
+  assert.deepEqual(call.arguments, { query: "pictures" })
+  assert.deepEqual(events.filter((event) => event.type === "response.output_item.done").at(-1).item, call)
+
+  const picture = { type: "function", name: "draw", description: "Draws", parameters: { type: "object", properties: {} } }
+  const found = { type: "tool_search_output", call_id: call.call_id, execution: "client", tools: [{ type: "namespace", name: "mcp__studio", tools: [picture] }] }
+  lab.clearReceived()
+  await (await lab.request("/v1/responses", { model: MODELS.chat, stream: true, tools: [search], input: [...input, call, found, { role: "user", content: "MODE:ok" }] })).text()
+  const sent = JSON.parse(lab.receivedBy("chat"))
+  assert.deepEqual(sent.tools.map((tool) => tool.function.name), ["tool_search", "draw"])
+  assert.equal(sent.messages[1].tool_calls[0].function.name, "tool_search")
+  assert.equal(sent.messages[1].tool_calls[0].function.arguments, '{"query":"pictures"}')
+  assert.deepEqual(sent.messages[2], { role: "tool", tool_call_id: call.call_id, content: "You can call these tools now: draw" })
+})
+
 test("tool errors, forced tools and single calls are passed on", async () => {
   const failed = {
     max_tokens: 50,
@@ -315,6 +336,15 @@ test("a paused Codex thread takes tool results, errors and extra user text", asy
   assert.equal(results[0].success, false)
   assert.ok(results[1].contentItems.some((item) => item.type === "inputImage"))
   assert.ok(results[1].contentItems.some((item) => item.text === "EXTRA_USER_TEXT"))
+})
+
+test("Codex models can use tools whose names Codex reserves", async () => {
+  for (const [name, stream] of [["mcp__files__read", false], ["mcp__files__read", true], ["exec_command", true]]) {
+    const tools = [{ name, input_schema: { type: "object", properties: {} } }]
+    const response = await lab.request("/v1/messages", { model: MODELS.codex, max_tokens: 50, stream, tools, messages: [{ role: "user", content: "MODE:tools" }] }, { headers: session() })
+    const names = [...(await response.text()).matchAll(/"name":"([^"]+)"/g)].map((match) => match[1])
+    assert.deepEqual(names, [name, name])
+  }
 })
 
 test("reasoning goes back only to the model that wrote it", async () => {

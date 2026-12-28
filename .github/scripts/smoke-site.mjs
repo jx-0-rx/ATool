@@ -36,6 +36,7 @@ const required = [
   "demo/opencode/README.md",
   "install-online.ps1",
   "install-online.sh",
+  "install.cmd",
   "atool-bootstrap.mjs",
   "llms.txt",
   "agent-install.md",
@@ -134,7 +135,15 @@ check(!/https?:\/\//i.test(game), "docs/demo/minecraft.html must stay fully offl
 check(game.includes("<canvas") && game.includes("requestAnimationFrame") && game.includes("hotbar"), "generated game demo looks incomplete");
 check(sh.includes("ATOOL_TRANSPORT") && sh.includes('--transport "$ATOOL_TRANSPORT"'), "docs/install-online.sh must forward ATOOL_TRANSPORT");
 check(ps1.includes("$env:ATOOL_TRANSPORT") && ps1.includes('"--transport", $env:ATOOL_TRANSPORT'), "docs/install-online.ps1 must forward ATOOL_TRANSPORT");
+for (const name of ["ATOOL_NATIVE_ONLY", "ATOOL_CODEX_APP", "ATOOL_NO_CLI_LINK"]) {
+  check(sh.includes(name) && ps1.includes(name), `installers must forward ${name}`);
+}
+check(sh.includes("--native-only") && ps1.includes("--native-only") && sh.includes("--with-codex-app") && ps1.includes("--with-codex-app") && sh.includes("--no-cli-link") && ps1.includes("--no-cli-link"), "installers must forward the new installer options");
 check(js.includes("ATOOL_TRANSPORT") && js.includes("ATOOL_CONFIG_DIR"), "install configurator must generate env-based online commands");
+check(js.includes("ATOOL_NATIVE_ONLY") && js.includes("ATOOL_CODEX_APP") && js.includes("ATOOL_NO_CLI_LINK"), "install configurator must generate env-based installer options");
+check(html.includes('data-method="release"') && js.includes('i.method === "release"') && js.includes("https://github.com/jx-0-rx/ATool/releases/latest/download") && js.includes("install-online.ps1"), "install configurator must offer direct GitHub Releases install");
+for (const option of ["nativeOnly", "codexApp", "noReload", "noCliLink"]) check(html.includes(`data-install-option="${option}"`), `install configurator is missing the ${option} option`);
+check(html.includes("Direct downloads from GitHub Releases") && html.includes("releases/latest/download/install.cmd"), "website must link the direct release installers");
 check(js.includes("atool-bootstrap.mjs") && js.includes('method === "cli"'), "install configurator must offer the cross-shell atool CLI bootstrap");
 
 // ---- Real OpenCode UI demo (static bundle + in-browser mock backend) ----

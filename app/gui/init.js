@@ -1511,7 +1511,7 @@ module.exports = plugin.defineWindow((ctx) => {
   ctx.AddCommand({
     id: "post-quota",
     title: "ATool: Post quota summary to chat",
-    description: "Post compact Antigravity quota notices into the open session (same as /agy-quota)",
+    description: "Post compact Antigravity quota notices into the open session (same as /atool-quota)",
     keywords: "antigravity agy quota usage limits chat mobile remote notice",
     group: "ATool",
     requiresSession: true,

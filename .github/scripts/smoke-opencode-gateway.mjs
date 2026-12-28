@@ -26,6 +26,13 @@ const requests = []
 const adapterRequests = []
 const claudeSessions = new Map()
 let claudeSessionCounter = 0
+const claudeEvents = new Set()
+let pluginLoadsAfter = 2
+// The gateway deletes its session just after the answer ends.
+async function sessionsDeleted(message) {
+  for (let i = 0; i < 100 && claudeSessions.size > 0; i++) await new Promise((resolve) => setTimeout(resolve, 50))
+  assert.equal(claudeSessions.size, 0, message)
+}
 
 function readBody(req) {
   return new Promise((resolve) => {
@@ -350,8 +357,12 @@ const mockServer = http.createServer(async (req, res) => {
           json(res, 404, { message: "session not found" })
           return
         }
-        session.prompt = String(body.text ?? "")
         json(res, 200, { data: { id: "msg_claude_user", sessionID: id, type: "user" } })
+        const emit = (type, data) => {
+          for (const client of claudeEvents) client.write(`data: ${JSON.stringify({ type, data: { sessionID: id, ...data } })}\n\n`)
+        }
+        emit("session.text.delta", { delta: "CLAUDE_AGENT_GATEWAY_OK" })
+        emit("session.step.ended", { finish: "stop", tokens: { input: 4, output: 3 } })
         return
       }
       if (parts[1] === "session" && tail === "message" && method === "GET") {
@@ -382,9 +393,18 @@ const mockServer = http.createServer(async (req, res) => {
         return
       }
     }
-    if (url.pathname.startsWith("/api/experimental/session/") && url.pathname.endsWith("/wait") && req.method === "POST") {
-      res.writeHead(204)
-      res.end()
+    if (url.pathname.startsWith("/api/rpc/antigravity-local/")) {
+      const { input } = JSON.parse(await readBody(req))
+      // OpenCode loads the plugin a moment after it sees a folder for the first time.
+      if (pluginLoadsAfter-- > 0) return json(res, 400, { _tag: "RpcError", type: "rpc.unavailable", message: "RPC is unavailable: antigravity-local" })
+      if (url.pathname.endsWith("gatewaySetContext")) claudeSessions.get(input.sessionID).prompt = JSON.stringify(input.messages)
+      return json(res, 200, { output: { ok: true } })
+    }
+    if (url.pathname === "/api/event") {
+      res.writeHead(200, { "content-type": "text/event-stream" })
+      claudeEvents.add(res)
+      res.on("close", () => claudeEvents.delete(res))
+      res.write(`data: ${JSON.stringify({ type: "server.connected" })}\n\n`)
       return
     }
     if (url.pathname === "/api/provider/opencode-go" || url.pathname === "/api/provider/opencode") {
@@ -1135,11 +1155,10 @@ process.exit(1)
   }
   assert.match(allListing.stdout, /claude-agent\/opus/, "Claude Agent models are exposed through the OpenCode session bridge")
   assert.match(allListing.stdout, /Claude Agent \(claude-agent, 1\/1 models, opencode-session\)/)
-  assert.match(allListing.stdout, /opencode\/deepseek-v4\.1-flash-free/, "free Console models are exposed through the OpenCode session bridge")
-  assert.match(allListing.stdout, /OpenCode API \(opencode, 1\/1 models, opencode-session\)/)
+  assert.doesNotMatch(allListing.stdout, /opencode\/deepseek-v4\.1-flash-free/, "OpenCode refuses its free models in other programs")
+  assert.match(allListing.stdout, /Skipped opencode[\s\S]*only lets its free models run in OpenCode/)
   assert.doesNotMatch(allListing.stdout, /antigravity\/gemini-4-neon/, "Antigravity self provider is skipped")
   assert.doesNotMatch(allListing.stdout, /acme\/hidden-model/, "disabled models are skipped")
-  assert.doesNotMatch(allListing.stdout, /Skipped opencode/)
   assert.doesNotMatch(allListing.stdout, /Skipped claude-agent/)
 
   assert.match(allListing.stdout, /Skipped antigravity:/)
@@ -1194,7 +1213,7 @@ process.exit(1)
   assert.equal(allConfigure.status, 0, `all --configure-only failed: ${allConfigure.stderr}`)
   const allWritten = JSON.parse(fs.readFileSync(allConfigFile, "utf8"))
   assert.equal(allWritten.models.defaultModelId, "opencode-go/deepseek-v4.1-flash")
-  assert.equal(allWritten.models.list.length, 8)
+  assert.equal(allWritten.models.list.length, 7)
   assert.deepEqual(
     allWritten.models.list.map((model) => model.modelId).sort(),
     [
@@ -1205,7 +1224,6 @@ process.exit(1)
       "lmstudio/local-model",
       "opencode-go/claude-haiku-5-5",
       "opencode-go/deepseek-v4.1-flash",
-      "opencode/deepseek-v4.1-flash-free",
     ],
   )
   const allAnthropic = allWritten.models.list.find((model) => model.modelId === "anthropic/claude-test")
@@ -1217,7 +1235,7 @@ process.exit(1)
   assert.equal(allState.provider, "all")
   assert.deepEqual(
     [...allState.providers].sort(),
-    ["acme", "anthropic", "claude-agent", "google", "lmstudio", "opencode", "opencode-go"],
+    ["acme", "anthropic", "claude-agent", "google", "lmstudio", "opencode-go"],
   )
   const allRemoved = await runGateway(["--remove-antigravity-config"], allConfigureEnv)
   assert.equal(allRemoved.status, 0, `all remove config failed: ${allRemoved.stderr}`)
@@ -1256,7 +1274,7 @@ process.exit(1)
   )
   assert.equal(configureDisabled.status, 0, `configure disabled failed: ${configureDisabled.stderr}`)
   const disabledConfig = JSON.parse(fs.readFileSync(toggleConfigFile, "utf8"))
-  assert.equal(disabledConfig.models.list.length, 7)
+  assert.equal(disabledConfig.models.list.length, 6)
   assert.equal(
     disabledConfig.models.list.some((model) => model.modelId === "lmstudio/local-model"),
     false,
@@ -1268,9 +1286,9 @@ process.exit(1)
   assert.equal(enableLm.status, 0, `--enable-provider failed: ${enableLm.stderr}`)
   assert.match(enableLm.stdout, /All configured providers are enabled/)
   assert.match(enableLm.stdout, /Antigravity config updated:/)
-  assert.match(enableLm.stdout, /Models exposed: 8/)
+  assert.match(enableLm.stdout, /Models exposed: 7/)
   const enabledConfig = JSON.parse(fs.readFileSync(toggleConfigFile, "utf8"))
-  assert.equal(enabledConfig.models.list.length, 8)
+  assert.equal(enabledConfig.models.list.length, 7)
   assert.ok(enabledConfig.models.list.some((model) => model.modelId === "lmstudio/local-model"))
   toggleState = JSON.parse(fs.readFileSync(toggleStateFile, "utf8"))
   assert.deepEqual(toggleState.disabledProviders, [])
@@ -1307,10 +1325,10 @@ process.exit(1)
     assert.equal(health.status, 200)
     const healthBody = await health.json()
     assert.equal(healthBody.ok, true)
-    assert.equal(healthBody.models, 8)
+    assert.equal(healthBody.models, 7)
     assert.deepEqual(
       [...healthBody.providers].sort(),
-      ["acme", "anthropic", "claude-agent", "google", "lmstudio", "opencode", "opencode-go"],
+      ["acme", "anthropic", "claude-agent", "google", "lmstudio", "opencode-go"],
     )
     const modelsResponse = await fetch(`${baseUrl}/v1/models`, {
       headers: { Authorization: authHeaders.Authorization },
@@ -1322,7 +1340,6 @@ process.exit(1)
       [
         "opencode-go/deepseek-v4.1-flash",
         "lmstudio/local-model",
-        "opencode/deepseek-v4.1-flash-free",
         "anthropic/claude-test",
         "google/gemini-test",
         "acme/coder",
@@ -1346,7 +1363,7 @@ process.exit(1)
     assert.equal(claudeAgentResponse.status, 200)
     const claudeAgentBody = await claudeAgentResponse.json()
     assert.equal(claudeAgentBody.choices[0].message.content, "CLAUDE_AGENT_GATEWAY_OK")
-    assert.equal(claudeSessions.size, 0, "Claude Agent gateway deletes its temporary OpenCode session")
+    await sessionsDeleted("Claude Agent gateway deletes its temporary OpenCode session")
 
     const claudeAgentStreamResponse = await fetch(`${baseUrl}/v1/chat/completions`, {
       method: "POST",
@@ -1598,7 +1615,7 @@ process.exit(1)
     const responsesAgentText = await responsesAgentStream.text()
     assert.match(responsesAgentText, /CLAUDE_AGENT_GATEWAY_OK/)
     assert.match(responsesAgentText, /event: response\.completed/)
-    assert.equal(claudeSessions.size, 0, "Claude Agent Responses requests delete temporary sessions")
+    await sessionsDeleted("Claude Agent Responses requests delete temporary sessions")
 
     const lmResponse = await fetch(`${baseUrl}/v1/chat/completions`, {
       method: "POST",
@@ -2108,14 +2125,13 @@ req.end(JSON.stringify({ model: env.ANTHROPIC_MODEL, max_tokens: 16, messages: [
   assert.equal(gatewayClaudeWritten.modelPicker.replaceBuiltInOptions, true)
   assert.equal(
     gatewayClaudeWritten.modelPicker.options.length,
-    8,
+    7,
     "gatewayClaude modelPicker lists every discovered OpenCode gateway model",
   )
   const pickerModels = gatewayClaudeWritten.modelPicker.options.map((row) => row.model)
   for (const expected of [
     "claude-agent/opus",
     "opencode-go/deepseek-v4.1-flash",
-    "opencode/deepseek-v4.1-flash-free",
     "lmstudio/local-model",
     "anthropic/claude-test",
     "google/gemini-test",
@@ -2602,7 +2618,6 @@ req.end(JSON.stringify({ model: env.ANTHROPIC_MODEL, max_tokens: 16, messages: [
         res: fakeRes,
         service: { url: `http://127.0.0.1:${mockPort}`, password: "pw" },
       })
-      assert.equal(outcome.handled, true)
       assert.equal(resStatus, 200)
       const parsed = JSON.parse(resBody)
       assert.equal(parsed.choices[0].finish_reason, "tool_calls")
@@ -2720,9 +2735,9 @@ rl.on("line", (line) => {
     assert.equal(allWithAgy.status, 0, `--provider all --include-antigravity failed: ${allWithAgy.stderr}`)
     assert.match(allWithAgy.stdout, /antigravity\/gemini-4-neon/)
 
-    // Antigravity's own config must NEVER include antigravity/* models even when --include-antigravity is passed.
+    // A gateway started by hand lists antigravity/* in Antigravity only when asked to.
     const agySelfConfig = await runGateway(
-      ["--provider", "all", "--include-antigravity", "--configure-only", "--port", "8788", "--token", "atool-self-check"],
+      ["--provider", "all", "--configure-only", "--port", "8788", "--token", "atool-self-check"],
       agyAcpEnv,
     )
     assert.equal(agySelfConfig.status, 0, `agy self-check configure-only failed: ${agySelfConfig.stderr}`)
@@ -2730,7 +2745,7 @@ rl.on("line", (line) => {
     assert.equal(
       agyWrittenCfg.models.list.some((m) => String(m.modelId).startsWith("antigravity/")),
       false,
-      "Antigravity never lists antigravity/* in its own gateway config",
+      "antigravity/* needs --include-antigravity or --connect-antigravity",
     )
 
     const agyAcpServer = spawn(

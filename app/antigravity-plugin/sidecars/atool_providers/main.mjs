@@ -49,23 +49,39 @@ function readAntigravityConfig() {
 }
 
 async function readState() {
-  const [doctorRes, directRes] = await Promise.all([
+  const [doctorRes, directRes, allRes] = await Promise.all([
     runGateway(["--doctor", "--json"]),
     runGateway(["--direct-models", "--json"]),
+    runGateway(["--visible-models", "--json"]),
   ])
   const doctor = parseJson(doctorRes.stdout)
   const direct = parseJson(directRes.stdout)
+  const all = parseJson(allRes.stdout)
   const agy = doctor?.antigravity || {}
   const config = readAntigravityConfig()
   let mode = "google"
   if (agy.configured) {
-    mode = agy.mode === "direct-remote" ? (String(agy.url || "").includes("/go/") ? "opencode-go" : "opencode") : "other"
+    if (agy.mode === "local-gateway") mode = "all"
+    else mode = agy.mode === "direct-remote" ? (String(agy.url || "").includes("/go/") ? "opencode-go" : "opencode") : "other"
   }
   return {
     mode,
     active: mode === "google" ? [] : (config.models?.list || []).map((model) => String(model.modelId)),
     limit: direct?.limit || 32,
-    sources: direct?.providers || [],
+    sources: [
+      {
+        id: "all",
+        name: "All providers",
+        // Google's own first: that is what the user leaves when choosing this.
+        models: [...(all?.providers || [])]
+          .sort((a, b) => (b.id === "antigravity") - (a.id === "antigravity"))
+          .flatMap((provider) => provider.models.map((model) => ({ ...model, provider: provider.id === "antigravity" ? "Google (your account)" : provider.name }))),
+        selection: all?.apps?.antigravity?.selection || null,
+        skipped: all?.skipped || [],
+        ...(all ? {} : { error: allRes.stderr.replace(/^opencode-gateway: /, "").trim() || "ATool's gateway script did not answer." }),
+      },
+      ...(direct?.providers || []),
+    ],
     canRestart: process.platform === "win32",
     error: doctor && direct ? "" : (doctorRes.stderr || directRes.stderr || "ATool's gateway script did not answer.").trim(),
   }
@@ -105,13 +121,13 @@ async function requestServerRestart() {
 }
 
 // Phones do not open sidecar:// links, so they get a small widget instead. It only
-// builds a delegation message: models run in OpenCode while Antigravity stays on Google.
+// builds a /use message: models run in OpenCode while Antigravity stays on Google.
 async function renderMobileWidget() {
-  const [state, visibleRes] = await Promise.all([readState(), runGateway(["--visible-models", "--json"])])
-  const groups = (parseJson(visibleRes.stdout)?.providers || [])
-    .map((provider) => ({ name: provider.name, ids: (provider.models || []).map((model) => model.id) }))
-    .filter((group) => group.ids.length > 0)
-  if (groups.length === 0) throw new Error((visibleRes.stderr || "OpenCode returned no models. Is it running?").trim())
+  const { listModels } = await import(pathToFileURL(path.join(path.dirname(resolveGatewayScript()), "antigravity-use.mjs")).href)
+  const [state, models] = await Promise.all([readState(), listModels()])
+  const groups = [...new Set(models.map((model) => model.provider))]
+    .map((name) => ({ name, ids: models.filter((model) => model.provider === name).map((model) => model.ref) }))
+  if (groups.length === 0) throw new Error("OpenCode returned no models. Connect a provider in OpenCode first.")
   const data = JSON.stringify({ mode: state.mode, groups }).replace(/</g, "\\u003c")
   return fs.readFileSync(path.join(__dirname, "mobile.html"), "utf8").replace("__ATOOL_DATA__", () => data)
 }
@@ -143,7 +159,22 @@ if (renderIndex >= 0) {
 
   app.api("/api/state", readState, "GET")
 
-  const validModels = (models) => models.length > 0 && models.every((id) => /^[\w.:/@-]+$/.test(id))
+  const validModels = (models) => models.length > 0 && models.every((id) => /^[^\s,]+$/.test(id))
+
+  // Ways to connect a new provider. The key goes from the panel to OpenCode and is not kept here.
+  const integrations = await import(pathToFileURL(path.join(path.dirname(resolveGatewayScript()), "opencode-integrations.mjs")).href)
+  const attempt = (task) => async (data) => {
+    try {
+      return { ok: true, ...(await task(data || {})) }
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) }
+    }
+  }
+  app.api("/api/integrations", attempt(async () => ({ integrations: await integrations.listIntegrations() })))
+  app.api("/api/connect-key", attempt(integrations.connectWithKey))
+  app.api("/api/sign-in", attempt(integrations.startSignIn))
+  app.api("/api/sign-in-status", attempt(integrations.signInStatus))
+  app.api("/api/sign-in-code", attempt(integrations.finishSignIn))
 
   // Opens Antigravity CLI with OpenCode models. The app keeps Google and is not restarted.
   app.api("/api/open-cli", async (data) => {
@@ -162,6 +193,8 @@ if (renderIndex >= 0) {
     let args
     if (source === "google") {
       args = ["--remove-antigravity-config"]
+    } else if (source === "all" && validModels(models)) {
+      args = ["--connect-antigravity", "--models", models.join(",")]
     } else if (DIRECT_SOURCES.includes(source) && validModels(models)) {
       args = ["--direct-antigravity", "--provider", source, "--models", models.join(",")]
     } else {
@@ -202,14 +235,6 @@ if (renderIndex >= 0) {
   }
   void syncLoop()
 
-  const answer = (task) => async (data) => {
-    try {
-      return { ok: true, ...(await task(data || {})) }
-    } catch (error) {
-      return { ok: false, error: error instanceof Error ? error.message : String(error) }
-    }
-  }
-
   const linkOf = (reference) => {
     const link = links.linkFor(reference)
     if (!link) return undefined
@@ -217,7 +242,7 @@ if (renderIndex >= 0) {
     return { id: link.id, sync: link.sync, members }
   }
 
-  app.api("/api/conversations", answer(async ({ app: only, search, folder }) => {
+  app.api("/api/conversations", attempt(async ({ app: only, search, folder }) => {
     const { conversations, errors } = await listConversations({
       ...(only ? { harnesses: [String(only)] } : {}),
       limit: only || search ? 100 : 30,
@@ -227,7 +252,7 @@ if (renderIndex >= 0) {
     return { conversations: conversations.map((item) => ({ ...item, link: linkOf(item) })), errors, syncAll: Boolean(links.readLinks().syncAll) }
   }))
 
-  app.api("/api/conversation", answer(async ({ reference, last, revision: known }) => {
+  app.api("/api/conversation", attempt(async ({ reference, last, revision: known }) => {
     const target = parseReference(reference)
     const revision = `${await readers[target.harness].revision(target.id)}/${last}`
     const link = linkOf(target)
@@ -236,21 +261,21 @@ if (renderIndex >= 0) {
     return { ...conversation, link, revision, turns: conversation.turns.map((turn) => ({ ...turn, images: turn.images.length })) }
   }))
 
-  app.api("/api/copy", answer(({ reference, to }) => links.copyConversation(parseReference(reference), parseReference(`${to}:x`).harness)))
+  app.api("/api/copy", attempt(({ reference, to }) => links.copyConversation(parseReference(reference), parseReference(`${to}:x`).harness)))
 
-  app.api("/api/sync", answer(async ({ reference, enabled }) => {
+  app.api("/api/sync", attempt(async ({ reference, enabled }) => {
     if (!enabled) return links.stopSync(parseReference(reference))
     const { errors } = await links.startSync(parseReference(reference))
     return { errors }
   }))
 
-  app.api("/api/sync-all", answer(({ enabled }) => links.setSyncAll(Boolean(enabled))))
+  app.api("/api/sync-all", attempt(({ enabled }) => links.setSyncAll(Boolean(enabled))))
 
-  app.api("/api/export", answer(async ({ reference, format }) => ({ file: await exportFile(parseReference(reference), { format }) })))
+  app.api("/api/export", attempt(async ({ reference, format }) => ({ file: await exportFile(parseReference(reference), { format }) })))
 
-  app.api("/api/open", answer(({ reference }) => openConversation(parseReference(reference))))
+  app.api("/api/open", attempt(({ reference }) => openConversation(parseReference(reference))))
 
-  app.api("/api/import-file", answer(async ({ text, to }) => {
+  app.api("/api/import-file", attempt(async ({ text, to }) => {
     const file = path.join(os.tmpdir(), `atool-import-${process.pid}-${Date.now()}-${crypto.randomBytes(6).toString("hex")}.json`)
     fs.writeFileSync(file, String(text || ""), { encoding: "utf8", mode: 0o600 })
     try {
@@ -261,7 +286,7 @@ if (renderIndex >= 0) {
   }))
 
   // The panel shows the answer by reading the conversation, so it does not wait here.
-  app.api("/api/send", answer(async ({ reference, text }) => {
+  app.api("/api/send", attempt(async ({ reference, text }) => {
     const to = parseReference(reference)
     const sending = sendMessage({ to, from: { harness: "antigravity", id: "panel" }, text, asUser: true })
     let timer

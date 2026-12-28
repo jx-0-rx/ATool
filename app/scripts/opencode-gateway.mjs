@@ -21,6 +21,7 @@ import path from "node:path"
 import { Readable } from "node:stream"
 import { fileURLToPath } from "node:url"
 import {
+  answerStatus,
   atoolSignature,
   buildNativeAnthropicRequest,
   buildUpstreamRequest,
@@ -40,8 +41,10 @@ import {
   toolCallKey,
   TOOL_ATTACHMENTS_TEXT,
 } from "./content-parts.mjs"
-import { discoverCodexModels, readBundledCodexCatalog, runCodexExecTurn } from "./codex-runtime.mjs"
+import { discoverCodexModels, readBundledCodexCatalog } from "./codex-runtime.mjs"
 import { spawnPortable } from "./windows-shim.mjs"
+import { keepServer, serveEmptyMcp } from "./antigravity-keeper.mjs"
+import { resolveOpenCodeBinary } from "./atool-apps.mjs"
 import {
   claudeSessionEnv,
   createPrivateSocket,
@@ -58,6 +61,7 @@ import { closeAllCodexHarnessSessions, handleCodexHarnessChat } from "./codex-ha
 import { handleOpenCodeHarnessChat } from "./opencode-harness.mjs"
 import {
   ANTIGRAVITY_PROVIDER_ID,
+  hasAgyBinary,
   discoverAntigravityModels,
   disposeAntigravityAcpRuntime,
   handleAntigravityAcpChat,
@@ -174,6 +178,8 @@ function usage() {
     "  --token TOKEN          Local gateway bearer token (default: stored/random)",
     "  --models LIST          Comma-separated model filters (gateway IDs, upstream IDs or provider/* globs)",
     "  --max-models N         Limit exposed models (default: all; Antigravity itself accepts 32)",
+    "  --connect-antigravity  Show every connected OpenCode provider in Antigravity (choose up to 32 with",
+    "                         --models LIST). ATool's plugin starts and stops the gateway with Antigravity",
     "  --configure-antigravity  Write <home>/.gemini/config/config.json gateway+models and serve",
     "  --configure-only       Write Antigravity config/state and exit (do not serve)",
     "  --force-config         Replace a different existing Antigravity gateway config",
@@ -202,8 +208,10 @@ function usage() {
     "  --direct-models        List what --direct-antigravity can offer per provider (add --json)",
     "  --launch-claude [-- claude args]  Open Claude Code with Antigravity, OpenCode and Codex models",
     "                         through a private socket: no localhost, no open port, no settings change",
-    "  --launch-codex [-- codex args]  Open Codex with Antigravity and OpenCode models through a private",
-    "                         socket: no localhost, no open port, and plain codex keeps its own settings",
+    "  --launch-codex [-- codex args]  Open Codex with Antigravity and every OpenCode provider. Codex needs an",
+    "                         HTTP address, so this session uses a random local port with a random key.",
+    "                         Add --provider opencode-go or opencode to connect without any port.",
+    "                         Plain codex keeps its own settings",
     "  --reload-antigravity   Load a new model setup in the open Antigravity app, without closing it (Windows)",
     "  --restart-antigravity  Close and reopen the Antigravity app so it loads a new setup (Windows)",
     "  --direct-codex         Write Codex profile ~/.codex/atool-opencode.config.toml that connects to",
@@ -296,6 +304,8 @@ function parseArgs(argv) {
     ignoreDisabledProviders: false,
     doctor: false,
     json: false,
+    connectAntigravity: false,
+    serveAntigravity: false,
     directAntigravity: false,
     directModels: false,
     newWindow: false,
@@ -414,6 +424,11 @@ function parseArgs(argv) {
     }
     if (arg === "--providers-status") {
       options.providersStatus = true
+      index += 1
+      continue
+    }
+    if (arg === "--connect-antigravity" || arg === "--serve-antigravity") {
+      options[arg === "--connect-antigravity" ? "connectAntigravity" : "serveAntigravity"] = true
       index += 1
       continue
     }
@@ -561,6 +576,7 @@ function parseArgs(argv) {
       "--host": "host",
     }
     if (takesValue[arg]) {
+      if (arg === "--provider") options.providerChosen = true
       options[takesValue[arg]] = String(argv[index + 1] ?? "")
       index += 2
       continue
@@ -696,7 +712,6 @@ function selectModels(catalog, selection) {
 
 function filterAppCatalog(app, catalog) {
   if (app === "codex") return catalog.filter((entry) => entry.providerId !== CODEX_PROVIDER_ID)
-  if (app === "antigravity") return catalog.filter((entry) => entry.providerId !== ANTIGRAVITY_PROVIDER_ID)
   return catalog
 }
 
@@ -714,7 +729,7 @@ function visibleCatalog(app, catalog, options) {
 function warnAntigravityLimit(count) {
   if (count <= MAX_ANTIGRAVITY_MODELS) return
   console.log(
-    `[!] Antigravity accepts ${MAX_ANTIGRAVITY_MODELS} models, so ${count - MAX_ANTIGRAVITY_MODELS} are hidden. Choose which ones with /agy-providers or --app antigravity --select LIST.`,
+    `[!] Antigravity accepts ${MAX_ANTIGRAVITY_MODELS} models, so ${count - MAX_ANTIGRAVITY_MODELS} are hidden. Choose which ones with /atool-providers or --app antigravity --select LIST.`,
   )
 }
 
@@ -818,33 +833,6 @@ async function openCodeServiceGet(service, pathname) {
     throw new Error(`OpenCode service ${pathname} failed (${response.status})`)
   }
   return unwrapData(parsed)
-}
-
-async function openCodeServiceRequest(service, method, pathname, body, signal) {
-  const response = await fetch(`${service.url}${pathname}`, {
-    method,
-    headers: {
-      Authorization: `Basic ${Buffer.from(`opencode:${service.password}`, "utf8").toString("base64")}`,
-      ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
-    },
-    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-    ...(signal ? { signal } : {}),
-  })
-  const text = await response.text().catch(() => "")
-  let parsed
-  try {
-    parsed = JSON.parse(text)
-  } catch {}
-  if (!response.ok) {
-    const message =
-      (parsed && typeof parsed === "object" && (parsed.message || parsed.error)) ||
-      text.trim() ||
-      response.statusText
-    const error = new Error(`OpenCode service ${method} ${pathname} failed (${response.status}): ${String(message).slice(0, 300)}`)
-    error.status = response.status
-    throw error
-  }
-  return unwrapData(parsed ?? {})
 }
 
 async function resolveProviderCredentials(provider, options = {}) {
@@ -997,9 +985,7 @@ function isFreeTierConsoleModel(model) {
 }
 
 function filterUpstreamModels(models, options) {
-  // Legacy direct/remote Console path still filters free-tier chat models
-  // because raw external HTTP gets HTTP 403. The all-provider gateway bridges
-  // them through OpenCode's own session API instead (protocol opencode-session).
+  // OpenCode refuses its free models in other programs.
   const chatOnly = models.filter(
     (model) =>
       (!model?.type || model.type === "chat") &&
@@ -1195,44 +1181,21 @@ function detectProviderProtocol(providerId, providerConfig, configProvider, mode
     if (pkg.includes("/google")) return { protocol: "google-gemini" }
     return { protocol: "openai-chat" }
   }
-  if (id === "google-vertex" || pkg.includes("google-vertex")) {
-    return {
-      protocol: "unsupported",
-      reason: "Google Vertex uses ADC/OAuth token refresh; use the opencode-delegate skill or a Gemini API key provider.",
-    }
+  // These sign or refresh their requests in ways only OpenCode knows.
+  if (
+    /^(google-vertex|amazon-bedrock|bedrock|copilot|github-copilot)/.test(id) ||
+    /google-vertex|bedrock|copilot|\/azure\/(responses|messages)/.test(pkg)
+  ) {
+    return { protocol: "opencode-session" }
   }
-  if (id === "amazon-bedrock" || id === "bedrock" || pkg.includes("amazon-bedrock") || pkg.includes("/bedrock")) {
-    return { protocol: "unsupported", reason: "Amazon Bedrock uses AWS SigV4 signing; use the opencode-delegate skill." }
-  }
-  if (id === "copilot" || id === "github-copilot" || pkg.includes("copilot")) {
-    return {
-      protocol: "unsupported",
-      reason:
-        "GitHub Copilot uses rotating OAuth tokens and is not proxied by this gateway; use the opencode-delegate skill.",
-    }
-  }
-  if (id === "azure" || pkg.includes("/azure")) {
-    if (pkg.includes("/responses") || pkg.includes("/messages")) {
-      return {
-        protocol: "unsupported",
-        reason:
-          "Azure Responses/Messages routes are not translated by this gateway; configure an OpenAI-compatible baseURL or use the opencode-delegate skill.",
-      }
-    }
-    return { protocol: "openai-chat", authType: "azure-key" }
-  }
+  if (id === "azure" || pkg.includes("/azure")) return { protocol: "openai-chat", authType: "azure-key" }
   if (pkg.includes("/anthropic") || pkg.includes("anthropic-compatible") || id === "anthropic" || canonical === "anthropic") {
     return { protocol: "anthropic-messages" }
   }
   if (pkg.includes("/google") || id === "google" || id === "google-ai-plan" || canonical === "google") {
     return { protocol: "google-gemini" }
   }
-  if (pkg.startsWith("aisdk:") && !pkg.includes("openai")) {
-    return {
-      protocol: "unsupported",
-      reason: `AI SDK provider package '${packageName}' is not a raw HTTP protocol supported by this gateway; use the opencode-delegate skill.`,
-    }
-  }
+  if (pkg.startsWith("aisdk:") && !pkg.includes("openai")) return { protocol: "opencode-session" }
   return { protocol: "openai-chat" }
 }
 
@@ -1330,6 +1293,51 @@ function resolveCatalogAuth({ providerId, protocol, providerConfig, configProvid
     }
   }
   return { apiKey: "", authType: defaultAuthType(protocol, providerId, credential), source: "none" }
+}
+
+/**
+ * How the gateway reaches one model: straight to its provider when a plain HTTP request
+ * is enough, and through OpenCode itself for everything else (signed requests, sign-ins
+ * that expire, settings only OpenCode knows). No provider that works in OpenCode is lost.
+ */
+function resolveCatalogRoute({ providerId, protocolInfo, providerConfig, configProvider, model, activeCredentials }) {
+  const throughOpenCode = {
+    protocol: "opencode-session",
+    baseURL: "",
+    apiKey: "",
+    authType: "none",
+    headers: {},
+    body: {},
+  }
+  if (protocolInfo.protocol === "opencode-session") return throughOpenCode
+  const { credential } = findProviderCredential(activeCredentials, providerId, providerConfig, configProvider) || {}
+  // OpenCode renews these sign-ins; a copy of the token stops working within the hour.
+  if (credential?.value?.type === "oauth" && !PROVIDER_DEFAULTS[providerId]) return throughOpenCode
+  const canonical = String(providerConfig?.canonical || configProvider?.canonical || "").toLowerCase()
+  const base = resolveCatalogBaseURL({ providerId, canonical, providerConfig, configProvider, model })
+  const headers = resolveCatalogHeaders({ model, providerConfig, configProvider })
+  const unresolved = [...headers.unresolved]
+  const body = resolveTemplatesDeep(mergeRawObject(configProvider.body, providerConfig.body, model.body), process.env, unresolved)
+  if (base.error || unresolved.length > 0) return throughOpenCode
+  const auth = resolveCatalogAuth({
+    providerId,
+    protocol: protocolInfo.protocol,
+    providerConfig,
+    configProvider,
+    model,
+    credential,
+    baseURL: base.baseURL,
+    env: process.env,
+  })
+  if (auth.error) return throughOpenCode
+  return {
+    protocol: protocolInfo.protocol,
+    baseURL: base.baseURL,
+    apiKey: auth.apiKey,
+    authType: protocolInfo.authType || auth.authType,
+    headers: headers.headers,
+    body,
+  }
 }
 
 function collectModelInputTypes(model) {
@@ -1567,6 +1575,7 @@ const BRIDGED_PROVIDERS = [
     optIn: true,
     hint: ". Sign in with `agy login` and sync models in OpenCode first.",
     load: async (options = {}) => {
+      if (!hasAgyBinary()) throw new Error("the Antigravity CLI (agy) is not installed")
       const models = discoverAntigravityModels({ env: process.env })
       const descriptors = antigravityCatalogDescriptors(models, options)
       return {
@@ -1730,7 +1739,8 @@ async function discoverOpenCodeCatalog(options) {
     if (targetOnly && providerId !== targetOnly) continue
     if (!targetOnly && includeSet && !includeSet.has(providerId)) continue
     if (providerId === "antigravity") {
-      skipped.push({ id: "antigravity", reason: "excluded (Antigravity is the target harness)" })
+      // Its models come from `agy` below, never from OpenCode.
+      if (!options.includeAntigravity) skipped.push({ id: "antigravity", reason: "excluded (add --include-antigravity)" })
       continue
     }
     // These may point back at this gateway, so they are never proxied from OpenCode.
@@ -1768,59 +1778,16 @@ async function discoverOpenCodeCatalog(options) {
     const descriptors = []
     const modelReasons = []
     for (const model of rawModels) {
-      const freeConsoleModel = providerId === "opencode" && isFreeTierConsoleModel(model)
-      const protocolInfo = freeConsoleModel
-        ? { protocol: "opencode-session" }
-        : detectProviderProtocol(providerId, providerConfig, configProvider, model)
+      // OpenCode's server refuses its free models unless OpenCode itself runs the task.
+      const protocolInfo =
+        providerId === "opencode" && isFreeTierConsoleModel(model)
+          ? { protocol: "unsupported", reason: "OpenCode only lets its free models run in OpenCode; use /use in Antigravity or opencode-delegate" }
+          : detectProviderProtocol(providerId, providerConfig, configProvider, model)
       if (protocolInfo.protocol === "unsupported") {
         modelReasons.push(protocolInfo.reason)
         continue
       }
-      const openCodeManaged = protocolInfo.protocol === "opencode-session"
-      const canonical = String(providerConfig?.canonical || configProvider?.canonical || "").toLowerCase()
-      const baseResult = openCodeManaged
-        ? { baseURL: "" }
-        : resolveCatalogBaseURL({ providerId, canonical, providerConfig, configProvider, model })
-      if (baseResult.error) {
-        modelReasons.push(baseResult.error)
-        continue
-      }
-      const headerResult = openCodeManaged
-        ? { headers: {}, unresolved: [] }
-        : resolveCatalogHeaders({ model, providerConfig, configProvider })
-      if (headerResult.unresolved.length > 0) {
-        modelReasons.push(`unresolved header template(s): ${headerResult.unresolved.join(", ")}`)
-        continue
-      }
-      const credentialInfo = openCodeManaged
-        ? undefined
-        : findProviderCredential(activeCredentials, providerId, providerConfig, configProvider)
-      const authResult = openCodeManaged
-        ? { apiKey: "", authType: "none", source: "opencode-session" }
-        : resolveCatalogAuth({
-            providerId,
-            protocol: protocolInfo.protocol,
-            providerConfig,
-            configProvider,
-            model,
-            credential: credentialInfo?.credential,
-            baseURL: baseResult.baseURL,
-            env: process.env,
-          })
-      if (authResult.error) {
-        modelReasons.push(authResult.error)
-        continue
-      }
-      const bodyUnresolved = []
-      const body = resolveTemplatesDeep(
-        mergeRawObject(configProvider.body, providerConfig.body, model.body),
-        process.env,
-        bodyUnresolved,
-      )
-      if (bodyUnresolved.length > 0) {
-        modelReasons.push("unresolved template in provider body")
-        continue
-      }
+      const route = resolveCatalogRoute({ providerId, protocolInfo, providerConfig, configProvider, model, activeCredentials })
       const compatibility = mergeRawObject(
         configProvider.compatibility,
         providerConfig.compatibility,
@@ -1836,14 +1803,9 @@ async function discoverOpenCodeCatalog(options) {
       descriptors.push({
         id: gatewayId,
         upstreamId: String(model.modelID || model.id),
-        protocol: protocolInfo.protocol,
+        ...route,
         providerId,
         providerLabel,
-        baseURL: baseResult.baseURL,
-        apiKey: authResult.apiKey,
-        authType: protocolInfo.authType || authResult.authType,
-        headers: headerResult.headers,
-        body,
         compatibility,
         limit: isObject(model.limit) ? model.limit : {},
         ...declaredInputs(model),
@@ -2048,8 +2010,11 @@ function normalizeSessionId(value) {
 }
 
 function sessionIdFor(req, body) {
+  // ATool's direct mode sends one fixed ID for everything, and programs opened back then
+  // keep sending it. It does not tell conversations apart.
+  const shared = String(req.headers["x-opencode-session"] || "").startsWith("ses_atool_")
   const header =
-    req.headers["x-opencode-session"] ||
+    (!shared && req.headers["x-opencode-session"]) ||
     req.headers["session-id"] ||
     req.headers["thread-id"] ||
     req.headers["x-antigravity-conversation-id"] ||
@@ -2061,226 +2026,6 @@ function sessionIdFor(req, body) {
     body?.client_metadata?.threadId
   if (typeof header === "string" && header.trim()) return normalizeSessionId(header)
   return fallbackSessionId(body)
-}
-
-function openCodeSessionText(content) {
-  return readParts(content).map(attachmentAsText).filter(Boolean).join("\n")
-}
-
-function buildOpenCodeSessionPrompt(body) {
-  const messages = Array.isArray(body?.messages) ? body.messages : []
-  const meaningful = messages
-    .map((message) => {
-      if (!message || typeof message !== "object") return undefined
-      const text = openCodeSessionText(message.content ?? message.text).trim()
-      if (!text) return undefined
-      const role =
-        message.role === "assistant"
-          ? "Assistant"
-          : message.role === "system" || message.role === "developer"
-            ? "System"
-            : message.role === "tool"
-              ? "Tool"
-              : "User"
-      return { role, text }
-    })
-    .filter(Boolean)
-  if (meaningful.length === 0) return ""
-  if (meaningful.length === 1 && meaningful[0].role === "User") return meaningful[0].text
-  return meaningful.map((item) => `${item.role}: ${item.text}`).join("\n\n")
-}
-
-function extractOpenCodeSessionAssistantText(message) {
-  const content = message?.content
-  if (typeof content === "string") return content.trim()
-  if (!Array.isArray(content)) return ""
-  const parts = []
-  for (const part of content) {
-    if (part && typeof part === "object" && part.type === "text" && typeof part.text === "string") {
-      parts.push(part.text)
-    }
-  }
-  return parts.join("\n").trim()
-}
-
-async function runOpenCodeSessionChat({ entry, body, requestSignal }) {
-  const prompt = buildOpenCodeSessionPrompt(body)
-  if (!prompt) {
-    const error = new Error("At least one text message is required")
-    error.status = 400
-    throw error
-  }
-  const service = await readOpenCodeService()
-  const timeoutSignal = AbortSignal.timeout(180_000)
-  const signal = requestSignal ? AbortSignal.any([requestSignal, timeoutSignal]) : timeoutSignal
-  const workdir =
-    process.env.ATOOL_OPENCODE_GATEWAY_WORKDIR?.trim() && path.isAbsolute(process.env.ATOOL_OPENCODE_GATEWAY_WORKDIR.trim())
-      ? process.env.ATOOL_OPENCODE_GATEWAY_WORKDIR.trim()
-      : process.cwd()
-  const model = {
-    id: entry.upstreamId,
-    providerID: entry.providerId,
-    ...(entry.variant ? { variant: entry.variant } : {}),
-  }
-  const created = await openCodeServiceRequest(
-    service,
-    "POST",
-    "/api/session",
-    {
-      title: `ATool gateway · ${entry.providerId}/${entry.upstreamId}`,
-      model,
-      location: { directory: workdir },
-    },
-    signal,
-  )
-  const sessionID = typeof created?.id === "string" ? created.id : typeof created?.sessionID === "string" ? created.sessionID : ""
-  if (!sessionID) throw new Error("OpenCode did not return a session id for the Claude Agent request")
-  try {
-    await openCodeServiceRequest(
-      service,
-      "POST",
-      `/api/session/${encodeURIComponent(sessionID)}/prompt`,
-      { text: prompt },
-      signal,
-    )
-    await openCodeServiceRequest(
-      service,
-      "POST",
-      `/api/experimental/session/${encodeURIComponent(sessionID)}/wait`,
-      {},
-      signal,
-    )
-    const rawMessages = await openCodeServiceRequest(
-      service,
-      "GET",
-      `/api/session/${encodeURIComponent(sessionID)}/message?order=asc`,
-      undefined,
-      signal,
-    )
-    const messages = Array.isArray(rawMessages)
-      ? rawMessages
-      : Array.isArray(rawMessages?.data)
-        ? rawMessages.data
-        : []
-    const idle = [...messages].reverse().find((message) => message?.type === "idle")
-    if (idle?.outcome === "failed" || idle?.outcome === "interrupted") {
-      throw new Error(`OpenCode session ended with outcome '${idle.outcome}'`)
-    }
-    const assistant = [...messages]
-      .reverse()
-      .find((message) => message?.type === "assistant" && extractOpenCodeSessionAssistantText(message))
-    const text = extractOpenCodeSessionAssistantText(assistant)
-    if (!text) {
-      let failed
-      for (let index = messages.length - 1; index >= 0; index--) {
-        const message = messages[index]
-        if (message?.type === "step.failed" || message?.finish === "error") {
-          failed = message
-          break
-        }
-      }
-      throw new Error(failed?.error || "OpenCode Claude Agent returned no assistant text")
-    }
-    const usage = assistant?.tokens && typeof assistant.tokens === "object" ? assistant.tokens : undefined
-    return { text, usage, sessionID, nativeMessageID: assistant?.id }
-  } finally {
-    try {
-      await openCodeServiceRequest(service, "DELETE", `/api/session/${encodeURIComponent(sessionID)}`)
-    } catch {}
-  }
-}
-
-async function runCodexSessionChat({ entry, body, requestSignal }) {
-  const prompt = buildOpenCodeSessionPrompt(body)
-  if (!prompt) {
-    const error = new Error("At least one text message is required")
-    error.status = 400
-    throw error
-  }
-  const workdir =
-    process.env.ATOOL_OPENCODE_GATEWAY_WORKDIR?.trim() && path.isAbsolute(process.env.ATOOL_OPENCODE_GATEWAY_WORKDIR.trim())
-      ? process.env.ATOOL_OPENCODE_GATEWAY_WORKDIR.trim()
-      : process.cwd()
-  const rawTimeout = Number(process.env.ATOOL_CODEX_GATEWAY_TIMEOUT_SEC)
-  const timeoutSec =
-    Number.isFinite(rawTimeout) && rawTimeout >= 10 && rawTimeout <= 600 ? Math.round(rawTimeout) : 180
-  const configuredSandbox = String(process.env.ATOOL_CODEX_GATEWAY_SANDBOX || "read-only").trim()
-  const sandbox = ["read-only", "workspace-write", "danger-full-access"].includes(configuredSandbox)
-    ? configuredSandbox
-    : "read-only"
-  const timeoutSignal = AbortSignal.timeout(timeoutSec * 1000 + 5000)
-  const signal = requestSignal ? AbortSignal.any([requestSignal, timeoutSignal]) : timeoutSignal
-  const result = await runCodexExecTurn({
-    prompt,
-    model: entry.upstreamId,
-    cwd: workdir,
-    env: process.env,
-    timeoutSec,
-    sandbox,
-    signal,
-  })
-  return {
-    text: result.text,
-    usage: {
-      input: result.usage.input,
-      output: result.usage.output,
-      total: result.usage.total,
-    },
-    threadId: result.threadId,
-  }
-}
-
-function writeOpenCodeSessionChatResponse({ res, requestedModel, entry, result, stream }) {
-  const id = `chatcmpl-${crypto.randomUUID().replace(/-/g, "")}`
-  const created = Math.floor(Date.now() / 1000)
-  // OpenCode reports cached input separately from fresh input.
-  const cachedTokens = Number(result.usage?.cache?.read) || 0
-  const promptTokens =
-    (Number(result.usage?.input ?? result.usage?.prompt_tokens ?? 0) || 0) +
-    cachedTokens +
-    (Number(result.usage?.cache?.write) || 0)
-  const completionTokens = Number(result.usage?.output ?? result.usage?.completion_tokens ?? 0) || 0
-  const usage = {
-    prompt_tokens: promptTokens,
-    completion_tokens: completionTokens,
-    total_tokens: Number(result.usage?.total ?? promptTokens + completionTokens) || promptTokens + completionTokens,
-    ...(cachedTokens > 0 ? { prompt_tokens_details: { cached_tokens: cachedTokens } } : {}),
-  }
-  if (stream) {
-    res.writeHead(200, {
-      "content-type": "text/event-stream; charset=utf-8",
-      "cache-control": "no-cache",
-      connection: "keep-alive",
-    })
-    const chunk = (delta, finishReason = null, includeUsage = false) =>
-      `data: ${JSON.stringify({
-        id,
-        object: "chat.completion.chunk",
-        created,
-        model: requestedModel || entry.id,
-        choices: [{ index: 0, delta, finish_reason: finishReason }],
-        ...(includeUsage ? { usage } : {}),
-      })}\n\n`
-    res.write(chunk({ role: "assistant", content: result.text }))
-    res.write(chunk({}, "stop", true))
-    res.write("data: [DONE]\n\n")
-    res.end()
-    return
-  }
-  sendJson(res, 200, {
-    id,
-    object: "chat.completion",
-    created,
-    model: requestedModel || entry.id,
-    choices: [
-      {
-        index: 0,
-        message: { role: "assistant", content: result.text },
-        finish_reason: "stop",
-      },
-    ],
-    usage,
-  })
 }
 
 function anthropicSystemText(system) {
@@ -2671,7 +2416,7 @@ async function relayNativeAnthropic(req, res, body, entry) {
   }
   if (!upstream.ok) {
     const text = await upstream.text().catch(() => "")
-    sendJson(res, upstream.status, { type: "error", error: { type: "api_error", message: upstreamFailure(upstream.status, text) } })
+    sendJson(res, answerStatus(upstream.status, text), { type: "error", error: { type: "api_error", message: upstreamFailure(upstream.status, text) } })
     return true
   }
   await relayRawResponse({
@@ -2825,8 +2570,8 @@ function responsesInputToOpenAIMessages(body, inputs, toolMap) {
     }
     if (typeof item !== "object") continue
     const type = String(item.type ?? "")
-    if (type !== "function_call_output" && type !== "custom_tool_call_output") flushToolAttachments()
-    if (type === "function_call" || type === "custom_tool_call" || (!type && item.call_id && item.name)) {
+    if (!["function_call_output", "custom_tool_call_output", "tool_search_output"].includes(type)) flushToolAttachments()
+    if (type === "function_call" || type === "custom_tool_call" || type === "tool_search_call" || (!type && item.call_id && item.name)) {
       let assistant = messages[messages.length - 1]
       if (!assistant || assistant.role !== "assistant" || !Array.isArray(assistant.tool_calls)) {
         assistant = pushAssistant({ content: null, tool_calls: [] })
@@ -2835,7 +2580,7 @@ function responsesInputToOpenAIMessages(body, inputs, toolMap) {
         id: String(item.call_id || item.id || `call_${crypto.randomUUID().replace(/-/g, "").slice(0, 20)}`),
         type: "function",
         function: {
-          name: toolMap.chatName(item.name, item.namespace),
+          name: type === "tool_search_call" ? TOOL_SEARCH : toolMap.chatName(item.name, item.namespace),
           arguments:
             type === "custom_tool_call"
               ? JSON.stringify({ input: String(item.input ?? "") })
@@ -2851,6 +2596,15 @@ function responsesInputToOpenAIMessages(body, inputs, toolMap) {
         role: "tool",
         tool_call_id: String(item.call_id || item.id || ""),
         content: output.text,
+      })
+      continue
+    }
+    if (type === "tool_search_output") {
+      const found = toolMap.namesIn(item.tools)
+      messages.push({
+        role: "tool",
+        tool_call_id: String(item.call_id || item.id || ""),
+        content: found.length > 0 ? `You can call these tools now: ${found.join(", ")}` : "No tools were found.",
       })
       continue
     }
@@ -2884,6 +2638,11 @@ function responsesInputToOpenAIMessages(body, inputs, toolMap) {
 // Codex sends tools in body.tools or in additional_tools input items, grouped in
 // namespaces, and some take free-form text (type "custom"). Chat Completions only
 // has flat functions, so remember how each flat name maps back.
+//
+// Codex keeps the tools of apps and MCP servers out of the request, which can be hundreds
+// of KB, and offers `tool_search` to load the ones a task needs. It is a plain function here.
+const TOOL_SEARCH = "tool_search"
+
 function collectResponsesTools(body) {
   const tools = []
   const byChatName = new Map()
@@ -2894,8 +2653,9 @@ function collectResponsesTools(body) {
       for (const nested of Array.isArray(tool.tools) ? tool.tools : []) add(nested, String(tool.name || ""))
       return
     }
-    const name = typeof tool.name === "string" ? tool.name.trim() : ""
-    if (!name || (tool.type !== "function" && tool.type !== "custom")) return
+    const search = tool.type === TOOL_SEARCH && tool.execution === "client"
+    const name = search ? TOOL_SEARCH : typeof tool.name === "string" ? tool.name.trim() : ""
+    if (!name || (!search && tool.type !== "function" && tool.type !== "custom")) return
     const key = `${namespace || ""}\n${name}`
     if (chatNames.has(key)) return
     let chatName = name
@@ -2903,7 +2663,7 @@ function collectResponsesTools(body) {
     if (byChatName.has(chatName)) return
     const custom = tool.type === "custom"
     chatNames.set(key, chatName)
-    byChatName.set(chatName, { name, namespace, custom })
+    byChatName.set(chatName, { name, namespace, custom, search })
     const description = typeof tool.description === "string" ? tool.description : ""
     const schema = tool.parameters && typeof tool.parameters === "object" ? tool.parameters : { type: "object", properties: {} }
     tools.push({
@@ -2924,13 +2684,14 @@ function collectResponsesTools(body) {
   }
   for (const tool of Array.isArray(body?.tools) ? body.tools : []) add(tool)
   for (const item of Array.isArray(body?.input) ? body.input : []) {
-    if (item?.type === "additional_tools") for (const tool of Array.isArray(item.tools) ? item.tools : []) add(tool)
+    if (item?.type === "additional_tools" || item?.type === "tool_search_output") for (const tool of Array.isArray(item.tools) ? item.tools : []) add(tool)
   }
-  return {
-    tools,
-    byChatName,
-    chatName: (name, namespace) => chatNames.get(`${namespace || ""}\n${name}`) || String(name || "tool"),
-  }
+  const chatName = (name, namespace) => chatNames.get(`${namespace || ""}\n${name}`) || String(name || "tool")
+  const namesIn = (list, namespace) =>
+    (Array.isArray(list) ? list : []).flatMap((tool) =>
+      tool?.type === "namespace" ? namesIn(tool.tools, tool.name) : tool?.name ? [chatName(tool.name, namespace)] : [],
+    )
+  return { tools, byChatName, chatName, namesIn }
 }
 
 // Turns a finished Chat Completions tool call back into the item Codex expects.
@@ -2943,6 +2704,14 @@ function responsesToolCallItem(toolMap, { callId, chatName, args }) {
     ...(route.namespace ? { namespace: route.namespace } : {}),
   }
   const suffix = crypto.randomUUID().replace(/-/g, "")
+  if (route.search) {
+    let query
+    try {
+      query = JSON.parse(args)
+    } catch {}
+    const found = isObject(query) ? query : { query: String(args || "") }
+    return { id: `tsc_${suffix}`, type: "tool_search_call", status: "completed", call_id: callId, execution: "client", arguments: found }
+  }
   if (!route.custom) return { id: `fc_${suffix}`, type: "function_call", ...common, arguments: args || "{}" }
   let input = args
   try {
@@ -3184,6 +2953,12 @@ async function relayChatStreamToResponses(upstream, res, requestedModel, toolMap
       // A call cut by a limit has incomplete arguments and must not run.
       if (finishReason === "length") break
       const item = responsesToolCallItem(toolMap, { callId: call.id, chatName: call.name || "tool", args: call.arguments })
+      if (item.type === "tool_search_call") {
+        send("response.output_item.added", { output_index: output.length, item: { ...item, status: "in_progress" } })
+        send("response.output_item.done", { output_index: output.length, item })
+        output.push(item)
+        continue
+      }
       const custom = item.type === "custom_tool_call"
       const field = custom ? "input" : "arguments"
       const event = custom ? "response.custom_tool_call_input" : "response.function_call_arguments"
@@ -3284,8 +3059,30 @@ async function handleResponses(req, res, body, { token, inputs }) {
   )
 }
 
-function createGatewayServer({ token, options, catalog }) {
-  const modelById = new Map(catalog.map((entry) => [entry.id, entry]))
+const CATALOG_MAX_AGE_MS = 5 * 60_000
+
+/** `loadCatalog` keeps a long-running gateway up to date with the providers in OpenCode. */
+function createGatewayServer({ token, options, catalog, loadCatalog }) {
+  let modelById = new Map(catalog.map((entry) => [entry.id, entry]))
+  let loadedAt = 0
+  let loading
+  const reload = () => {
+    loading ??= loadCatalog()
+      .then((next) => {
+        catalog = next
+        modelById = new Map(catalog.map((entry) => [entry.id, entry]))
+        loadedAt = Date.now()
+      })
+      .finally(() => {
+        loading = undefined
+      })
+    return loading
+  }
+  const catalogFor = async (requested) => {
+    if (!loadCatalog) return
+    if (!loadedAt || (requested && !findModel(requested))) await reload()
+    else if (Date.now() - loadedAt > CATALOG_MAX_AGE_MS) reload().catch((error) => debug("catalog refresh failed", String(error)))
+  }
   const findModel = (requested) => {
     const raw = String(requested ?? "").trim()
     const exact = modelById.get(raw)
@@ -3333,6 +3130,7 @@ function createGatewayServer({ token, options, catalog }) {
           url.pathname === "/v1/codex-models" ||
           url.pathname === "/v1/chatgpt-models")
       ) {
+        await catalogFor()
         const onlyProvider = { "/v1/codex-models": CODEX_PROVIDER_ID, "/v1/chatgpt-models": CHATGPT_PROVIDER_ID }[
           url.pathname
         ]
@@ -3364,11 +3162,13 @@ function createGatewayServer({ token, options, catalog }) {
           url.pathname === "/messages/count_tokens")
       ) {
         const body = await readJsonBody(req)
+        await catalogFor(body.model)
         await handleAnthropicMessages(req, res, body, { token, ...target(body.model) })
         return
       }
       if (req.method === "POST" && (url.pathname === "/v1/responses" || url.pathname === "/responses")) {
         const body = await readJsonBody(req)
+        await catalogFor(body.model)
         await handleResponses(req, res, body, { token, ...target(body.model) })
         return
       }
@@ -3382,6 +3182,7 @@ function createGatewayServer({ token, options, catalog }) {
           sendJson(res, 400, { error: { message: "model is required", type: "invalid_request_error" } })
           return
         }
+        await catalogFor(requestedModel)
         const entry = findModel(requestedModel)
         if (!entry) {
           sendJson(res, 404, {
@@ -3430,7 +3231,7 @@ function createGatewayServer({ token, options, catalog }) {
           await handleChatGptChat({ entry, body, res, signal: clientAbortSignal(res), debug })
           return
         }
-        if (entry.protocol === "codex-app-server" || entry.protocol === "codex-session") {
+        if (entry.protocol === "codex-app-server") {
           debug("codex-app-server request", {
             model: requestedModel,
             upstreamModel: entry.upstreamId,
@@ -3460,25 +3261,7 @@ function createGatewayServer({ token, options, catalog }) {
               messages: Array.isArray(body.messages) ? body.messages.length : 0,
             })
             const service = await readOpenCodeService()
-            const harnessOutcome = await handleOpenCodeHarnessChat({
-              entry,
-              body,
-              res,
-              service,
-              signal: clientAbortSignal(res),
-              debug,
-            })
-            if (harnessOutcome?.handled) return
-            const result = await runOpenCodeSessionChat({ entry, body, requestSignal: clientAbortSignal(res) })
-            if (!res.writableEnded && !res.destroyed) {
-              writeOpenCodeSessionChatResponse({
-                res,
-                requestedModel,
-                entry,
-                result,
-                stream: body.stream === true,
-              })
-            }
+            await handleOpenCodeHarnessChat({ entry, body, res, service, signal: clientAbortSignal(res), debug })
           } catch (error) {
             if (!res.writableEnded && !res.destroyed) {
               const status = Number(error?.status) === 400 ? 400 : 502
@@ -3670,8 +3453,9 @@ function refreshAppModels(app, catalog, options) {
 async function runVisibilityCommand(options) {
   const saving = options.select !== undefined
   if (saving && !VISIBILITY_APPS[options.app]) throw new Error("--select needs --app antigravity, claude or codex")
-  const clean = { ...options, provider: ALL_PROVIDERS, providersFilter: [], excludeProviders: [], modelsFilter: [], maxModels: Infinity }
-  const { catalog, summaries } = await discoverOpenCodeCatalog(clean)
+  const clean = { ...options, provider: ALL_PROVIDERS, includeAntigravity: true, providersFilter: [], excludeProviders: [], modelsFilter: [], maxModels: Infinity }
+  await ensureOpenCodeService()
+  const { catalog, summaries, skipped } = await discoverOpenCodeCatalog(clean)
   const forApp = (app) => filterAppCatalog(app, catalog)
   if (saving) {
     const { name, limit } = VISIBILITY_APPS[options.app]
@@ -3692,7 +3476,8 @@ async function runVisibilityCommand(options) {
     const count = selectModels(forApp(options.app), selection).length
     console.log(`${name}: ${limit ? `${Math.min(count, limit)} of ${limit}` : count} models visible.`)
     console.log(
-      refreshAppModels(options.app, catalog, clean)
+      // Only the gateway of --connect-antigravity always serves Antigravity's own models.
+      refreshAppModels(options.app, state.antigravityModels ? catalog.map(asGoogleModel) : catalog.filter((entry) => entry.providerId !== ANTIGRAVITY_PROVIDER_ID), clean)
         ? `Restart ${name} to see the change.`
         : `Saved. It applies when you connect ${name} to the gateway.`,
     )
@@ -3702,6 +3487,7 @@ async function runVisibilityCommand(options) {
     apps: Object.fromEntries(
       Object.entries(VISIBILITY_APPS).map(([app, info]) => [app, { ...info, selection: visibleSelection(app) }]),
     ),
+    skipped,
     providers: summaries.map((summary) => {
       const entries = catalog.filter((entry) => entry.providerId === summary.id)
       return {
@@ -3783,6 +3569,121 @@ function writeAntigravityConfig({ port, token, catalog, options }) {
   }
   writePrivateJson(file, next)
   return { file, backup, models: mapped, defaultModelId }
+}
+
+/** Starts OpenCode's background service when it is closed, so its providers can be read. */
+async function ensureOpenCodeService() {
+  const answers = async () => {
+    try {
+      await openCodeServiceGet(await readOpenCodeService(), "/api/provider")
+      return true
+    } catch {
+      return false
+    }
+  }
+  if (process.env.ATOOL_OPENCODE_SERVICE_FILE?.trim() || (await answers())) return
+  const binary = resolveOpenCodeBinary(process.env)
+  if (!binary) throw new Error("OpenCode is not installed or was not found.")
+  spawnPortable(binary, ["service", "start"], { cwd: homeDir(), stdio: "ignore", windowsHide: true }).on("error", () => {})
+  for (let attempt = 0; attempt < 40; attempt++) {
+    await new Promise((resolve) => setTimeout(resolve, 500))
+    if (await answers()) return
+  }
+  throw new Error("OpenCode did not start. Open it once and try again.")
+}
+
+function portIsFree(port, host) {
+  return new Promise((resolve) => {
+    const probe = http.createServer()
+    probe.once("error", () => resolve(false))
+    probe.listen(port, host, () => probe.close(() => resolve(true)))
+  })
+}
+
+async function isOurGatewayRunning(port, host) {
+  try {
+    const response = await fetch(`${gatewayBaseUrl(host, port)}/health`, { signal: AbortSignal.timeout(2000) })
+    return (await response.json()).service === SERVICE_NAME
+  } catch {
+    return false
+  }
+}
+
+/** Puts the models of every connected OpenCode provider in Antigravity's picker. */
+/** Antigravity's own models, as its picker should show them next to the others. */
+function asGoogleModel(entry) {
+  if (entry.providerId !== ANTIGRAVITY_PROVIDER_ID) return entry
+  const { antigravity } = entry
+  const description = "Your Google account through Antigravity CLI: edits files without asking and does not run commands"
+  return { ...entry, antigravity: { ...antigravity, displayName: antigravity.displayName.replace(/^Antigravity/, "Google"), description } }
+}
+
+async function connectAntigravity(options) {
+  await ensureOpenCodeService()
+  const scoped = { ...options, provider: ALL_PROVIDERS, includeAntigravity: true, host: "127.0.0.1", modelsFilter: [], providersFilter: [], maxModels: Infinity }
+  const { catalog: found } = await discoverOpenCodeCatalog(scoped)
+  const catalog = found.map(asGoogleModel)
+  const available = new Set(filterAppCatalog("antigravity", catalog).map((entry) => entry.id))
+  const chosen = uniqueStrings(options.modelsFilter)
+  const unknown = chosen.filter((id) => !available.has(id))
+  if (unknown.length > 0) throw new Error(`Unknown model(s): ${unknown.join(", ")}. See --visible-models.`)
+  if (chosen.length > MAX_ANTIGRAVITY_MODELS) {
+    throw new Error(`Antigravity accepts up to ${MAX_ANTIGRAVITY_MODELS} models and ${chosen.length} are selected.`)
+  }
+  // Leaves the direct mode first, which also restores the user variable it needs.
+  if (readGatewayState().mode === "direct") removeAntigravityConfig()
+  const saved = readGatewayState()
+  const { token, port: preferred } = resolveTokenAndPort({ ...options, port: options.port || undefined }, false)
+  let port = preferred
+  if (!(await portIsFree(port, scoped.host)) && !(await isOurGatewayRunning(port, scoped.host))) {
+    const probe = http.createServer()
+    port = await listenOnSafePort(probe, scoped.host)
+    await new Promise((resolve) => probe.close(resolve))
+  }
+  writePrivateJson(gatewayStateFile(), {
+    ...saved,
+    provider: ALL_PROVIDERS,
+    host: scoped.host,
+    port,
+    token,
+    antigravityModels: true,
+    ...(chosen.length > 0 ? { visibleModels: { ...saved.visibleModels, antigravity: chosen } } : {}),
+    updatedAt: new Date().toISOString(),
+  })
+  return writeAntigravityConfig({ port, token, catalog, options: scoped })
+}
+
+/** Runs as the plugin's MCP server: serves the gateway while Antigravity is open. */
+async function serveAntigravity(options) {
+  // Antigravity reads stdout, so nothing else may write there.
+  console.log = (...parts) => console.error(...parts)
+  const stop = new AbortController()
+  serveEmptyMcp({ name: "atool-models", version: "1.0.0", onClose: () => stop.abort() })
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, () => stop.abort())
+  // OpenCode sessions made for these models belong here, not to the user's projects.
+  const workdir = path.join(path.dirname(gatewayStateFile()), "atool-gateway")
+  await keepServer({
+    signal: stop.signal,
+    log: (text) => process.stderr.write(`atool-models: ${text}\n`),
+    wanted: () => {
+      const saved = readGatewayState()
+      if (!isOwnAntigravityConfig(readAntigravityConfig(), saved)) return undefined
+      return { host: saved.host || "127.0.0.1", port: Number(saved.port), token: saved.token }
+    },
+    start: async ({ host, port, token }) => {
+      fs.mkdirSync(workdir, { recursive: true, mode: 0o700 })
+      process.chdir(workdir)
+      const scoped = { ...options, provider: ALL_PROVIDERS, includeAntigravity: true, host, port, modelsFilter: [], providersFilter: [], maxModels: Infinity }
+      const loadCatalog = async () => {
+        await ensureOpenCodeService()
+        return (await discoverOpenCodeCatalog(scoped)).catalog
+      }
+      const server = createGatewayServer({ token, options: scoped, catalog: [], loadCatalog })
+      await listen(server, port, host)
+      return { close: () => closeServer(server) }
+    },
+  })
+  process.exit(0)
 }
 
 function removeAntigravityConfig() {
@@ -4563,8 +4464,7 @@ function codexModelCatalogFile() {
 
 // Codex only lists models from its own catalog format. Copy an entry from the
 // installed CLI so prompts and tools match that version, then describe each model.
-function writeCodexModelCatalog(entries) {
-  const file = codexModelCatalogFile()
+function writeCodexModelCatalog(entries, { file = codexModelCatalogFile(), toolSearch = true } = {}) {
   const bundled = readBundledCodexCatalog(process.env).filter((model) => model?.base_instructions)
   const template =
     bundled.find((model) => model.visibility === "list" && model.multi_agent_version !== "v2") ||
@@ -4598,7 +4498,8 @@ function writeCodexModelCatalog(entries) {
     additional_speed_tiers: [],
     service_tiers: [],
     support_verbosity: false,
-    supports_search_tool: false,
+    // Without it, Codex sends every tool of every connected app in each request.
+    supports_search_tool: toolSearch && template.supports_search_tool === true,
     use_responses_lite: false,
     experimental_supported_tools: [],
     context_window: entry.antigravity.maxTokens,
@@ -4657,7 +4558,8 @@ function writeCodexProfile({ host, port, token, catalog, options, direct }) {
       }
     }
   }
-  const modelCatalog = writeCodexModelCatalog(entries)
+  // Only this gateway translates tool search; OpenCode's own servers get plain tools.
+  const modelCatalog = writeCodexModelCatalog(entries, { toolSearch: !direct })
   const content = [
     "# ATool OpenCode gateway profile for Codex (generated; restore with --remove-codex)",
     `model = ${tomlString(model)}`,
@@ -5081,7 +4983,9 @@ async function buildDoctorReport() {
       mechanism:
         openCodeInAntigravity === "direct"
           ? "Antigravity native gateway config -> https://opencode.ai remote OpenAI endpoint"
-          : "Run --direct-antigravity (writes native config + AGY_LLM_GATEWAY_HEADERS)",
+          : openCodeInAntigravity === "local-gateway"
+            ? "Every OpenCode provider, served by ATool's plugin on this computer while Antigravity is open"
+            : "Run --connect-antigravity (every OpenCode provider) or --direct-antigravity (OpenCode Go or Console, no local server)",
     },
     "OpenCode models in Claude Code": {
       direct: openCodeInClaudeCode === "direct",
@@ -5095,24 +4999,22 @@ async function buildDoctorReport() {
       direct: false,
       status: report.codex.mode === "local-gateway" ? "local-gateway" : report.codex.configured ? "custom-gateway" : "not-configured",
       mechanism:
-        "Run --configure-codex while the local all-provider gateway is running (profile atool-opencode, OpenAI Responses API, no Codex/OpenAI account; restore with --remove-codex)",
+        "Run --launch-codex (every OpenCode provider in one session) or --direct-codex (profile atool-opencode, OpenCode Go or Console, no local server; undo with --remove-codex)",
     },
     "Antigravity models in Claude Code": {
       direct: false,
-      status: "not-available",
-      mechanism:
-        "Antigravity sign-in cannot be used as a Claude Code model provider within Google's terms. Delegate tasks with the antigravity-delegate skill instead.",
+      status: "per-session",
+      mechanism: "Run --launch-claude: Antigravity models run in the official agy acp, with Antigravity's own tools (needs the agy CLI)",
     },
     "Claude Code models in Antigravity": {
       direct: false,
-      status: "not-direct",
-      mechanism:
-        "Claude Code OAuth token is rejected by Anthropic API outside Claude Code (429); use OpenCode Go Claude models directly in Antigravity or a compliant Anthropic API key with an OpenAI-compatible endpoint.",
+      status: report.antigravity.mode === "local-gateway" ? "local-gateway" : "not-configured",
+      mechanism: "Run --connect-antigravity: claude-agent/* models run through OpenCode with your own Claude Code sign-in",
     },
   }
   report.limitations = {
-    antigravityToClaudeCode: "No native direct provider bridge; Claude Code has no custom in-process model provider hook.",
-    claudeCodeToAntigravity: "Claude Code OAuth cannot be used directly as an Anthropic/OpenAI endpoint; no localhost gateway means no Antigravity models in Claude Code.",
+    antigravityModelPicker: "Antigravity accepts one model source at a time and up to 32 models. --connect-antigravity lists Google and OpenCode models together by running the Google ones in Antigravity CLI.",
+    localServer: "Antigravity and Codex only accept HTTP addresses, so using every OpenCode provider in them needs a server on this computer while they are open.",
   }
   return report
 }
@@ -5286,24 +5188,71 @@ async function writeDirectCodexProfile(options) {
   return { result, credentials }
 }
 
+/**
+ * Every OpenCode provider for one Codex session. Codex only accepts HTTP addresses for its
+ * providers, so this uses a random local port with a random key that closes with Codex.
+ */
+async function codexSessionGateway({ options, token, model, catalogFile }) {
+  const scoped = { ...options, provider: ALL_PROVIDERS, host: "127.0.0.1", maxModels: Infinity, includeAntigravity: false }
+  const { catalog } = await discoverOpenCodeCatalog(scoped)
+  // This list replaces Codex's own models in the session, so it includes them.
+  const entries = [
+    ...catalog.filter((entry) => entry.providerId === CODEX_PROVIDER_ID),
+    ...visibleCatalog("codex", catalog, scoped).filter((entry) => entry.providerId !== ANTIGRAVITY_PROVIDER_ID),
+  ]
+  const wanted =
+    entries.find((entry) => entry.id === model) ||
+    entries.find((entry) => entry.upstreamId === model) ||
+    entries.find((entry) => entry.id === PREFERRED_DEFAULT_MODEL) ||
+    entries[0]
+  const server = createGatewayServer({ token, options: scoped, catalog })
+  const port = await listenOnSafePort(server, scoped.host)
+  const modelCatalog = writeCodexModelCatalog(entries, { file: catalogFile })
+  return {
+    server,
+    profile: {
+      model: wanted.id,
+      model_provider: "atool-opencode",
+      ...(modelCatalog ? { model_catalog_json: modelCatalog } : {}),
+      model_providers: {
+        "atool-opencode": {
+          name: "OpenCode",
+          base_url: `${gatewayBaseUrl(scoped.host, port)}/v1`,
+          experimental_bearer_token: token,
+          wire_api: "responses",
+          requires_openai_auth: false,
+        },
+      },
+    },
+  }
+}
+
 async function launchCodex(options) {
   // Codex talks WebSocket over the socket, which only Bun serves without extra packages.
   if (!process.versions.bun) return relaunchWithBun(fileURLToPath(import.meta.url), process.argv.slice(2))
   delete process.env.BUN_BE_BUN
   const models = discoverAntigravityModels().map((model) => ({ ...model, id: `${ANTIGRAVITY_PROVIDER_ID}/${model.id}`, upstreamId: model.id }))
-  if (models.length === 0) throw new Error("No Antigravity models were found. Open OpenCode once with ATool installed, then try again.")
   const saved = readGatewayState().codexLaunch ?? {}
-  saved.model = options.directModel || saved.model || models[0].id
+  saved.model = options.directModel || saved.model || models[0]?.id || ""
   const isAntigravity = models.some((model) => model.id === saved.model)
   let overrides = { args: [], env: {} }
+  const { dir, socket, token } = createPrivateSocket()
+  let server
   try {
-    const { result } = await writeDirectCodexProfile({ ...options, directModel: "" })
-    const profile = globalThis.Bun.TOML.parse(fs.readFileSync(result.file, "utf8"))
-    overrides = profileOverrides(profile, result.models.includes(saved.model) ? saved.model : "")
+    await ensureOpenCodeService()
+    if (options.providerChosen && options.provider !== ALL_PROVIDERS) {
+      const { result } = await writeDirectCodexProfile({ ...options, directModel: "" })
+      const profile = globalThis.Bun.TOML.parse(fs.readFileSync(result.file, "utf8"))
+      overrides = profileOverrides(profile, result.models.includes(saved.model) ? saved.model : "")
+    } else {
+      const session = await codexSessionGateway({ options, token, model: saved.model, catalogFile: path.join(dir, "models.json") })
+      server = session.server
+      overrides = profileOverrides(session.profile)
+    }
   } catch (error) {
+    if (models.length === 0) throw error
     console.error(`OpenCode models are not available in this session: ${error.message}`)
   }
-  const { dir, socket } = createPrivateSocket()
   const cleanup = () => fs.rmSync(dir, { recursive: true, force: true })
   process.on("exit", cleanup)
   for (const signal of ["SIGTERM", "SIGHUP"]) process.on(signal, () => process.exit(0))
@@ -5318,8 +5267,7 @@ async function launchCodex(options) {
     store: createTurnStore(path.join(path.dirname(gatewayStateFile()), "atool-codex-turns")),
     runTurn: runAntigravityTurn,
     args: options.agyArgs,
-  })
-  disposeAntigravityAcpRuntime()
+  }).finally(() => closeServer(server))
   process.exit(code)
 }
 
@@ -5334,6 +5282,7 @@ async function launchClaude(options) {
     // Claude Code already has Claude; `claude` keeps the user's own account.
     excludeProviders: uniqueStrings([...options.excludeProviders, "claude-agent"]),
   }
+  await ensureOpenCodeService()
   const { catalog } = await discoverOpenCodeCatalog(scoped)
   // Antigravity first, then each provider together, so /model reads as one group per app.
   const visible = visibleCatalog("claude", catalog, scoped).filter((entry) => entry?.antigravity?.modelId)
@@ -5380,8 +5329,7 @@ async function launchClaude(options) {
     env: claudeSessionEnv({ socket, token, models: { main, fast: main } }),
     modelPicker: gatewayClaudeModelPicker(entries),
     args: options.agyArgs,
-  })
-  await closeServer(server)
+  }).finally(() => closeServer(server))
   process.exit(code)
 }
 
@@ -5447,6 +5395,14 @@ async function main() {
   }
   if (options.help) {
     process.stdout.write(`${usage()}\n`)
+    return 0
+  }
+  if (options.serveAntigravity) return serveAntigravity(options)
+  if (options.connectAntigravity) {
+    const written = await connectAntigravity(options)
+    console.log(`Antigravity shows ${written.models.length} models from your OpenCode providers (default: ${written.defaultModelId}).`)
+    console.log("ATool's plugin serves them on this computer only, while Antigravity is open. Restart Antigravity to load them.")
+    console.log("Go back to Google with: --remove-antigravity-config")
     return 0
   }
   if (options.directModels) return runDirectModelsCommand(options)

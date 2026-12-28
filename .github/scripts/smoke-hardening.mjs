@@ -187,6 +187,24 @@ test("in-process SSE keeps multibyte UTF-8 intact across chunks", () => {
   assert.equal(parts.filter((part) => part.type === "text-delta").map((part) => part.delta).join(""), "hola 😀 café")
 })
 
+test("npm programs run with Node.js, also from inside OpenCode", async () => {
+  if (process.platform !== "win32") return
+  const { resolveSpawnTarget } = await import("../../app/scripts/windows-shim.mjs")
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "atool-shim-"))
+  const real = process.execPath
+  try {
+    fs.writeFileSync(path.join(dir, "tool.js"), "")
+    fs.writeFileSync(path.join(dir, "tool.cmd"), '@"node" "%~dp0\\tool.js" %*\r\n')
+    process.execPath = path.join(dir, "opencode.exe")
+    const target = resolveSpawnTarget(path.join(dir, "tool.cmd"), ["x"], { env: { PATH: path.dirname(real) } })
+    assert.equal(path.basename(target.command).toLowerCase(), "node.exe")
+    assert.deepEqual(target.args, [path.join(dir, "tool.js"), "x"])
+  } finally {
+    process.execPath = real
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test("legacy cumulative costs do not apply the single-turn long-context tier", () => {
   fs.writeFileSync(process.env.ANTIGRAVITY_PROVIDER_STATS_FILE, JSON.stringify({
     sessions: [{
@@ -236,6 +254,15 @@ test("lines from agy that are JSON but not messages do not stop OpenCode", () =>
   for (const line of ["null", "5", '"text"', "[1]", "{}", "{nope", '{"method":"session/update"}']) AcpProcess.prototype.handleLine.call(target, line)
   AcpProcess.prototype.handleLine.call(target, '{"method":"session/update","params":{"sessionId":"s","update":{"a":1}}}')
   assert.deepEqual(updates, [["s", { a: 1 }]])
+})
+
+test("agy never starts in a WSL network path on Windows", async () => {
+  const { agyProcessCwd } = await import(src("app/scripts/agy-google-dir.mjs"))
+  const env = { USERPROFILE: "C:\\Users\\x", HOME: "/home/x" }
+  const home = process.platform === "win32" ? env.USERPROFILE : env.HOME
+  for (const cwd of ["\\\\wsl.localhost\\Ubuntu\\home\\x", "\\\\wsl$\\Ubuntu\\tmp", "//server/share"]) assert.equal(agyProcessCwd(cwd, env, "win32"), home)
+  assert.equal(agyProcessCwd("C:\\work", env, "win32"), "C:\\work")
+  assert.equal(agyProcessCwd("//tmp", env, "linux"), "//tmp")
 })
 
 test("Windows command shims are resolved without a shell", () => {

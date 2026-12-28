@@ -583,6 +583,18 @@ test("atool installs, links, updates, rolls back, bootstraps and uninstalls offl
   }
 })
 
+test("--help never runs the command", async () => {
+  for (const command of ["install", "update", "rollback", "uninstall", "link", "status", "doctor", "login", "launch"]) {
+    for (const flag of ["--help", "-h"]) {
+      const cfg = path.join(work, `help-${command}`)
+      const result = await runCli([path.join(repo, "atool.mjs"), command, flag], { ...process.env, HOME: cfg, USERPROFILE: cfg, OPENCODE_CONFIG_DIR: cfg })
+      assert.equal(result.status, 0, result.output)
+      assert.match(result.stdout, /Usage:\s+atool <command>/)
+      assert.equal(fs.existsSync(cfg), false, `${command} ${flag} must not write anything`)
+    }
+  }
+})
+
 try {
   for (const { name, run } of pending) {
     await run()

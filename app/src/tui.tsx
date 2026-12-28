@@ -366,17 +366,17 @@ const ATOOL_INTRO_FEATURES = [
   {
     glyph: "$",
     title: "Quota & cost",
-    body: "Weekly quota, context, cache, tokens and API-equivalent cost with `/agy-usage` and `/agy-stats`.",
+    body: "Weekly quota, context, cache, tokens and API-equivalent cost with `/atool-usage` and `/atool-stats`.",
   },
   {
     glyph: "⇄",
     title: "Sessions in sync",
-    body: "Import Antigravity CLI/App chats with `/agy-import`; mirror linked sessions with `/agy-sync`.",
+    body: "Import Antigravity CLI/App chats with `/atool-import`; mirror linked sessions with `/atool-sync`.",
   },
   {
     glyph: "↑",
     title: "Updates built in",
-    body: "Background download, SHA-256 verification, rollback and uninstall via `/agy-update`.",
+    body: "Background download, SHA-256 verification, rollback and uninstall via `/atool-update`.",
   },
   {
     glyph: "✓",
@@ -385,7 +385,7 @@ const ATOOL_INTRO_FEATURES = [
   },
 ] as const
 
-const ATOOL_INTRO_COMMANDS = ["/agy-mode", "/agy-task", "/agy-usage", "/agy-import", "/agy-update"] as const
+const ATOOL_INTRO_COMMANDS = ["/atool-mode", "/atool-task", "/atool-usage", "/atool-import", "/atool-update"] as const
 
 export default Plugin.define({
   id: "antigravity-local.tui",
@@ -1095,7 +1095,7 @@ export default Plugin.define({
         kind: "welcome",
         title: "Antigravity",
         subtitle: "ATool",
-        body: "Run /agy-update to open the update center, or /agy-update log, /agy-update notes, /agy-usage and /agy-stats to view scrollable content here.",
+        body: "Run /atool-update to open the update center, or /atool-update log, /atool-update notes, /atool-usage and /atool-stats to view scrollable content here.",
         footer: "Esc to go back",
         revision: 0,
       },
@@ -1549,7 +1549,7 @@ export default Plugin.define({
     // "What is ATool?", the architecture flow, feature cards, commands and
     // requirements below, inside a scrollable centered dialog. It is a
     // standalone TUI surface and does not hook into OpenCode highlights or
-    // /agy-update.
+    // /atool-update.
     const [introState, updateIntroState] = context.storage.memory<{ open: boolean; agyVersion?: string }>(
       "antigravity-intro",
       {
@@ -2106,7 +2106,7 @@ export default Plugin.define({
           markUpdateNotified(version)
           context.ui.toast.show({
             title: "Antigravity",
-            message: `ATool v${version} is available (current v${result.currentVersion}). Run /agy-update to download and install.`,
+            message: `ATool v${version} is available (current v${result.currentVersion}). Run /atool-update to download and install.`,
             variant: "info",
             duration: 8000,
           })
@@ -2138,7 +2138,7 @@ export default Plugin.define({
             title: "Antigravity",
             message: `ATool v${version} is available, but automatic download failed: ${
               error instanceof Error ? error.message : String(error)
-            }. Run /agy-update to retry.`,
+            }. Run /atool-update to retry.`,
             variant: "warning",
             duration: 10000,
           })
@@ -2150,8 +2150,8 @@ export default Plugin.define({
           context.ui.toast.show({
             title: "Antigravity",
             message: downloaded.cached
-              ? `ATool v${version} is already downloaded and verified (current v${result.currentVersion}). Run /agy-update to install.`
-              : `ATool v${version} downloaded and verified automatically (current v${result.currentVersion}). Run /agy-update to install.`,
+              ? `ATool v${version} is already downloaded and verified (current v${result.currentVersion}). Run /atool-update to install.`
+              : `ATool v${version} downloaded and verified automatically (current v${result.currentVersion}). Run /atool-update to install.`,
             variant: "success",
             duration: 10000,
           })
@@ -2166,9 +2166,9 @@ export default Plugin.define({
       openSummaryDialog({
         kind: "help",
         title: "ATool update help",
-        subtitle: "/agy-update opens the centered update center; subcommands run actions directly",
+        subtitle: "/atool-update opens the centered update center; subcommands run actions directly",
         full: [
-          "Usage: /agy-update [action]",
+          "Usage: /atool-update [action]",
           "",
           "  (no action)   Open the update center (update, release notes, rollback, uninstall, logs, help)",
           "  check         Check GitHub for the latest release and show its notes without installing",
@@ -2186,7 +2186,7 @@ export default Plugin.define({
         ].join("\n"),
         summaryOptions: { shortLines: 6, normalLines: 26, shortChars: 500, normalChars: 1800, longChars: 4000 },
         footer: "1 Short · 2 Normal · 3 Long · M More info · Esc Close",
-        pageFooter: "Esc to go back · /agy-update opens the update center · /agy-update openlog opens the log file",
+        pageFooter: "Esc to go back · /atool-update opens the update center · /atool-update openlog opens the log file",
       })
     }
 
@@ -2211,7 +2211,7 @@ export default Plugin.define({
       let installHint = ""
       try {
         if (parseVersion(version) && compareVersions(version, installed) !== 0) {
-          installHint = `Install this version with: /agy-update install ${version}`
+          installHint = `Install this version with: /atool-update install ${version}`
           bodyLines.push("", installHint)
         }
       } catch {}
@@ -2223,8 +2223,8 @@ export default Plugin.define({
         summaryOptions: { shortLines: 12, normalLines: 40, shortChars: 480, normalChars: 1600, longChars: 4000 },
         footer: "1 Short · 2 Normal · 3 Long · M More info · Esc Close",
         pageFooter: installHint
-          ? `Esc to go back · /agy-update install ${version} to install · /agy-update notes to browse`
-          : "Esc to go back · /agy-update notes to browse GitHub releases",
+          ? `Esc to go back · /atool-update install ${version} to install · /atool-update notes to browse`
+          : "Esc to go back · /atool-update notes to browse GitHub releases",
       })
     }
 
@@ -2324,7 +2324,7 @@ export default Plugin.define({
           `Backup folder: ${String(info?.backupDir ?? "?")}`,
           `Log file: ${String(info?.logPath ?? "?")}`,
           "",
-          "Use /agy-update notes for GitHub release notes, /agy-update log to view the log or /agy-update openlog to open it.",
+          "Use /atool-update notes for GitHub release notes, /atool-update log to view the log or /atool-update openlog to open it.",
         ]
         await showAlert({ title: "Antigravity - ATool update status", message: lines.join("\n") })
       } catch (error) {
@@ -2350,7 +2350,7 @@ export default Plugin.define({
             full: "The ATool log is empty.\n\nUpdate, rollback, uninstall, task-plan and task-handoff events will appear here.",
             summaryOptions: { tail: true, shortLines: 8, normalLines: 30, shortChars: 800, normalChars: 2600, longChars: 64000 },
             footer: "1 Short · 2 Normal · 3 Long · M More info · Esc Close",
-            pageFooter: "Esc to go back · /agy-update openlog opens the log file with the system app",
+            pageFooter: "Esc to go back · /atool-update openlog opens the log file with the system app",
           })
           return
         }
@@ -2365,7 +2365,7 @@ export default Plugin.define({
           full: shown.join("\n"),
           summaryOptions: { tail: true, shortLines: 8, normalLines: 30, shortChars: 800, normalChars: 2600, longChars: 64000 },
           footer: "1 Short · 2 Normal · 3 Long · M More info · Esc Close",
-          pageFooter: "Esc to go back · ↑/↓ PgUp/PgDn mouse wheel to scroll · /agy-update openlog opens the file",
+          pageFooter: "Esc to go back · ↑/↓ PgUp/PgDn mouse wheel to scroll · /atool-update openlog opens the file",
         })
       } catch (error) {
         context.ui.toast.show({
@@ -2594,11 +2594,11 @@ export default Plugin.define({
         const current = String(check?.currentVersion ?? currentVersionLabel())
         const latest = String(check?.latestVersion ?? current)
         if (!check?.updateAvailable) {
-          let message = `ATool is up to date (v${current}). Use /agy-update notes to browse GitHub release notes.`
+          let message = `ATool is up to date (v${current}). Use /atool-update notes to browse GitHub release notes.`
           try {
             const info = await client.rpc(AntigravityRpc).updateInfo({})
             if (info?.rollbackAvailable) {
-              message += ` Previous version v${String(info.previousVersion ?? "?")} can be restored with /agy-update rollback.`
+              message += ` Previous version v${String(info.previousVersion ?? "?")} can be restored with /atool-update rollback.`
             }
           } catch {}
           context.ui.toast.show({
@@ -2617,7 +2617,7 @@ export default Plugin.define({
         if (mode === "check") {
           lines.push(
             "",
-            "Run /agy-update install to update. Use /agy-update notes to browse other GitHub releases.",
+            "Run /atool-update install to update. Use /atool-update notes to browse other GitHub releases.",
           )
           await showAlert({ title: "Antigravity - ATool update", message: lines.join("\n") })
           return
@@ -2685,8 +2685,8 @@ export default Plugin.define({
         context.ui.toast.show({
           title: "Antigravity",
           message: result.cached
-            ? `ATool v${result.latestVersion} is already downloaded and verified. Run /agy-update to install.`
-            : `ATool v${result.latestVersion} downloaded and verified. Run /agy-update to install.`,
+            ? `ATool v${result.latestVersion} is already downloaded and verified. Run /atool-update to install.`
+            : `ATool v${result.latestVersion} downloaded and verified. Run /atool-update to install.`,
           variant: "success",
           duration: 10000,
         })
@@ -2807,7 +2807,7 @@ export default Plugin.define({
       options.push({
         title: "Help",
         value: "help",
-        description: "List every /agy-update action.",
+        description: "List every /atool-update action.",
       })
       const choice = await showSelect<UpdateCenterAction>({
         title: "Antigravity - ATool update center",
@@ -2883,7 +2883,7 @@ export default Plugin.define({
       }
       context.ui.toast.show({
         title: "Antigravity",
-        message: `Unknown update option "${raw}". Use /agy-update help to see the available actions.`,
+        message: `Unknown update option "${raw}". Use /atool-update help to see the available actions.`,
         variant: "warning",
       })
     }
@@ -3141,7 +3141,7 @@ export default Plugin.define({
         state.overwrite === true
           ? "Close a linked OpenCode session before Antigravity updates it so overwrite mode can replace it."
           : "If both apps change the same linked session, automatic mirror updates pause and a warning is shown.",
-        "Use /agy-sync overwrite on|off to change conflict handling.",
+        "Use /atool-sync overwrite on|off to change conflict handling.",
       ]
       await showAlert({ title: "Antigravity - session sync", message: lines.join("\n") })
     }
@@ -3159,7 +3159,7 @@ export default Plugin.define({
           if (flag !== "on" && flag !== "off") {
             context.ui.toast.show({
               title: "Antigravity",
-              message: "Use /agy-sync overwrite on or /agy-sync overwrite off.",
+              message: "Use /atool-sync overwrite on or /atool-sync overwrite off.",
               variant: "warning",
             })
             return
@@ -3178,7 +3178,7 @@ export default Plugin.define({
           if (!next.enabled) {
             context.ui.toast.show({
               title: "Antigravity",
-              message: "Overwrite mode saved; enable session sync with /agy-sync cli|app|all to use it.",
+              message: "Overwrite mode saved; enable session sync with /atool-sync cli|app|all to use it.",
               variant: "info",
               duration: 6000,
             })
@@ -3260,7 +3260,7 @@ export default Plugin.define({
           full: message,
           summaryOptions: { shortLines: 10, normalLines: 26, shortChars: 800, normalChars: 2400, longChars: 64000 },
           footer: "1 Short · 2 Normal · 3 Long · M More info · Esc Close",
-          pageFooter: "Esc to go back · ↑/↓ PgUp/PgDn mouse wheel to scroll · /agy-usage refreshes quota · /agy-stats shows turns",
+          pageFooter: "Esc to go back · ↑/↓ PgUp/PgDn mouse wheel to scroll · /atool-usage refreshes quota · /atool-stats shows turns",
         })
       } catch (error) {
         context.ui.toast.show({
@@ -3524,7 +3524,7 @@ export default Plugin.define({
         if (scope === "session" && !currentSession) {
           context.ui.toast.show({
             title: "Antigravity",
-            message: "No session is open. Run /agy-task <plan> to assign the next task instead.",
+            message: "No session is open. Run /atool-task <plan> to assign the next task instead.",
             variant: "warning",
           })
           return
@@ -3658,7 +3658,7 @@ export default Plugin.define({
               {
                 title: `Visibility: ${SIDEBAR_VISIBILITY_LABELS[visibility]}`,
                 value: "visibility",
-                description: "Always show the block, only with an Antigravity model selected, or only when toggled with the sidebar shortcut (/agy-sidebar, configurable via tui.shortcuts.sidebar).",
+                description: "Always show the block, only with an Antigravity model selected, or only when toggled with the sidebar shortcut (/atool-sidebar, configurable via tui.shortcuts.sidebar).",
               },
               {
                 title: `Quota groups: ${SIDEBAR_QUOTA_SCOPE_LABELS[quotaScope]}`,
@@ -3713,7 +3713,7 @@ export default Plugin.define({
               options: [
                 { title: "Always", value: "always", description: "Always show the sidebar limits block while enabled." },
                 { title: "Only with Antigravity model", value: "antigravity", description: "Show only while the selected prompt model belongs to Antigravity." },
-                { title: "Shortcut only", value: "shortcut", description: "Keep it hidden until you press the sidebar shortcut (/agy-sidebar, default <leader>shift+l; customize in tui.shortcuts.sidebar)." },
+                { title: "Shortcut only", value: "shortcut", description: "Keep it hidden until you press the sidebar shortcut (/atool-sidebar, default <leader>shift+l; customize in tui.shortcuts.sidebar)." },
               ],
             })
             if (picked) {
@@ -3999,7 +3999,7 @@ export default Plugin.define({
               {
                 title: `Auto-download updates: ${autoDownloadUpdates ? "On" : "Off"}`,
                 value: "autoDownload",
-                description: "Download and verify available ATool updates in the background so /agy-update can install them immediately (no silent install).",
+                description: "Download and verify available ATool updates in the background so /atool-update can install them immediately (no silent install).",
               },
               {
                 title: "Reset UI settings to defaults",
@@ -4101,54 +4101,54 @@ export default Plugin.define({
     }
     const tuiCommands = [
       tuiCommand("mode", {
-        title: "Antigravity: switch mode",
-        description: "Switch Direct or ACP execution (/agy-mode direct|acp)",
-        group: "Antigravity",
-        slash: { name: "agy-mode", aliases: ["antigravity-mode"], arguments: true },
+        title: "ATool: switch mode",
+        description: "Switch Direct or ACP execution (/atool-mode direct|acp)",
+        group: "ATool",
+        slash: { name: "atool-mode", aliases: ["agy-mode", "antigravity-mode"], arguments: true },
         run: (input?: string) => switchMode(input),
       }),
       tuiCommand("task", {
-        title: "Antigravity: task transport",
-        description: "Assign Direct/ACP or Direct→ACP handoff per task (/agy-task [next] <plan>)",
-        group: "Antigravity",
-        slash: { name: "agy-task", aliases: ["antigravity-task", "agy-task-mode"], arguments: true },
+        title: "ATool: task transport",
+        description: "Assign Direct/ACP or Direct→ACP handoff per task (/atool-task [next] <plan>)",
+        group: "ATool",
+        slash: { name: "atool-task", aliases: ["agy-task", "antigravity-task", "agy-task-mode", "atool-task-mode"], arguments: true },
         run: (input?: string) => runTaskMode(input),
       }),
       tuiCommand("toggle", {
-        title: "Antigravity: toggle mode",
+        title: "ATool: toggle mode",
         description: "Switch Direct / ACP instantly without reload (Tab)",
-        group: "Antigravity",
+        group: "ATool",
         run: (_input?: string, event?: any) => {
           if (isPlainTabEvent(event) && (!uiSettings.tabToggle || !canToggleFromTab())) return false
           void toggleMode()
         },
       }),
       tuiCommand("import", {
-        title: "Antigravity: import session",
+        title: "ATool: import session",
         description: "Import an Antigravity CLI/App conversation into OpenCode",
-        group: "Antigravity",
-        slash: { name: "agy-import", aliases: ["antigravity-import"], arguments: true },
+        group: "ATool",
+        slash: { name: "atool-import", aliases: ["agy-import", "antigravity-import"], arguments: true },
         run: (input?: string) => importSession(input),
       }),
       tuiCommand("sync", {
-        title: "Antigravity: session sync",
+        title: "ATool: session sync",
         description: "Choose Antigravity stores for real-time session sync (off|cli|app|all|status)",
-        group: "Antigravity",
-        slash: { name: "agy-sync", aliases: ["antigravity-sync"], arguments: true },
+        group: "ATool",
+        slash: { name: "atool-sync", aliases: ["agy-sync", "antigravity-sync"], arguments: true },
         run: (input?: string) => syncSessions(input),
       }),
       tuiCommand("usage", {
-        title: "Antigravity: quota and usage",
+        title: "ATool: quota and usage",
         description: "Weekly quota, context, cache, tokens and API cost (scrollable page)",
-        group: "Antigravity",
-        slash: { name: "agy-usage", aliases: ["antigravity-usage"] },
+        group: "ATool",
+        slash: { name: "atool-usage", aliases: ["agy-usage", "antigravity-usage"] },
         run: () => showUsage("Antigravity - quota and usage"),
       }),
       tuiCommand("stats", {
-        title: "Antigravity: session stats",
+        title: "ATool: session stats",
         description: "Session-only totals, recent turns, cache and API cost (scrollable page)",
-        group: "Antigravity",
-        slash: { name: "agy-stats", aliases: ["antigravity-stats"] },
+        group: "ATool",
+        slash: { name: "atool-stats", aliases: ["agy-stats", "antigravity-stats"] },
         run: () =>
           showUsage(
             "Antigravity - session usage and cache",
@@ -4157,45 +4157,45 @@ export default Plugin.define({
           ),
       }),
       tuiCommand("status", {
-        title: "Antigravity: provider status",
+        title: "ATool: provider status",
         description: "Transport, model count, agy version/binary and last provider error",
-        group: "Antigravity",
-        slash: { name: "agy-status", aliases: ["antigravity-status"] },
+        group: "ATool",
+        slash: { name: "atool-status", aliases: ["agy-status", "antigravity-status"] },
         run: () => showStatus(),
       }),
       tuiCommand("reload", {
-        title: "Antigravity: reload models",
+        title: "ATool: reload models",
         description: "Re-discover models and limits from `agy acp` (a few seconds)",
-        group: "Antigravity",
-        slash: { name: "agy-reload", aliases: ["antigravity-reload", "agy-models"] },
+        group: "ATool",
+        slash: { name: "atool-reload", aliases: ["agy-reload", "antigravity-reload", "agy-models", "atool-models"] },
         run: () => reloadModels(),
       }),
       tuiCommand("update", {
-        title: "Antigravity: update center",
-        description: "Updates, release notes, rollback, uninstall and logs (/agy-update)",
-        group: "Antigravity",
-        slash: { name: "agy-update", aliases: ["antigravity-update"], arguments: true },
+        title: "ATool: update center",
+        description: "Updates, release notes, rollback, uninstall and logs (/atool-update)",
+        group: "ATool",
+        slash: { name: "atool-update", aliases: ["agy-update", "antigravity-update"], arguments: true },
         run: (input?: string) => runUpdate(input),
       }),
       tuiCommand("ui", {
-        title: "Antigravity: UI settings",
+        title: "ATool: UI settings",
         description: "Mode switch, model picker, sidebar limits/gauges, notifications",
-        group: "Antigravity",
-        slash: { name: "agy-ui", aliases: ["antigravity-ui", "agy-settings"] },
+        group: "ATool",
+        slash: { name: "atool-ui", aliases: ["agy-ui", "antigravity-ui", "agy-settings", "atool-settings"] },
         run: () => openUiSettings(),
       }),
       tuiCommand("providers", {
-        title: "Antigravity: models in other apps",
+        title: "ATool: models in other apps",
         description: "Choose which OpenCode providers and models Antigravity, Claude Code and Codex list",
-        group: "Antigravity",
-        slash: { name: "agy-providers", aliases: ["antigravity-providers"] },
+        group: "ATool",
+        slash: { name: "atool-providers", aliases: ["agy-providers", "antigravity-providers"] },
         run: () => openProviderSelector(),
       }),
       tuiCommand("sidebar", {
-        title: "Antigravity: sidebar limits",
+        title: "ATool: sidebar limits",
         description: "Toggle the Antigravity limits block in the sidebar (shortcut-only visibility)",
-        group: "Antigravity",
-        slash: { name: "agy-sidebar", aliases: ["antigravity-sidebar"] },
+        group: "ATool",
+        slash: { name: "atool-sidebar", aliases: ["agy-sidebar", "antigravity-sidebar"] },
         run: () => {
           updateSidebarReveal((draft) => {
             draft.visible = !draft.visible
@@ -4561,8 +4561,8 @@ export default Plugin.define({
         enabled: () => modelPanelVisible(),
         commands: [
           {
-            title: "Antigravity: previous model",
-            group: "Antigravity",
+            title: "ATool: previous model",
+            group: "ATool",
             bind: "up",
             run: () => {
               if (!modelPanelVisible()) return false
@@ -4570,8 +4570,8 @@ export default Plugin.define({
             },
           },
           {
-            title: "Antigravity: next model",
-            group: "Antigravity",
+            title: "ATool: next model",
+            group: "ATool",
             bind: "down",
             run: () => {
               if (!modelPanelVisible()) return false
@@ -4579,8 +4579,8 @@ export default Plugin.define({
             },
           },
           {
-            title: "Antigravity: previous model variant",
-            group: "Antigravity",
+            title: "ATool: previous model variant",
+            group: "ATool",
             bind: "left",
             run: () => {
               if (!modelPanelVisible()) return false
@@ -4588,8 +4588,8 @@ export default Plugin.define({
             },
           },
           {
-            title: "Antigravity: next model variant",
-            group: "Antigravity",
+            title: "ATool: next model variant",
+            group: "ATool",
             bind: "right",
             run: () => {
               if (!modelPanelVisible()) return false
@@ -4597,8 +4597,8 @@ export default Plugin.define({
             },
           },
           {
-            title: "Antigravity: apply model selection",
-            group: "Antigravity",
+            title: "ATool: apply model selection",
+            group: "ATool",
             bind: "return",
             run: () => {
               if (!modelPanelVisible()) return false
@@ -4606,8 +4606,8 @@ export default Plugin.define({
             },
           },
           {
-            title: "Antigravity: close model panel",
-            group: "Antigravity",
+            title: "ATool: close model panel",
+            group: "ATool",
             bind: "escape",
             run: () => {
               if (!modelPanelVisible()) return false
@@ -4624,8 +4624,8 @@ export default Plugin.define({
         enabled: () => isAntigravityPageOpen(),
         commands: [
           {
-            title: "Antigravity: close page",
-            group: "Antigravity",
+            title: "ATool: close page",
+            group: "ATool",
             bind: "escape",
             run: () => {
               if (!isAntigravityPageOpen()) return false
@@ -4642,8 +4642,8 @@ export default Plugin.define({
         enabled: () => summaryState.open,
         commands: [
           {
-            title: "Antigravity: summary short",
-            group: "Antigravity",
+            title: "ATool: summary short",
+            group: "ATool",
             bind: "1",
             run: () => {
               if (!summaryState.open) return false
@@ -4651,8 +4651,8 @@ export default Plugin.define({
             },
           },
           {
-            title: "Antigravity: summary normal",
-            group: "Antigravity",
+            title: "ATool: summary normal",
+            group: "ATool",
             bind: "2",
             run: () => {
               if (!summaryState.open) return false
@@ -4660,8 +4660,8 @@ export default Plugin.define({
             },
           },
           {
-            title: "Antigravity: summary long",
-            group: "Antigravity",
+            title: "ATool: summary long",
+            group: "ATool",
             bind: "3",
             run: () => {
               if (!summaryState.open) return false
@@ -4669,8 +4669,8 @@ export default Plugin.define({
             },
           },
           {
-            title: "Antigravity: summary more info",
-            group: "Antigravity",
+            title: "ATool: summary more info",
+            group: "ATool",
             bind: "m",
             run: () => {
               if (!summaryState.open) return false
@@ -4678,8 +4678,8 @@ export default Plugin.define({
             },
           },
           {
-            title: "Antigravity: close summary",
-            group: "Antigravity",
+            title: "ATool: close summary",
+            group: "ATool",
             bind: "escape",
             run: () => {
               if (!summaryState.open) return false
@@ -4689,15 +4689,15 @@ export default Plugin.define({
         ],
       }))
       // Welcome card shortcuts: arrows/j/k and PgUp/PgDn scroll, Home/End jump,
-      // Enter or Escape dismisses the /agy-intro dialog.
+      // Enter or Escape dismisses the welcome intro dialog.
       context.keymap.layer(() => ({
         mode: "global",
         priority: 125,
         enabled: () => introState.open,
         commands: [
           {
-            title: "Antigravity: start welcome card",
-            group: "Antigravity",
+            title: "ATool: start welcome card",
+            group: "ATool",
             bind: "return",
             run: () => {
               if (!introState.open) return false
@@ -4705,8 +4705,8 @@ export default Plugin.define({
             },
           },
           {
-            title: "Antigravity: close welcome card",
-            group: "Antigravity",
+            title: "ATool: close welcome card",
+            group: "ATool",
             bind: "escape",
             run: () => {
               if (!introState.open) return false
@@ -4714,8 +4714,8 @@ export default Plugin.define({
             },
           },
           {
-            title: "Antigravity: welcome card scroll up",
-            group: "Antigravity",
+            title: "ATool: welcome card scroll up",
+            group: "ATool",
             bind: "up",
             run: () => {
               if (!introState.open) return false
@@ -4723,8 +4723,8 @@ export default Plugin.define({
             },
           },
           {
-            title: "Antigravity: welcome card scroll up line",
-            group: "Antigravity",
+            title: "ATool: welcome card scroll up line",
+            group: "ATool",
             bind: "k",
             run: () => {
               if (!introState.open) return false
@@ -4732,8 +4732,8 @@ export default Plugin.define({
             },
           },
           {
-            title: "Antigravity: welcome card scroll down",
-            group: "Antigravity",
+            title: "ATool: welcome card scroll down",
+            group: "ATool",
             bind: "down",
             run: () => {
               if (!introState.open) return false
@@ -4741,8 +4741,8 @@ export default Plugin.define({
             },
           },
           {
-            title: "Antigravity: welcome card scroll down line",
-            group: "Antigravity",
+            title: "ATool: welcome card scroll down line",
+            group: "ATool",
             bind: "j",
             run: () => {
               if (!introState.open) return false
@@ -4750,8 +4750,8 @@ export default Plugin.define({
             },
           },
           {
-            title: "Antigravity: welcome card page up",
-            group: "Antigravity",
+            title: "ATool: welcome card page up",
+            group: "ATool",
             bind: "pageup",
             run: () => {
               if (!introState.open) return false
@@ -4759,8 +4759,8 @@ export default Plugin.define({
             },
           },
           {
-            title: "Antigravity: welcome card page down",
-            group: "Antigravity",
+            title: "ATool: welcome card page down",
+            group: "ATool",
             bind: "pagedown",
             run: () => {
               if (!introState.open) return false
@@ -4768,8 +4768,8 @@ export default Plugin.define({
             },
           },
           {
-            title: "Antigravity: welcome card scroll to top",
-            group: "Antigravity",
+            title: "ATool: welcome card scroll to top",
+            group: "ATool",
             bind: "home",
             run: () => {
               if (!introState.open) return false
@@ -4777,8 +4777,8 @@ export default Plugin.define({
             },
           },
           {
-            title: "Antigravity: welcome card scroll to bottom",
-            group: "Antigravity",
+            title: "ATool: welcome card scroll to bottom",
+            group: "ATool",
             bind: "end",
             run: () => {
               if (!introState.open) return false

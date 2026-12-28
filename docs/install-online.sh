@@ -76,8 +76,17 @@ fi
 if [ -n "${ATOOL_TRANSPORT:-}" ]; then
   ARGS+=(--transport "$ATOOL_TRANSPORT")
 fi
+if [ "${ATOOL_NATIVE_ONLY:-0}" = "1" ]; then
+  ARGS+=(--native-only)
+fi
+if [ "${ATOOL_CODEX_APP:-0}" = "1" ]; then
+  ARGS+=(--with-codex-app)
+fi
 if [ "${ATOOL_NO_RELOAD:-0}" = "1" ]; then
   ARGS+=(--no-reload)
+fi
+if [ "${ATOOL_NO_CLI_LINK:-0}" = "1" ]; then
+  ARGS+=(--no-cli-link)
 fi
 
 node "$INSTALLER" "${ARGS[@]}"

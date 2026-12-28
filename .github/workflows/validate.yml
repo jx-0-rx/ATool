@@ -46,8 +46,18 @@ jobs:
           node --check app/scripts/agy-google-dir.mjs
           node --check app/scripts/claude-launch.mjs
           node --check app/scripts/codex-launch.mjs
+          node --check app/scripts/codex-app.mjs
+          node --check app/scripts/opencode-acp.mjs
           node --check .github/scripts/smoke-codex-launch.mjs
+          node --check .github/scripts/smoke-codex-app.mjs
           node --check .github/scripts/smoke-antigravity-models.mjs
+          node --check .github/scripts/smoke-antigravity-providers.mjs
+          node --check .github/scripts/smoke-antigravity-use.mjs
+          node --check .github/scripts/smoke-claude-use.mjs
+          node --check app/scripts/antigravity-use.mjs
+          node --check app/scripts/claude-use.mjs
+          node --check app/scripts/antigravity-keeper.mjs
+          node --check app/scripts/opencode-integrations.mjs
           node --check app/scripts/chatgpt-plan.mjs
           node --check app/scripts/opencode-gateway.mjs
           node --check app/scripts/opencode-gateway-adapters.mjs
@@ -121,6 +131,7 @@ jobs:
             'atool.mjs',
             'docs/install-online.ps1',
             'docs/install-online.sh',
+            'docs/install.cmd',
             'docs/atool-bootstrap.mjs',
             'docs/llms.txt',
             'docs/agent-install.md',
@@ -144,6 +155,8 @@ jobs:
             'app/scripts/atool-archive.mjs',
             'app/scripts/atool-apps.mjs',
             'app/scripts/atool-bootstrap.mjs',
+            'app/scripts/codex-app.mjs',
+            'app/scripts/codex-app-launcher.cs',
             'app/scripts/opencode-delegate.mjs',
             'app/scripts/antigravity-delegate.mjs',
             'app/scripts/claude-code-delegate.mjs',
@@ -163,6 +176,7 @@ jobs:
             'app/antigravity-plugin/skills/atool-conversations/SKILL.md',
             'app/claude-code-plugin/hooks/hooks.json',
             'app/claude-code-plugin/hooks/conversations-hook.mjs',
+            'app/claude-code-plugin/hooks/models.js',
             'app/claude-code-plugin/skills/atool-conversations/SKILL.md',
             'app/codex-plugin/skills/atool-conversations/SKILL.md',
             'app/src/conversations-tool.ts',
@@ -185,6 +199,8 @@ jobs:
             'app/src/inprocess-chat-model.ts',
             'app/src/inprocess-providers.ts',
             'app/antigravity-plugin/plugin.json',
+            'app/antigravity-plugin/mcp_config.json',
+            'app/antigravity-plugin/skills/use/SKILL.md',
             'app/antigravity-plugin/rules/AGENTS.md',
             'app/antigravity-plugin/skills/opencode-delegate/SKILL.md',
             'app/antigravity-plugin/skills/claude-code-delegate/SKILL.md',
@@ -312,8 +328,20 @@ jobs:
       - name: Antigravity models in OpenCode smoke test
         run: node .github/scripts/smoke-antigravity-models.mjs
 
+      - name: Every OpenCode provider in Antigravity
+        run: node .github/scripts/smoke-antigravity-providers.mjs
+
+      - name: Other providers' models with /use in Antigravity
+        run: node .github/scripts/smoke-antigravity-use.mjs
+
+      - name: Other providers' models in Claude Code
+        run: node .github/scripts/smoke-claude-use.mjs
+
       - name: Antigravity models inside Codex
         run: node .github/scripts/smoke-codex-launch.mjs
+
+      - name: Codex app smoke test
+        run: node .github/scripts/smoke-codex-app.mjs
 
       - name: Conversations across the four apps
         run: node .github/scripts/smoke-conversations.mjs
