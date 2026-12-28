@@ -1526,7 +1526,7 @@ function autoConnectHarnesses(target, options) {
         maxBuffer: 4 * 1024 * 1024,
       })
     // Plain codex gets every usable ATool model (OpenCode Go/Console, Claude Agent,
-    // Antigravity, LM Studio, ...) through the all-provider gateway, which is kept
+    // native Codex/ChatGPT, Antigravity, LM Studio, ...) through the all-provider gateway, which is kept
     // running in the background. Fall back to the direct OpenCode profile only when
     // the local gateway cannot start (for example when its port is taken).
     const gatewayStarted = runScript(["--serve-background"])

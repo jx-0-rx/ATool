@@ -2196,7 +2196,7 @@ req.end(JSON.stringify({ model: env.ANTHROPIC_MODEL, max_tokens: 16, messages: [
   assert.ok(codexWritten.includes("model_catalog_json = "), "Codex /model lists gateway models")
   const codexSlugs = codexModels().map((model) => model.slug)
   assert.ok(codexSlugs.includes("lmstudio/local-model") && codexSlugs.includes("google/gemini-test"))
-  assert.equal(codexSlugs.some((slug) => slug.startsWith("codex/")), false, "Codex is not offered inside Codex")
+  assert.ok(codexSlugs.includes("codex/gpt-6-luna") && codexSlugs.includes("codex/gpt-5.6-luna"), "Codex CLI also lists native Codex/ChatGPT models")
   assert.equal(codexModels()[0].base_instructions, "You are Codex, a coding agent. Work.")
   assert.equal(codexModels()[0].tool_mode, undefined)
 
@@ -2403,6 +2403,19 @@ req.end(JSON.stringify({ model: env.ANTHROPIC_MODEL, max_tokens: 16, messages: [
     assert.equal(chatTurnLog.model, "gpt-6-luna")
     assert.equal(chatTurnLog.effort, "high", "reasoning effort override is passed")
     assert.match(chatTurnLog.inputText, /hello codex/)
+    const codexResponses = await fetch(`${baseUrl}/v1/responses`, {
+      method: "POST",
+      headers: codexAuth,
+      body: JSON.stringify({
+        model: "codex/gpt-6-luna",
+        input: [{ role: "user", content: [{ type: "input_text", text: "hello codex responses" }] }],
+        stream: false,
+      }),
+    })
+    assert.equal(codexResponses.status, 200)
+    const codexResponsesBody = await codexResponses.json()
+    assert.equal(codexResponsesBody.model, "codex/gpt-6-luna")
+    assert.equal(codexResponsesBody.output.at(-1).content[0].text, "CODEX_GATEWAY_OK")
 
     // Phase 1 full-harness test: isolatedDynamicTools tool-call + resume on live thread!
     const codexTools = [

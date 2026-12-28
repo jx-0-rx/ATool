@@ -912,8 +912,7 @@ function selectModels(catalog, selection) {
   return catalog.filter((entry) => wanted.has(`${entry.providerId}/*`) || wanted.has(entry.id))
 }
 
-function filterAppCatalog(app, catalog) {
-  if (app === "codex") return catalog.filter((entry) => entry.providerId !== CODEX_PROVIDER_ID)
+function filterAppCatalog(_app, catalog) {
   return catalog
 }
 
@@ -4957,9 +4956,10 @@ function writeCodexModelCatalog(entries, { file = codexModelCatalogFile(), toolS
 
 function writeCodexProfile({ host, port, token, catalog, options, direct }) {
   const file = codexProfileFile()
-  // codex/* would run Codex inside Codex.
+  // Native codex/* models are safe now: the gateway runtime always forces Codex's
+  // own bundled catalog and model_provider=openai, so it never calls itself.
   const entries = (direct ? catalog : visibleCatalog("codex", catalog, options)).filter(
-    (entry) => entry?.antigravity?.modelId && entry.providerId !== CODEX_PROVIDER_ID,
+    (entry) => entry?.antigravity?.modelId,
   )
   if (entries.length === 0) throw new Error("No OpenCode gateway models were found for Codex.")
   const requested = String(options.codexModel || process.env.ATOOL_OPENCODE_GATEWAY_DEFAULT_MODEL || "").trim()
