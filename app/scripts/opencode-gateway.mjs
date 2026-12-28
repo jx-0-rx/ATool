@@ -235,7 +235,8 @@ function usage() {
     "  --gateway-claude       Configure Claude Code to use the local all-provider gateway (+ modelPicker)",
     "  --direct-model ID      Default model for --direct-claude/--gateway-claude",
     "  --remove-direct-claude Remove ATool's Claude Code direct/gateway settings env and modelPicker",
-    "  --configure-codex      Connect plain Codex CLI to this gateway (atool-opencode profile + default config)",
+    "  --configure-codex      Connect plain Codex CLI to this gateway (atool-opencode profile + default config;",
+    "                         add --include-antigravity to list Antigravity models too)",
     "  --codex-model ID       Default model for --configure-codex (default: a model that can use Codex's tools)",
     "  --remove-codex         Remove ATool's Codex profile and restore the previous Codex profile and config",
     "  --configure-opencode-codex  Add OpenCode provider 'codex' pointing at the gateway's Codex models",
@@ -6908,6 +6909,7 @@ async function main() {
     console.log(`Codex profile configured: ${result.file}${result.backup ? ` (backup ${result.backup})` : ""}`)
     console.log(`  Gateway: ${result.baseURL} (OpenAI Responses API)`)
     console.log(`  Models exposed: ${result.models.length}; default=${result.model}`)
+    if (!options.includeAntigravity) console.log("  Add --include-antigravity to include Antigravity models in Codex.")
     console.log("  Uses the local OpenCode gateway credential; requires_openai_auth=false (no Codex/OpenAI account needed).")
     console.log("  Launch: codex   (plain Codex uses the ATool provider; override with: codex -m <gateway-model-id>)")
     console.log(`  Keep the gateway running on ${gatewayBaseUrl(host, port)}.`)

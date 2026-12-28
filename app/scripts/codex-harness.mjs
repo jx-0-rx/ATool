@@ -13,7 +13,7 @@
 
 import crypto from "node:crypto"
 import { spawn } from "node:child_process"
-import { resolveCodexBinary, runCodexExecTurn, spawnCodexProcess } from "./codex-runtime.mjs"
+import { nativeCodexArgs, resolveCodexBinary, runCodexExecTurn, spawnCodexProcess } from "./codex-runtime.mjs"
 import { sendJson, writeChunk } from "./opencode-gateway-adapters.mjs"
 import { attachmentAsText, readParts, requestedSchema, responseFormatNote, textOf, toDataUrl, TOOL_ATTACHMENTS_TEXT } from "./content-parts.mjs"
 
@@ -293,7 +293,7 @@ class CodexAppServerSession {
   async start() {
     if (this.closed) throw new Error("Codex session closed")
     const binary = resolveCodexBinary(this.env)
-    this.child = spawnCodexProcess(binary, ["app-server", "--stdio"], {
+    this.child = spawnCodexProcess(binary, ["app-server", "--stdio", ...nativeCodexArgs(this.env)], {
       env: this.env,
       windowsHide: true,
       stdio: ["pipe", "pipe", "pipe"],

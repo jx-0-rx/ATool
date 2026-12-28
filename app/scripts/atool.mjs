@@ -52,7 +52,7 @@ Connections:
   refresh [app|all]              Re-read OpenCode models/key and update configured apps (and restart gateway)
   undelegate [app|all]           Remove ATool's delegation MCP server from the apps
   gateway [args...]              Provider, model, gateway and login commands
-  gateway start|stop|status      Start, stop or inspect the background all-provider gateway
+  gateway start|stop|status      Start, stop or inspect the background all-provider gateway (used by Codex CLI and gateway-mode apps)
   conversations [args...]        List/read/copy/send/sync conversations across the four apps
   models [args...]               Show the models visible in each app (--json supported)
   login <agy|chatgpt>            Sign in to Antigravity CLI or connect a ChatGPT plan

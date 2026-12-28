@@ -231,13 +231,18 @@ try {
     inApp: true,
     ownDefaults: false,
     preferred: { model: GEMINI, effort: "low" },
+    store: createTurnStore(path.join(work, "app-model")),
     results: { "config/read": () => ({ config: { model: "native", model_reasoning_effort: "medium" } }) },
   })
   assert.deepEqual((await app.request("model/list")).result.data.map((model) => model.displayName), ["Native", "Gemini Test · Antigravity"])
   assert.deepEqual((await app.request("config/read")).result.config, { model: GEMINI, model_reasoning_effort: "low" })
   await app.request("config/value/write", { keyPath: "model", value: "native", mergeStrategy: "replace" })
-  assert.equal((await app.request("config/read")).result.config.model, "native", "choosing a Codex model again removes ATool's default")
-  assert.deepEqual(app.chosen, [{}])
+  assert.equal((await app.request("config/read")).result.config.model, "native", "choosing a native model is remembered by the app")
+  assert.ok(!app.toServer.some((message) => message.method === "config/value/write"), "the app never overwrites plain codex's base config.toml")
+  assert.deepEqual(app.chosen, [{ model: "native", effort: "" }])
+  const nativeThread = await app.request("thread/start")
+  assert.equal(app.toServer.find((message) => message.method === "thread/start").params.model, "native", "a native app model reaches the app's Codex server")
+  assert.equal(nativeThread.result.model, "native")
 
   // A first list that is still loading does not leave the menu without models.
   let loaded

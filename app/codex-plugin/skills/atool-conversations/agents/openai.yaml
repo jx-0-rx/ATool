@@ -1,0 +1,4 @@
+interface:
+  display_name: "ATool: Conversations"
+  short_description: "List, read, send, copy, export or sync conversations across OpenCode, Claude Code, Codex and Antigravity"
+  default_prompt: "Use $atool-conversations to "

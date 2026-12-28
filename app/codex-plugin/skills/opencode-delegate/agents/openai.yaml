@@ -1,0 +1,4 @@
+interface:
+  display_name: "ATool: Delegate to OpenCode"
+  short_description: "Delegate a self-contained task to OpenCode"
+  default_prompt: "Use $opencode-delegate to "

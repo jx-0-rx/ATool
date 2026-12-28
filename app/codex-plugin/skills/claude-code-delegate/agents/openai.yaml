@@ -1,0 +1,4 @@
+interface:
+  display_name: "ATool: Delegate to Claude Code"
+  short_description: "Delegate a self-contained task to Claude Code CLI"
+  default_prompt: "Use $claude-code-delegate to "

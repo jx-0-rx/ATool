@@ -1,0 +1,4 @@
+interface:
+  display_name: "ATool: Intro"
+  short_description: "Show the ATool overview and Star ATool link"
+  default_prompt: "Use $atool-intro to show the ATool overview."

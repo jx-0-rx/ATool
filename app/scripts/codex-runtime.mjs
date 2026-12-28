@@ -3,6 +3,7 @@
 // its native ChatGPT login and its app-server JSON-RPC model catalog.
 
 import { spawn, spawnSync } from "node:child_process"
+import crypto from "node:crypto"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
@@ -137,6 +138,41 @@ export function readBundledCodexCatalog(env = process.env) {
   }
 }
 
+// Writing the ATool provider into the base config.toml means a nested `codex app-server`
+// or `codex exec` (the gateway's own `codex/*` provider) would otherwise read the ATool
+// catalog and call this gateway again. Keep the native Codex runtime on its bundled catalog.
+function writeNativeCodexCatalog(env = process.env) {
+  const binary = resolveCodexBinary(env)
+  const settings = { encoding: "utf8", env, windowsHide: true, timeout: 20_000, maxBuffer: 64 * 1024 * 1024 }
+  const result = spawnSyncPortable(binary, ["debug", "models", "--bundled"], settings)
+  const text = String(result.stdout || "").trim()
+  if (!text) return ""
+  try {
+    const parsed = JSON.parse(text)
+    if (!Array.isArray(parsed?.models)) return ""
+  } catch {
+    return ""
+  }
+  const hash = crypto.createHash("sha256").update(text).digest("hex").slice(0, 16)
+  const dir = path.join(os.tmpdir(), "atool-codex-native")
+  const file = path.join(dir, `models-${hash}.json`)
+  try {
+    fs.mkdirSync(dir, { recursive: true })
+    if (!fs.existsSync(file) || fs.readFileSync(file, "utf8") !== text) fs.writeFileSync(file, text, "utf8")
+    return file
+  } catch {
+    return ""
+  }
+}
+
+export function nativeCodexArgs(env = process.env, { model = "" } = {}) {
+  const catalog = writeNativeCodexCatalog(env)
+  const args = ["-c", 'model_provider="openai"']
+  if (catalog) args.push("-c", `model_catalog_json=${JSON.stringify(catalog)}`)
+  if (model) args.push("-c", `model=${JSON.stringify(String(model))}`)
+  return args
+}
+
 export async function discoverCodexModels(options = {}) {
   const env = options.env ?? process.env
   const timeoutMs = Number.isFinite(Number(options.timeoutMs)) ? Math.max(1000, Number(options.timeoutMs)) : 12_000
@@ -144,7 +180,7 @@ export async function discoverCodexModels(options = {}) {
   const models = await new Promise((resolve, reject) => {
     let child
     try {
-      child = spawnCodexProcess(binary, ["app-server", "--stdio"], {
+      child = spawnCodexProcess(binary, ["app-server", "--stdio", ...nativeCodexArgs(env)], {
         env,
         windowsHide: true,
         stdio: ["pipe", "pipe", "pipe"],
@@ -323,6 +359,7 @@ export async function runCodexExecTurn({
     sandbox,
     "-c",
     "approval_policy=never",
+    ...nativeCodexArgs(env),
   ]
   if (model) args.push("-m", String(model))
   const effort = env.ATOOL_CODEX_GATEWAY_REASONING_EFFORT?.trim()

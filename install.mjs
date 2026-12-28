@@ -45,7 +45,7 @@ Mode writes native config only and never opens a local port:
   node install.mjs gateway --direct-antigravity   (remote OpenCode endpoint in Antigravity)
   node install.mjs gateway --direct-claude        (remote OpenCode endpoint in Claude Code)
   node install.mjs gateway --gateway-claude       (all-provider gateway incl. Claude Agent in Claude Code)
-  node install.mjs gateway --configure-codex      (Codex profile using OpenCode via local gateway)
+  node install.mjs gateway --configure-codex --include-antigravity  (Codex profile with all ATool models via local gateway)
   node install.mjs gateway --configure-opencode-codex (OpenCode 'codex' provider for native Codex/ChatGPT models)
   node install.mjs gateway --provider codex       (gateway exposing only native Codex/ChatGPT models)
   node install.mjs gateway --doctor [--json]      (diagnose every direction)
@@ -1517,21 +1517,41 @@ function autoConnectHarnesses(target, options) {
   }
 
   if (commandAvailableOnPath("codex", process.env) || state.codexProfile) {
-    const result = spawnSync(process.execPath, [script, "--direct-codex"], {
-      encoding: "utf8",
-      windowsHide: true,
-      timeout: 120_000,
-      env: process.env,
-      maxBuffer: 4 * 1024 * 1024,
-    })
-    if (result.status === 0) {
+    const runScript = (args) =>
+      spawnSync(process.execPath, [script, ...args], {
+        encoding: "utf8",
+        windowsHide: true,
+        timeout: 180_000,
+        env: process.env,
+        maxBuffer: 4 * 1024 * 1024,
+      })
+    // Plain codex gets every usable ATool model (OpenCode Go/Console, Claude Agent,
+    // Antigravity, LM Studio, ...) through the all-provider gateway, which is kept
+    // running in the background. Fall back to the direct OpenCode profile only when
+    // the local gateway cannot start (for example when its port is taken).
+    const gatewayStarted = runScript(["--serve-background"])
+    const result =
+      gatewayStarted.status === 0
+        ? runScript(["--configure-codex", "--include-antigravity"])
+        : gatewayStarted
+    if (gatewayStarted.status === 0 && result.status === 0) {
       const lines = String(result.stdout || "").split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
-      const models = lines.find((line) => /^Models:/.test(line))
-      console.log(`[OK] Codex CLI connected directly (no localhost): plain codex uses ATool models by default${models ? ` (${models})` : ""}`)
+      const models = lines.find((line) => /^Models exposed:/.test(line))
+      console.log(`[OK] Codex CLI connected with all ATool models${models ? ` (${models})` : ""}; plain codex uses them by default`)
     } else {
-      const reason = firstLine(result.stderr || result.stdout || result.error?.message) || "unknown error"
-      console.log(`[!] Codex CLI profile not connected: ${reason}`)
-      console.log("    Sign in to OpenCode, then run: atool gateway --direct-codex")
+      const direct = runScript(["--direct-codex"])
+      if (direct.status === 0) {
+        const lines = String(direct.stdout || "").split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
+        const models = lines.find((line) => /^Models:/.test(line))
+        console.log(
+          `[OK] Codex CLI connected directly (no localhost): plain codex uses ATool models by default${models ? ` (${models})` : ""}`,
+        )
+        console.log("     [!] Local gateway unavailable; direct profile only exposes OpenCode Go/Console models.")
+      } else {
+        const reason = firstLine(result.stderr || direct.stderr || result.stdout || direct.stdout || result.error?.message) || "unknown error"
+        console.log(`[!] Codex CLI profile not connected: ${reason}`)
+        console.log("    Sign in to OpenCode, then run: atool gateway start && atool gateway --configure-codex --include-antigravity")
+      }
     }
   } else {
     console.log("[i] Codex CLI not detected; skipped.")
@@ -1588,6 +1608,17 @@ function removeConnectedHarnesses(target) {
   const codexOutput = firstLine(codex.stdout || codex.stderr)
   if (codex.status === 0 && codexOutput && !/^No ATool|^No Codex/.test(codexOutput)) {
     console.log(`[OK] Codex: ${codexOutput}`)
+  }
+  const stopped = spawnSync(process.execPath, [script, "--stop-background"], {
+    encoding: "utf8",
+    windowsHide: true,
+    timeout: 30_000,
+    env: process.env,
+    maxBuffer: 1024 * 1024,
+  })
+  const stoppedOutput = firstLine(stopped.stdout || "")
+  if (stopped.status === 0 && /^ATool gateway stopped/.test(stoppedOutput)) {
+    console.log(`[OK] ${stoppedOutput}`)
   }
 }
 
@@ -2022,6 +2053,7 @@ function check(options) {
   } else {
     console.log("[!] Codex bridge skills are missing; run 'node install.mjs install' to enable Codex -> OpenCode/Antigravity/Claude Code delegation.")
   }
+
   if (
     fs.existsSync(path.join(bridgePluginDir, "hooks", "conversations-hook.mjs")) &&
     fs.existsSync(path.join(claudeBridgeDir, "hooks", "conversations-hook.mjs")) &&

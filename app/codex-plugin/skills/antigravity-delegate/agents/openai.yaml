@@ -1,0 +1,4 @@
+interface:
+  display_name: "ATool: Delegate to Antigravity"
+  short_description: "Delegate a self-contained task to Google Antigravity CLI"
+  default_prompt: "Use $antigravity-delegate to "

@@ -223,7 +223,9 @@ export class CodexAntigravityProxy {
         this.waiting.set(message.id, { kind: "models", first: !params.cursor })
         break
       case "config/read":
-        if (this.inApp && this.preferred.model) this.waiting.set(message.id, { kind: "config" })
+        if (this.preferred.model && (this.inApp || this.models.has(this.preferred.model))) {
+          this.waiting.set(message.id, { kind: "config" })
+        }
         break
       case "thread/start":
       case "thread/resume":
@@ -324,8 +326,13 @@ export class CodexAntigravityProxy {
   openThread(message, params, kept) {
     const requested = params.model ?? (message.method === "thread/start" ? this.preferred.model : undefined)
     const own = this.models.has(requested) ? requested : null
+    const serverParams = this.models.has(params.model)
+      ? { ...params, model: null }
+      : message.method === "thread/start" && !params.model && this.preferred.model && !own
+        ? { ...params, model: this.preferred.model }
+        : params
     this.waiting.set(message.id, { kind: "open", own, effort: this.preferred.effort, isNew: message.method === "thread/start", kept })
-    this.toServer({ ...message, params: this.models.has(params.model) ? { ...params, model: null } : params })
+    this.toServer({ ...message, params: serverParams })
   }
 
   // --- History that Codex does not have ---------------------------------------
@@ -475,7 +482,29 @@ export class CodexAntigravityProxy {
     const isModel = (edit) => /(^|\.)model$/.test(edit.keyPath)
     const isEffort = (edit) => /(^|\.)model_reasoning_effort$/.test(edit.keyPath)
     const chosen = edits.find(isModel)
+    const effort = edits.find(isEffort)
     const own = this.models.has(chosen?.value)
+    // In the Codex app the base config.toml belongs to plain `codex` (the ATool
+    // gateway profile). Keep the app's selected model (native or ATool) in its own
+    // state instead of overwriting the base default, and forward unrelated edits.
+    if (this.inApp) {
+      if (!chosen && !effort) return false
+      if (chosen?.value) {
+        this.preferred = { model: chosen.value, effort: effort?.value ?? "" }
+        this.onChosen(this.preferred)
+      } else if (effort) {
+        this.preferred = { ...this.preferred, effort: effort.value ?? "" }
+        if (this.preferred.model) this.onChosen(this.preferred)
+      }
+      const rest = edits.filter((edit) => !isModel(edit) && !isEffort(edit))
+      if (rest.length > 0) {
+        if (message.method === "config/batchWrite") this.toServer({ ...message, params: { ...params, edits: rest } })
+        else this.toServer({ ...message, params: rest[0] })
+      } else {
+        this.toClient({ id: message.id, result: { status: "ok", version: "atool", filePath: this.configFile, overriddenMetadata: null } })
+      }
+      return true
+    }
     if (chosen && !own && !this.ownDefaults && this.preferred.model) {
       // One of Codex's own models is the default again.
       this.preferred = {}
@@ -483,12 +512,16 @@ export class CodexAntigravityProxy {
     }
     if (!edits.some((edit) => isModel(edit) || isEffort(edit)) || !(this.ownDefaults || own)) return false
     if (chosen?.value) {
-      this.preferred = { model: chosen.value, effort: edits.find(isEffort)?.value ?? "" }
+      this.preferred = { model: chosen.value, effort: effort?.value ?? "" }
       this.onChosen(this.preferred)
     }
     const rest = edits.filter((edit) => !isModel(edit) && !isEffort(edit))
-    if (rest.length > 0) this.toServer({ ...message, params: { ...params, edits: rest } })
-    else this.toClient({ id: message.id, result: { status: "ok", version: "atool", filePath: this.configFile, overriddenMetadata: null } })
+    if (rest.length > 0) {
+      if (message.method === "config/batchWrite") this.toServer({ ...message, params: { ...params, edits: rest } })
+      else this.toServer({ ...message, params: rest[0] })
+    } else {
+      this.toClient({ id: message.id, result: { status: "ok", version: "atool", filePath: this.configFile, overriddenMetadata: null } })
+    }
     return true
   }
 
@@ -549,7 +582,8 @@ export class CodexAntigravityProxy {
       return true
     }
     if (wait.kind === "config") {
-      if (!result.config || !this.models.has(this.preferred.model)) return false
+      if (!result.config || !this.preferred.model) return false
+      if (!this.inApp && !this.models.has(this.preferred.model)) return false
       result.config.model = this.preferred.model
       if (this.preferred.effort) result.config.model_reasoning_effort = this.preferred.effort
       return true

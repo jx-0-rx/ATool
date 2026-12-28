@@ -4,6 +4,7 @@ import assert from "node:assert/strict"
 import { spawn, spawnSync } from "node:child_process"
 import fs from "node:fs"
 import http from "node:http"
+import net from "node:net"
 import os from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
@@ -150,6 +151,9 @@ assert.ok(claudeMod && fs.existsSync(claudeMod), "Claude Code mod points at the 
   const claudeIntroSkill = fs.readFileSync(path.join(claudeBridge, "skills", "atool-intro", "SKILL.md"), "utf8")
   assert.ok(claudeIntroSkill.includes("Star ATool on GitHub") && !claudeIntroSkill.includes("{{ATOOL_INTRO}}"), "Claude Code intro skill has the ATool overview and star link")
   const codexSkillRoot = path.join(fakeHome, ".codex", "skills")
+  for (const skill of ["opencode-delegate", "antigravity-delegate", "claude-code-delegate", "atool-conversations", "atool-intro"]) {
+    assert.ok(fs.existsSync(path.join(codexSkillRoot, skill, "agents", "openai.yaml")), `${skill} has Codex /skills metadata`)
+  }
   const codexOpenCodeSkill = fs.readFileSync(path.join(codexSkillRoot, "opencode-delegate", "SKILL.md"), "utf8")
   assert.ok(codexOpenCodeSkill.includes(path.join(target, "scripts", "opencode-delegate.mjs").replace(/\\/g, "/")), "Codex OpenCode skill points at the installed wrapper")
   assert.ok(!codexOpenCodeSkill.includes("{{OPENCODE_DELEGATE_WRAPPER}}"), "Codex OpenCode skill placeholders replaced")
@@ -460,7 +464,8 @@ assert.ok(claudeMod && fs.existsSync(claudeMod), "Claude Code mod points at the 
   for (const file of kept) assert.equal(fs.readFileSync(file, "utf8"), "mine", `kept on uninstall: ${file}`)
 
   // Default install connects the seven harnesses: Codex CLI/app and Hermes Agent,
-  // OpenClaw and Pi, in direct mode with MCP delegation. Isolated home and fake upstream.
+  // OpenClaw and Pi. Codex CLI uses the all-provider background gateway; Hermes,
+  // OpenClaw and Pi stay direct HTTPS with MCP delegation. Isolated home and fake upstream.
   {
     const autoHome = path.join(work, "auto-home")
     const autoConfig = path.join(work, "auto-config")
@@ -481,14 +486,46 @@ assert.ok(claudeMod && fs.existsSync(claudeMod), "Claude Code mod points at the 
     const fakeBin = path.join(work, "auto-bin")
     fs.mkdirSync(fakeBin, { recursive: true })
     const fakeCodexScript = path.join(work, "auto-codex.cjs")
-    fs.writeFileSync(fakeCodexScript, 'console.log("codex-cli 9.9.9")\n', "utf8")
+    fs.writeFileSync(
+      fakeCodexScript,
+      `const args = process.argv.slice(2)
+if (args[0] === "debug") {
+  process.stdout.write(JSON.stringify({ models: [{ slug: "gpt-x", display_name: "GPT-X", description: "Test", visibility: "list", base_instructions: "You are Codex, an agent based on GPT-6. Work.", tool_mode: "code_mode_only" }] }))
+  process.exit(0)
+}
+if (args[0] === "app-server") {
+  const readline = require("node:readline")
+  const rl = readline.createInterface({ input: process.stdin })
+  const write = (obj) => process.stdout.write(JSON.stringify(obj) + "\\n")
+  rl.on("line", (line) => {
+    let msg
+    try { msg = JSON.parse(line) } catch { return }
+    if (msg.method === "initialize") { write({ jsonrpc: "2.0", id: msg.id, result: { userAgent: "fake-codex" } }); return }
+    if (msg.method === "model/list") {
+      write({ jsonrpc: "2.0", id: msg.id, result: { data: [{ model: "gpt-6-luna", displayName: "GPT-6-Luna", description: "Test", supportedReasoningEfforts: [], inputModalities: ["text"] }], nextCursor: null } })
+      setTimeout(() => process.exit(0), 20)
+    }
+  })
+  return
+}
+console.log("codex-cli 9.9.9")
+`,
+      "utf8",
+    )
     if (process.platform === "win32") {
       fs.writeFileSync(path.join(fakeBin, "codex.cmd"), `@echo off\r\n"${process.execPath}" "${fakeCodexScript}" %*\r\n`, "utf8")
     } else {
       fs.writeFileSync(path.join(fakeBin, "codex"), `#!/bin/sh\nexec "${process.execPath}" "${fakeCodexScript}" "$@"\n`, { mode: 0o755 })
     }
 
+    const autoServicePassword = "auto-service-password"
+    const autoServiceFile = path.join(autoHome, ".local", "state", "opencode", "service.json")
+    fs.mkdirSync(path.dirname(autoServiceFile), { recursive: true })
     const server = http.createServer((req, res) => {
+      const json = (status, payload) => {
+        res.writeHead(status, { "content-type": "application/json" })
+        res.end(JSON.stringify({ data: payload }))
+      }
       if (req.method === "GET" && req.url === "/v1/models") {
         res.writeHead(200, { "content-type": "application/json" })
         res.end(
@@ -509,12 +546,96 @@ assert.ok(claudeMod && fs.existsSync(claudeMod), "Claude Code mod points at the 
         )
         return
       }
+      const baseURL = `http://${req.headers.host}/v1`
+      if (req.method === "GET" && req.url === "/api/provider") {
+        json(200, [
+          {
+            id: "opencode-go",
+            integrationID: "opencode",
+            name: "OpenCode Go",
+            activation: "enabled",
+            package: "@opencode/ai/providers/openai-compatible",
+            settings: { baseURL },
+            headers: {},
+          },
+          { id: "claude-agent", name: "Claude Agent", activation: "auto", package: "aisdk:@opencode/claude-agent", settings: {}, headers: {} },
+        ])
+        return
+      }
+      if (req.method === "GET" && req.url === "/api/model") {
+        json(200, [
+          {
+            id: "deepseek-v4.1-flash",
+            modelID: "deepseek-v4.1-flash",
+            providerID: "opencode-go",
+            type: "chat",
+            package: "@opencode/ai/providers/openai-compatible",
+            name: "DeepSeek V4.1 Flash 1214",
+            enabled: true,
+            limit: { context: 1000000, output: 384000 },
+            capabilities: { tools: true, input: ["text"], output: ["text"], reasoning: { supported: true, effort: ["low", "high", "max"] } },
+            settings: { baseURL },
+            headers: {},
+            cost: [],
+          },
+          {
+            id: "opus",
+            modelID: "opus",
+            providerID: "claude-agent",
+            type: "chat",
+            package: "aisdk:@opencode/claude-agent",
+            name: "Claude Opus 5.6",
+            enabled: true,
+            limit: { context: 432000, output: 0 },
+            capabilities: { tools: true, input: ["text", "image"], output: ["text"] },
+            settings: {},
+            headers: {},
+            cost: [],
+          },
+          {
+            id: "deepseek-v4.1-flash-free",
+            modelID: "deepseek-v4.1-flash-free",
+            providerID: "opencode",
+            type: "chat",
+            package: "@opencode/ai/providers/openai-compatible",
+            name: "DeepSeek Free",
+            enabled: true,
+            limit: { context: 200000, output: 32000 },
+            capabilities: { tools: true, input: ["text"], output: ["text"] },
+            settings: { baseURL },
+            headers: {},
+            cost: [{ input: 0, output: 0 }],
+          },
+        ])
+        return
+      }
+      if (req.method === "GET" && req.url === "/api/credential") {
+        json(200, [{ integrationID: "opencode", active: true, value: { type: "key", key: "auto-connect-token" } }])
+        return
+      }
+      if (req.method === "GET" && req.url === "/api/config") {
+        json(200, [])
+        return
+      }
       res.writeHead(404, { "content-type": "application/json" })
       res.end("{}")
     })
     await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve))
+    let autoStateFile = ""
     try {
       const directBase = `http://127.0.0.1:${server.address().port}/v1`
+      fs.writeFileSync(autoServiceFile, JSON.stringify({ url: `http://127.0.0.1:${server.address().port}`, password: autoServicePassword }), "utf8")
+      const gatewayPort = await new Promise((resolve, reject) => {
+        const probe = net.createServer()
+        probe.on("error", reject)
+        probe.listen(0, "127.0.0.1", () => {
+          const port = probe.address().port
+          probe.close(() => resolve(port))
+        })
+      })
+      autoStateFile = path.join(autoHome, ".config", "opencode", "atool-opencode-gateway.json")
+      fs.mkdirSync(path.dirname(autoStateFile), { recursive: true })
+      fs.writeFileSync(autoStateFile, JSON.stringify({ token: "atool-oc-auto-test", port: gatewayPort, host: "127.0.0.1" }), "utf8")
       const autoEnv = {
         ...process.env,
         HOME: autoHome,
@@ -525,14 +646,17 @@ assert.ok(claudeMod && fs.existsSync(claudeMod), "Claude Code mod points at the 
         ATOOL_NO_CLI_LINK: "1",
         ATOOL_NO_CONNECT: "",
         ATOOL_DIRECT_NO_USER_ENV: "1",
-        ATOOL_OPENCODE_GATEWAY_STATE: path.join(autoHome, ".config", "opencode", "atool-opencode-gateway.json"),
+        ATOOL_OPENCODE_GATEWAY_STATE: autoStateFile,
+        ATOOL_OPENCODE_SERVICE_FILE: autoServiceFile,
         ATOOL_OPENCODE_GATEWAY_BASE_URL: directBase,
         ATOOL_OPENCODE_GATEWAY_API_KEY: "auto-connect-token",
+        ATOOL_ANTIGRAVITY_MODEL_CATALOG: path.join(work, "auto-empty-antigravity.json"),
+        ATOOL_ANTIGRAVITY_ACP_BIN: path.join(work, "missing-agy.exe"),
         ATOOL_CODEX_APP_BIN: path.join(work, "missing-codex-app.exe"),
       }
       const installed = await runAsync(["install", "--config-dir", autoConfig, "--no-reload"], autoEnv)
       assert.equal(installed.status, 0, `default auto-connect install failed:\n${installed.stdout}\n${installed.stderr}`)
-      assert.match(installed.stdout, /\[OK\] Codex CLI connected directly/, installed.stdout)
+      assert.match(installed.stdout, /\[OK\] Codex CLI connected with all ATool models/, installed.stdout)
       assert.match(installed.stdout, /\[OK\] Hermes Agent/, installed.stdout)
       assert.match(installed.stdout, /\[OK\] OpenClaw/, installed.stdout)
       assert.match(installed.stdout, /\[OK\] Pi/, installed.stdout)
@@ -548,14 +672,21 @@ assert.ok(claudeMod && fs.existsSync(claudeMod), "Claude Code mod points at the 
       assert.equal(piModels.providers.atool.baseUrl, directBase)
       const piMcp = JSON.parse(fs.readFileSync(path.join(piDir, "mcp.json"), "utf8"))
       assert.ok(piMcp.mcpServers.atool.args.includes(mcpScript))
+      const gatewayBase = `http://127.0.0.1:${gatewayPort}/v1`
       const codexProfile = path.join(autoHome, ".codex", "atool-opencode.config.toml")
-      assert.ok(fs.existsSync(codexProfile), "Codex CLI direct profile created by default")
-      assert.ok(fs.readFileSync(codexProfile, "utf8").includes(`base_url = "${directBase}"`))
+      assert.ok(fs.existsSync(codexProfile), "Codex CLI profile created by default")
+      assert.ok(fs.readFileSync(codexProfile, "utf8").includes(`base_url = "${gatewayBase}"`))
       const codexBase = path.join(autoHome, ".codex", "config.toml")
       assert.ok(fs.existsSync(codexBase), "plain Codex CLI base config uses ATool by default")
       assert.match(fs.readFileSync(codexBase, "utf8"), /^model_provider = "atool-opencode"$/m)
-      assert.ok(fs.readFileSync(codexBase, "utf8").includes(`base_url = "${directBase}"`))
-      const autoState = JSON.parse(fs.readFileSync(autoEnv.ATOOL_OPENCODE_GATEWAY_STATE, "utf8"))
+      assert.ok(fs.readFileSync(codexBase, "utf8").includes(`base_url = "${gatewayBase}"`))
+      const codexCatalog = JSON.parse(fs.readFileSync(path.join(autoHome, ".codex", "atool-opencode.models.json"), "utf8")).models
+      const codexSlugs = codexCatalog.map((model) => model.slug)
+      assert.ok(codexSlugs.includes("opencode-go/deepseek-v4.1-flash"), "Codex includes OpenCode Go models")
+      assert.ok(codexSlugs.includes("claude-agent/opus"), "Codex includes Claude Agent models from the all-provider gateway")
+      assert.ok(!codexSlugs.some((slug) => slug.startsWith("opencode/")), "OpenCode-only free models are not proxied to Codex")
+      const autoState = JSON.parse(fs.readFileSync(autoStateFile, "utf8"))
+      assert.ok(Number.isInteger(autoState.backgroundPid) && autoState.backgroundPid > 0, "background gateway kept running for Codex")
       assert.equal(autoState.hermesProvider.direct, true)
       assert.equal(autoState.hermesProvider.delegated, true)
       assert.equal(autoState.openclawProvider.direct, true)
@@ -563,6 +694,7 @@ assert.ok(claudeMod && fs.existsSync(claudeMod), "Claude Code mod points at the 
 
       const removed = await runAsync(["uninstall", "--config-dir", autoConfig, "--no-reload"], autoEnv)
       assert.equal(removed.status, 0, `auto-connect uninstall failed:\n${removed.stdout}\n${removed.stderr}`)
+      assert.match(removed.stdout, /ATool gateway stopped/, "uninstall stops the background gateway it started")
       assert.ok(!fs.existsSync(codexProfile), "Codex CLI profile removed on uninstall")
       assert.ok(!fs.existsSync(codexBase), "Codex CLI base config restored on uninstall")
       assert.match(fs.readFileSync(hermesFile, "utf8"), /old-model/)
@@ -576,6 +708,11 @@ assert.ok(claudeMod && fs.existsSync(claudeMod), "Claude Code mod points at the 
       const piMcpAfter = fs.existsSync(path.join(piDir, "mcp.json")) ? JSON.parse(fs.readFileSync(path.join(piDir, "mcp.json"), "utf8")) : {}
       assert.equal(piMcpAfter.mcpServers?.atool, undefined)
     } finally {
+      try {
+        const state = autoStateFile && fs.existsSync(autoStateFile) ? JSON.parse(fs.readFileSync(autoStateFile, "utf8")) : {}
+        const pid = Number(state.backgroundPid)
+        if (Number.isInteger(pid) && pid > 0) process.kill(pid)
+      } catch {}
       server.close()
     }
   }
@@ -598,5 +735,9 @@ assert.ok(claudeMod && fs.existsSync(claudeMod), "Claude Code mod points at the 
   }
   console.log("SMOKE OK", process.platform)
 } finally {
-  fs.rmSync(work, { recursive: true, force: true })
+  try {
+    fs.rmSync(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
+  } catch (error) {
+    console.error(`[!] smoke-installer temp cleanup skipped: ${error instanceof Error ? error.message : String(error)}`)
+  }
 }
