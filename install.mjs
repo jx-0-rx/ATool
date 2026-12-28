@@ -2,7 +2,7 @@
 // ATool cross-platform installer CLI (Windows, Linux, macOS).
 // Usage: node install.mjs [install|uninstall|check|link] [options]
 
-import { spawnSync } from "node:child_process"
+import { spawn, spawnSync } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
@@ -242,7 +242,7 @@ function installAgyBridgePlugin(target) {
 function removeAgyBridgePlugin() {
   const dest = agyBridgePluginDir()
   if (!fs.existsSync(dest)) return false
-  fs.rmSync(dest, { recursive: true, force: true })
+  fs.rmSync(dest, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 })
   return true
 }
 
@@ -1006,7 +1006,7 @@ export function cliShimContent(shimDir, node, script, win = process.platform ===
     const useRelative = /[^\x20-\x7e]/.test(file) && !path.win32.isAbsolute(relative)
     return `"${useRelative ? "%~dp0" : ""}${(useRelative ? relative : file).replace(/%/g, "%%")}"`
   }
-  return `@echo off\r\n${reference(node)} ${reference(script)} %*\r\n`
+  return `@echo off\r\nset "ATOOL_SHIM=%~f0"\r\n${reference(node)} ${reference(script)} %*\r\n`
 }
 
 function installCliLink(target, configDir, options = {}) {
@@ -1062,7 +1062,24 @@ function removeCliLink(configDir) {
       if (!fs.existsSync(candidate)) continue
       const text = fs.readFileSync(candidate, "utf8")
       if (!/atool\.mjs/i.test(text)) continue
-      fs.rmSync(candidate, { force: true })
+      const runningShim = process.platform === "win32" && process.env.ATOOL_SHIM &&
+        path.resolve(process.env.ATOOL_SHIM).toLowerCase() === path.resolve(candidate).toLowerCase()
+      if (runningShim) {
+        // cmd.exe is still reading this .cmd. Removing it right now makes cmd
+        // report "The batch file cannot be found" and exit with code 1 even
+        // though uninstall succeeded, so a detached Node process removes it
+        // a moment after cmd exits.
+        try {
+          const timer = spawn(
+            process.execPath,
+            ["-e", "setTimeout(function(){try{require('node:fs').rmSync(process.argv[1],{force:true})}catch{}},1200)", candidate],
+            { detached: true, stdio: "ignore", windowsHide: true },
+          )
+          timer.unref()
+        } catch {}
+      } else {
+        fs.rmSync(candidate, { force: true })
+      }
       removed.push(candidate)
     } catch {}
   }
