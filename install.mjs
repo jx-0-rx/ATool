@@ -736,8 +736,15 @@ function detectConfigPath(configDir) {
 function backupConfig(configPath, label) {
   const stamp = timestamp()
   const dated = `${configPath}.${label}-${stamp}.bak`
-  fs.copyFileSync(configPath, dated)
-  fs.copyFileSync(configPath, `${configPath}.${label}.bak`)
+  const latest = `${configPath}.${label}.bak`
+  for (const file of [dated, latest]) {
+    fs.copyFileSync(configPath, file)
+    if (process.platform !== "win32") {
+      try {
+        fs.chmodSync(file, 0o600)
+      } catch {}
+    }
+  }
   return dated
 }
 

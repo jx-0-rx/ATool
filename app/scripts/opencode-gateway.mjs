@@ -77,6 +77,19 @@ import {
   signInWithChatGpt,
   signOutOfChatGpt,
 } from "./chatgpt-plan.mjs"
+import {
+  AGENT_APP_IDS,
+  configureHermes,
+  configureOpenClaw,
+  configurePi,
+  connectorModels,
+  removeHermes,
+  removeHermesDelegation,
+  removeOpenClaw,
+  removeOpenClawDelegation,
+  removePi,
+  removePiDelegation,
+} from "./agent-connectors.mjs"
 
 const SERVICE_NAME = "atool-opencode-gateway"
 const DEFAULT_PROVIDER = "opencode-go"
@@ -228,6 +241,35 @@ function usage() {
     "  --configure-opencode-codex  Add OpenCode provider 'codex' pointing at the gateway's Codex models",
     "  --remove-opencode-codex     Remove ATool's OpenCode 'codex' provider and restore any previous one",
     "",
+    "Agent apps (Hermes Agent, OpenClaw, Pi) using every gateway model over OpenAI Chat Completions:",
+    "  --configure-hermes     Add providers.atool and ATool as Hermes' default provider/model",
+    "  --remove-hermes        Remove ATool from Hermes and restore the previous provider/model",
+    "  --configure-openclaw   Add models.providers.atool and set OpenClaw's default model to it",
+    "  --remove-openclaw      Remove ATool from OpenClaw and restore the previous default model",
+    "  --configure-pi         Add providers.atool to models.json and ATool as Pi's default provider/model",
+    "  --remove-pi            Remove ATool from Pi and restore the previous defaults",
+    "  --direct-hermes        Hermes uses OpenCode Go/Console directly over HTTPS (no localhost/server)",
+    "  --direct-openclaw      OpenClaw uses OpenCode Go/Console directly over HTTPS (no localhost/server)",
+    "  --direct-pi            Pi uses OpenCode Go/Console directly over HTTPS (no localhost/server)",
+    "                         Direct mode takes --provider opencode-go|opencode and --models LIST",
+    "  --hybrid-hermes        Hermes gets direct HTTPS models + gateway models as provider atool-gateway",
+    "  --hybrid-openclaw      OpenClaw gets direct HTTPS models + gateway models as provider atool-gateway",
+    "  --hybrid-pi            Pi gets direct HTTPS models + gateway models as provider atool-gateway",
+    "                         Hybrid default is the direct provider (works offline from localhost)",
+    "  --refresh-hermes       Re-read OpenCode models/key and update the Hermes config",
+    "  --refresh-openclaw     Re-read OpenCode models/key and update the OpenClaw config",
+    "  --refresh-pi           Re-read OpenCode models/key and update the Pi config",
+    "  --undelegate-hermes    Remove ATool's delegation MCP server from Hermes",
+    "  --undelegate-openclaw  Remove ATool's delegation MCP server from OpenClaw",
+    "  --undelegate-pi        Remove ATool's delegation MCP server from Pi",
+    "  --delegate             Add ATool's delegation MCP server to --configure/--direct/--hybrid",
+    "  --no-delegate          Remove ATool's delegation MCP server during configure",
+    "  --agent-model ID       Default model for the agent app configs (gateway ID; default: a tool-capable model)",
+    "  --sync-antigravity-catalog  Discover Antigravity models via `agy acp` and write the shared catalog file",
+    "  --serve-background     Start the all-provider gateway in the background using the saved port/token",
+    "  --stop-background      Stop the gateway started by --serve-background",
+    "  --background-status    Show whether the background gateway is running",
+    "",
     "ChatGPT plan models (chatgpt/*): your plan supplies the model, your app keeps its harness:",
     "  --chatgpt-login        Connect ATool once with Sign in with ChatGPT (opens the browser)",
     "  --chatgpt-status       Show whether ATool is connected to a ChatGPT plan",
@@ -315,6 +357,31 @@ function parseArgs(argv) {
     configureCodex: false,
     removeCodex: false,
     codexModel: process.env.ATOOL_CODEX_MODEL?.trim() || "",
+    configureHermes: false,
+    removeHermes: false,
+    configureOpenClaw: false,
+    removeOpenClaw: false,
+    configurePi: false,
+    removePi: false,
+    directHermes: false,
+    directOpenClaw: false,
+    directPi: false,
+    hybridHermes: false,
+    hybridOpenClaw: false,
+    hybridPi: false,
+    refreshHermes: false,
+    refreshOpenClaw: false,
+    refreshPi: false,
+    undelegateHermes: false,
+    undelegateOpenClaw: false,
+    undelegatePi: false,
+    delegate: false,
+    noDelegate: false,
+    agentModel: process.env.ATOOL_AGENT_MODEL?.trim() || "",
+    syncAntigravityCatalog: false,
+    serveBackground: false,
+    stopBackground: false,
+    backgroundStatus: false,
     configureOpenCodeCodex: false,
     configureOpenCodeChatGpt: false,
     removeOpenCodeChatGpt: false,
@@ -479,6 +546,131 @@ function parseArgs(argv) {
     }
     if (arg === "--remove-opencode-codex") {
       options.removeOpenCodeCodex = true
+      index += 1
+      continue
+    }
+    if (arg === "--configure-hermes") {
+      options.configureHermes = true
+      index += 1
+      continue
+    }
+    if (arg === "--remove-hermes") {
+      options.removeHermes = true
+      index += 1
+      continue
+    }
+    if (arg === "--configure-openclaw") {
+      options.configureOpenClaw = true
+      index += 1
+      continue
+    }
+    if (arg === "--remove-openclaw") {
+      options.removeOpenClaw = true
+      index += 1
+      continue
+    }
+    if (arg === "--configure-pi") {
+      options.configurePi = true
+      index += 1
+      continue
+    }
+    if (arg === "--remove-pi") {
+      options.removePi = true
+      index += 1
+      continue
+    }
+    if (arg === "--direct-hermes") {
+      options.directHermes = true
+      index += 1
+      continue
+    }
+    if (arg === "--direct-openclaw") {
+      options.directOpenClaw = true
+      index += 1
+      continue
+    }
+    if (arg === "--direct-pi") {
+      options.directPi = true
+      index += 1
+      continue
+    }
+    if (arg === "--hybrid-hermes") {
+      options.hybridHermes = true
+      index += 1
+      continue
+    }
+    if (arg === "--hybrid-openclaw") {
+      options.hybridOpenClaw = true
+      index += 1
+      continue
+    }
+    if (arg === "--hybrid-pi") {
+      options.hybridPi = true
+      index += 1
+      continue
+    }
+    if (arg === "--refresh-hermes") {
+      options.refreshHermes = true
+      index += 1
+      continue
+    }
+    if (arg === "--refresh-openclaw") {
+      options.refreshOpenClaw = true
+      index += 1
+      continue
+    }
+    if (arg === "--refresh-pi") {
+      options.refreshPi = true
+      index += 1
+      continue
+    }
+    if (arg === "--undelegate-hermes") {
+      options.undelegateHermes = true
+      index += 1
+      continue
+    }
+    if (arg === "--undelegate-openclaw") {
+      options.undelegateOpenClaw = true
+      index += 1
+      continue
+    }
+    if (arg === "--undelegate-pi") {
+      options.undelegatePi = true
+      index += 1
+      continue
+    }
+    if (arg === "--delegate") {
+      options.delegate = true
+      index += 1
+      continue
+    }
+    if (arg === "--no-delegate") {
+      options.noDelegate = true
+      index += 1
+      continue
+    }
+    if (arg === "--agent-model") {
+      options.agentModel = String(argv[index + 1] ?? "").trim()
+      index += 2
+      continue
+    }
+    if (arg === "--sync-antigravity-catalog") {
+      options.syncAntigravityCatalog = true
+      index += 1
+      continue
+    }
+    if (arg === "--serve-background") {
+      options.serveBackground = true
+      index += 1
+      continue
+    }
+    if (arg === "--stop-background") {
+      options.stopBackground = true
+      index += 1
+      continue
+    }
+    if (arg === "--background-status") {
+      options.backgroundStatus = true
       index += 1
       continue
     }
@@ -682,6 +874,15 @@ function writePrivateText(file, data) {
 
 function writePrivateJson(file, value) {
   writePrivateText(file, `${JSON.stringify(value, null, 2)}\n`)
+}
+
+function copyBackupFile(source, backup) {
+  fs.copyFileSync(source, backup)
+  if (process.platform !== "win32") {
+    try {
+      fs.chmodSync(backup, 0o600)
+    } catch {}
+  }
 }
 
 
@@ -939,6 +1140,10 @@ function mapAntigravityModel(provider, model) {
   const inputs = Array.isArray(model?.modalities?.input) ? model.modalities.input.map(String) : []
   const reasoning = model?.capabilities?.reasoning
   const supportsThinking = Boolean(reasoning && reasoning.supported !== false)
+  const reasoningEfforts =
+    reasoning && typeof reasoning === "object" && Array.isArray(reasoning.effort)
+      ? uniqueStrings(reasoning.effort.map(String))
+      : []
   const limit = model?.limit && typeof model.limit === "object" ? model.limit : {}
   const maxTokens = Number.isFinite(Number(limit.input ?? limit.context))
     ? Math.round(Number(limit.input ?? limit.context))
@@ -959,6 +1164,7 @@ function mapAntigravityModel(provider, model) {
     supportsImages: inputs.some((item) => item.startsWith("image/")),
     supportsPdf: inputs.includes("application/pdf"),
     supportsVideo: inputs.some((item) => item.startsWith("video/")),
+    ...(reasoningEfforts.length > 0 ? { reasoningEfforts } : {}),
   }
 }
 
@@ -1365,9 +1571,21 @@ function declaredInputs(model) {
 
 function modelSupportsReasoning(model) {
   const reasoning = model?.capabilities?.reasoning
-  if (reasoning === undefined || reasoning === null) return false
-  if (typeof reasoning === "boolean") return reasoning
-  return reasoning.supported !== false
+  if (reasoning !== undefined && reasoning !== null) {
+    if (typeof reasoning === "boolean") return reasoning
+    return reasoning.supported !== false
+  }
+  if (model?.capabilities?.thinking === true || model?.reasoning === true) return true
+  const variants = Array.isArray(model?.variants) ? model.variants : []
+  return variants.some((variant) => {
+    const settings = isObject(variant?.settings) ? variant.settings : {}
+    return Boolean(
+      settings.reasoningEffort ||
+        settings.reasoning ||
+        settings.thinking ||
+        (Array.isArray(settings.include) && settings.include.includes("reasoning.encrypted_content")),
+    )
+  })
 }
 
 function providerVendorForOpenCodeModel(providerId, model) {
@@ -1377,6 +1595,45 @@ function providerVendorForOpenCodeModel(providerId, model) {
     return "google"
   }
   return "openai"
+}
+
+function openCodeCatalogCost(model) {
+  const read = (value) => {
+    const number = Number(value)
+    return Number.isFinite(number) && number >= 0 ? number : 0
+  }
+  const candidates = Array.isArray(model?.cost) ? model.cost : []
+  for (const candidate of candidates) {
+    if (!isObject(candidate)) continue
+    const input = Number(candidate.input)
+    const output = Number(candidate.output)
+    if (!Number.isFinite(input) || !Number.isFinite(output) || input < 0 || output < 0) continue
+    const cache = isObject(candidate.cache) ? candidate.cache : {}
+    return {
+      input,
+      output,
+      cacheRead: read(candidate.cache_read ?? candidate.cacheRead ?? cache.read),
+      cacheWrite: read(candidate.cache_write ?? candidate.cacheWrite ?? cache.write),
+    }
+  }
+  const textCost = isObject(model?.cost?.text) ? model.cost.text : undefined
+  if (textCost) {
+    const inputPrice = isObject(textCost.input) ? textCost.input.price : textCost.input
+    const outputPrice = isObject(textCost.output) ? textCost.output.price : textCost.output
+    const input = Number(inputPrice)
+    const output = Number(outputPrice)
+    if (Number.isFinite(input) && Number.isFinite(output) && input >= 0 && output >= 0) {
+      const inputInfo = isObject(textCost.input) ? textCost.input : {}
+      const outputInfo = isObject(textCost.output) ? textCost.output : {}
+      return {
+        input,
+        output,
+        cacheRead: read(inputInfo.cache?.read ?? inputInfo.cache_read ?? inputInfo.cacheRead),
+        cacheWrite: read(outputInfo.cache?.write ?? outputInfo.cache_write ?? outputInfo.cacheWrite),
+      }
+    }
+  }
+  return undefined
 }
 
 function mapOpenCodeCatalogModel({ providerId, providerLabel, model, gatewayId }) {
@@ -1391,6 +1648,17 @@ function mapOpenCodeCatalogModel({ providerId, providerLabel, model, gatewayId }
   const maxOutputTokens =
     Number.isFinite(outputCandidate) && outputCandidate > 0 ? Math.round(outputCandidate) : 32768
   const supportsThinking = modelSupportsReasoning(model)
+  const reasoningEfforts = Array.isArray(model?.capabilities?.reasoning?.effort)
+    ? uniqueStrings(model.capabilities.reasoning.effort.map(String))
+    : Array.isArray(model?.variants)
+      ? uniqueStrings(
+          model.variants
+            .map((variant) => (isObject(variant?.settings) ? variant.settings.reasoningEffort : undefined))
+            .filter(Boolean)
+            .map(String),
+        )
+      : []
+  const cost = openCodeCatalogCost(model)
   const vendor = providerVendorForOpenCodeModel(providerId, model)
   const label =
     providerLabel ||
@@ -1413,6 +1681,8 @@ function mapOpenCodeCatalogModel({ providerId, providerLabel, model, gatewayId }
     supportsImages: inputs.has("image"),
     supportsPdf: inputs.has("pdf"),
     supportsVideo: inputs.has("video"),
+    ...(reasoningEfforts.length > 0 ? { reasoningEfforts } : {}),
+    ...(cost ? { cost } : {}),
   }
 }
 
@@ -3109,13 +3379,14 @@ function createGatewayServer({ token, options, catalog, loadCatalog }) {
     try {
       const url = new URL(req.url ?? "/", "http://127.0.0.1")
       if (req.method === "GET" && (url.pathname === "/health" || url.pathname === "/")) {
-        sendJson(res, 200, {
-          ok: true,
-          service: SERVICE_NAME,
-          provider: options.provider,
-          providers: uniqueStrings(catalog.map((entry) => entry.providerId)),
-          models: catalog.length,
-        })
+        // Unauthenticated callers only learn that the gateway is alive.
+        const details = { ok: true, service: SERVICE_NAME }
+        if (authorized(req, token)) {
+          details.provider = options.provider
+          details.providers = uniqueStrings(catalog.map((entry) => entry.providerId))
+          details.models = catalog.length
+        }
+        sendJson(res, 200, details)
         return
       }
       if (!authorized(req, token)) {
@@ -3549,7 +3820,7 @@ function writeAntigravityConfig({ port, token, catalog, options }) {
   if (fs.existsSync(file)) {
     backup = `${file}.atool-${timestamp()}.bak`
     try {
-      fs.copyFileSync(file, backup)
+      copyBackupFile(file, backup)
     } catch {
       backup = undefined
     }
@@ -3760,6 +4031,7 @@ function environmentDFile() {
 }
 
 function readPersistedUserEnv(name) {
+  if (process.env.ATOOL_DIRECT_NO_USER_ENV === "1") return undefined
   try {
     if (process.platform === "win32") {
       const result = spawnSync("reg", ["query", "HKCU\\Environment", "/v", name], {
@@ -3811,15 +4083,27 @@ function setPersistedUserEnv(name, value) {
       if (String(value).length > 1024) {
         return { ok: false, message: "value exceeds setx 1024-character limit" }
       }
-      const result = spawnSync("setx", [name, String(value)], { windowsHide: true, encoding: "utf8", timeout: 5000 })
-      if (result.status === 0) return { ok: true, message: "stored in Windows user environment (new processes)" }
-      const reg = spawnSync(
-        "reg",
-        ["add", "HKCU\\Environment", "/v", name, "/t", "REG_SZ", "/d", String(value), "/f"],
-        { windowsHide: true, encoding: "utf8", timeout: 5000 },
+      // Keep the secret out of process command lines: PowerShell reads the name/value from its environment.
+      const systemRoot = process.env.SystemRoot || process.env.windir || "C:\\Windows"
+      const powershell = path.join(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+      const shell = fs.existsSync(powershell) ? powershell : "powershell.exe"
+      const ps = spawnSync(
+        shell,
+        [
+          "-NoProfile",
+          "-NonInteractive",
+          "-Command",
+          "[Environment]::SetEnvironmentVariable($env:ATOOL_PERSIST_NAME, $env:ATOOL_PERSIST_VALUE, 'User')",
+        ],
+        {
+          windowsHide: true,
+          encoding: "utf8",
+          timeout: 8000,
+          env: { ...process.env, ATOOL_PERSIST_NAME: name, ATOOL_PERSIST_VALUE: String(value) },
+        },
       )
-      if (reg.status === 0) return { ok: true, message: "stored in Windows user environment (registry)" }
-      return { ok: false, message: "setx/reg add failed" }
+      if (ps.status === 0) return { ok: true, message: "stored in Windows user environment (new processes)" }
+      return { ok: false, message: "PowerShell SetEnvironmentVariable failed; set the variable manually" }
     }
     if (process.platform === "darwin") {
       const result = spawnSync("launchctl", ["setenv", name, String(value)], { windowsHide: true, timeout: 5000 })
@@ -3829,9 +4113,17 @@ function setPersistedUserEnv(name, value) {
     }
     if (process.platform === "linux") {
       const file = environmentDFile()
-      fs.mkdirSync(path.dirname(file), { recursive: true })
+      fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
+      const current = fs.existsSync(file)
+        ? fs.readFileSync(file, "utf8").split(/\r?\n/).filter((line) => line.trim() && !line.startsWith(`${name}=`))
+        : []
+      if (!current.includes("# Managed by ATool direct mode")) current.unshift("# Managed by ATool direct mode")
       const escaped = String(value).replace(/'/g, "'\\''")
-      fs.writeFileSync(file, `# Managed by ATool direct mode\n${name}='${escaped}'\n`, "utf8")
+      current.push(`${name}='${escaped}'`)
+      fs.writeFileSync(file, `${current.join("\n")}\n`, { encoding: "utf8", mode: 0o600 })
+      try {
+        fs.chmodSync(file, 0o600)
+      } catch {}
       return { ok: true, message: `written to ${file} (relogin for user session env)` }
     }
   } catch {}
@@ -3857,7 +4149,21 @@ function removePersistedUserEnv(name) {
     }
     if (process.platform === "linux") {
       const file = environmentDFile()
-      if (fs.existsSync(file)) fs.rmSync(file, { force: true })
+      if (fs.existsSync(file)) {
+        const kept = fs
+          .readFileSync(file, "utf8")
+          .split(/\r?\n/)
+          .filter((line) => line.trim() && !line.startsWith(`${name}=`))
+        const variables = kept.filter((line) => !line.startsWith("#"))
+        if (variables.length === 0) {
+          fs.rmSync(file, { force: true })
+        } else {
+          fs.writeFileSync(file, `${kept.join("\n")}\n`, { encoding: "utf8", mode: 0o600 })
+          try {
+            fs.chmodSync(file, 0o600)
+          } catch {}
+        }
+      }
       return { ok: true, message: "removed environment.d entry" }
     }
   } catch {}
@@ -4067,7 +4373,7 @@ function writeDirectAntigravityConfig({ credentials, models, selection, options 
   if (fs.existsSync(file)) {
     backup = `${file}.atool-${timestamp()}.bak`
     try {
-      fs.copyFileSync(file, backup)
+      copyBackupFile(file, backup)
     } catch {
       backup = undefined
     }
@@ -4232,7 +4538,7 @@ function writeDirectClaudeSettings({ credentials, models, options }) {
   if (exists) {
     backup = `${file}.atool-${timestamp()}.bak`
     try {
-      fs.copyFileSync(file, backup)
+      copyBackupFile(file, backup)
     } catch {
       backup = undefined
     }
@@ -4332,7 +4638,7 @@ function writeClaudeGatewaySettings({ host, port, token, catalog, options }) {
   if (exists) {
     backup = `${file}.atool-${timestamp()}.bak`
     try {
-      fs.copyFileSync(file, backup)
+      copyBackupFile(file, backup)
     } catch {
       backup = undefined
     }
@@ -4430,7 +4736,7 @@ function removeDirectClaudeSettings() {
     if (parsed.exists) {
       backup = `${file}.atool-${timestamp()}.bak`
       try {
-        fs.copyFileSync(file, backup)
+        copyBackupFile(file, backup)
       } catch {
         backup = undefined
       }
@@ -4552,7 +4858,7 @@ function writeCodexProfile({ host, port, token, catalog, options, direct }) {
     if (fs.existsSync(file)) {
       backup = `${file}.atool-${timestamp()}.bak`
       try {
-        fs.copyFileSync(file, backup)
+        copyBackupFile(file, backup)
       } catch {
         backup = undefined
       }
@@ -4700,7 +5006,7 @@ function writeOpenCodeBridgeProvider(bridge, { host, port, token }) {
   if (fs.existsSync(file)) {
     backup = `${file}.atool-${timestamp()}.bak`
     try {
-      fs.copyFileSync(file, backup)
+      copyBackupFile(file, backup)
     } catch {
       backup = undefined
     }
@@ -4765,7 +5071,7 @@ function removeOpenCodeBridgeProvider(bridge) {
   if (changed) {
     backup = `${file}.atool-${timestamp()}.bak`
     try {
-      fs.copyFileSync(file, backup)
+      copyBackupFile(file, backup)
     } catch {
       backup = undefined
     }
@@ -5385,6 +5691,818 @@ function resolveAgyBinary(env = process.env) {
   return "agy"
 }
 
+function antigravityCatalogPath() {
+  const override = process.env.ATOOL_ANTIGRAVITY_MODEL_CATALOG?.trim()
+  if (override) return path.resolve(override)
+  const configDir = process.env.OPENCODE_CONFIG_DIR?.trim()
+  if (configDir) return path.join(path.resolve(configDir), "antigravity-model-catalog.json")
+  return path.join(homeDir(), ".config", "opencode", "antigravity-model-catalog.json")
+}
+
+async function syncAntigravityCatalogIfNeeded({ force = false, quiet = false } = {}) {
+  if (!hasAgyBinary()) return { synced: false, models: 0, reason: "agy is not installed" }
+  const existing = discoverAntigravityModels({ env: process.env }).length
+  if (!force && existing > 0) return { synced: false, models: existing, existing: true }
+  const file = antigravityCatalogPath()
+  const previous = process.env.ANTIGRAVITY_MODEL_CATALOG_FILE
+  process.env.ANTIGRAVITY_MODEL_CATALOG_FILE = file
+  try {
+    const mod = await import("../provider/antigravity-catalog.mjs")
+    const result = await mod.syncAntigravityCatalog({ cwd: homeDir(), env: process.env, timeoutMs: 30_000 })
+    const count = discoverAntigravityModels({ env: process.env }).length
+    if (!quiet && count > 0) {
+      console.log(`Synced ${count} Antigravity model(s) to ${file}${result.tier ? ` (${result.tier})` : ""}.`)
+    }
+    return { synced: true, models: count, tier: result.tier }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    debug("antigravity catalog sync failed", error)
+    if (!quiet) console.log(`[!] Could not sync Antigravity models: ${message}. Install/sign in to the Antigravity CLI (agy login).`)
+    return { synced: false, models: existing, error: message }
+  } finally {
+    if (previous === undefined) delete process.env.ANTIGRAVITY_MODEL_CATALOG_FILE
+    else process.env.ANTIGRAVITY_MODEL_CATALOG_FILE = previous
+  }
+}
+
+const AGENT_CONNECTORS = {
+  hermes: {
+    label: "Hermes Agent",
+    stateKey: "hermesProvider",
+    configure: configureHermes,
+    remove: removeHermes,
+    removeDelegation: removeHermesDelegation,
+  },
+  openclaw: {
+    label: "OpenClaw",
+    stateKey: "openclawProvider",
+    configure: configureOpenClaw,
+    remove: removeOpenClaw,
+    removeDelegation: removeOpenClawDelegation,
+  },
+  pi: {
+    label: "Pi",
+    stateKey: "piProvider",
+    configure: configurePi,
+    remove: removePi,
+    removeDelegation: removePiDelegation,
+  },
+}
+
+function directApiKeyEnvName(providerId) {
+  return providerId === "opencode-go" ? "ATOOL_OPENCODE_GO_API_KEY" : "ATOOL_OPENCODE_API_KEY"
+}
+
+function keyFingerprint(token) {
+  return crypto.createHash("sha256").update(String(token || "")).digest("hex").slice(0, 16)
+}
+
+function prepareDirectKeyEnv(providerId, token, saved) {
+  const baseName = directApiKeyEnvName(providerId)
+  const tokenText = String(token)
+  const existingEnvs = isObject(saved.directApiKeyEnvs) ? { ...saved.directApiKeyEnvs } : {}
+  let envName = ""
+  let owned = true
+  // Reuse a variable ATool already manages for this provider.
+  for (const name of Object.keys(existingEnvs)) {
+    if (name === baseName || (name.startsWith(`${baseName}_`) && /^\d+$/.test(name.slice(baseName.length + 1)))) {
+      envName = name
+      owned = existingEnvs[name]?.owned !== false
+      break
+    }
+  }
+  if (!envName) {
+    const candidates = [baseName]
+    for (let suffix = 2; suffix <= 20; suffix += 1) candidates.push(`${baseName}_${suffix}`)
+    for (const candidate of candidates) {
+      const current = readPersistedUserEnv(candidate)
+      if (current === undefined || current === null || current === "") {
+        envName = candidate
+        owned = true
+        break
+      }
+      if (String(current) === tokenText) {
+        envName = candidate
+        owned = false
+        break
+      }
+    }
+    if (!envName) {
+      return {
+        envName: baseName,
+        envResult: { ok: false, message: "too many existing ATOOL key environment variables" },
+        envState: isObject(saved.directApiKeyEnvs) ? existingEnvs : undefined,
+        keyHash: keyFingerprint(token),
+        useEnv: false,
+      }
+    }
+  }
+  const current = readPersistedUserEnv(envName)
+  const alreadyStored = String(current ?? "") === tokenText
+  let result
+  if (!owned) {
+    result = alreadyStored
+      ? { ok: true, skipped: false, message: "using existing environment variable" }
+      : { ok: false, message: `existing environment variable ${envName} has a different value` }
+  } else if (alreadyStored) {
+    result = { ok: true, skipped: false, message: "already stored" }
+  } else {
+    result = setPersistedUserEnv(envName, tokenText)
+  }
+  if (!result.ok && !result.skipped) {
+    return {
+      envName,
+      envResult: result,
+      envState: isObject(saved.directApiKeyEnvs) ? existingEnvs : undefined,
+      keyHash: keyFingerprint(token),
+      useEnv: false,
+    }
+  }
+  existingEnvs[envName] = { owned }
+  try {
+    process.env[envName] = tokenText
+  } catch {}
+  return {
+    envName,
+    envResult: result,
+    envState: existingEnvs,
+    keyHash: keyFingerprint(token),
+    useEnv: true,
+  }
+}
+
+function cleanupDirectKeyEnvs(nextState) {
+  const envs = isObject(nextState.directApiKeyEnvs) ? { ...nextState.directApiKeyEnvs } : null
+  if (!envs) return undefined
+  const used = new Set()
+  for (const app of AGENT_APP_IDS) {
+    const info = nextState[AGENT_CONNECTORS[app].stateKey]
+    if (info && typeof info === "object" && info.direct && info.apiKeyEnv) used.add(info.apiKeyEnv)
+  }
+  for (const [name, info] of Object.entries(envs)) {
+    if (used.has(name)) continue
+    // Variables that existed before ATool and already held the same key are left untouched.
+    if (!isObject(info) || info.owned !== false) removePersistedUserEnv(name)
+    delete envs[name]
+  }
+  return Object.keys(envs).length > 0 ? envs : undefined
+}
+
+function atoolMcpScriptPath() {
+  return path.join(path.dirname(fileURLToPath(import.meta.url)), "atool-mcp.mjs")
+}
+
+function mcpConfigForApp(app) {
+  return {
+    command: process.execPath,
+    args: [atoolMcpScriptPath()],
+    env: { ATOOL_MCP_CLIENT: app },
+    timeout: 900,
+  }
+}
+
+function delegateOptionFor(options, app) {
+  if (options.delegate) return mcpConfigForApp(app)
+  if (options.noDelegate) return null
+  return undefined
+}
+
+function agentGatewayTarget(options, saved, flag) {
+  const host =
+    (typeof options.host === "string" && options.host.trim()) ||
+    (typeof saved.host === "string" && saved.host.trim()) ||
+    "127.0.0.1"
+  const port =
+    options.port !== undefined
+      ? Math.round(Number(options.port))
+      : Number.isFinite(Number(saved.port)) && Number(saved.port) > 0
+        ? Math.round(Number(saved.port))
+        : DEFAULT_PORT
+  if (!Number.isFinite(port) || port <= 0) throw new Error(`${flag} requires a valid gateway port`)
+  const token =
+    (typeof options.token === "string" && options.token.trim()) ||
+    (typeof saved.token === "string" && saved.token.trim()) ||
+    `atool-oc-${crypto.randomBytes(18).toString("base64url")}`
+  return { host, port, token }
+}
+
+function connectorStateSignature(info) {
+  return JSON.stringify({
+    models: info.models,
+    model: info.model,
+    provider: info.provider,
+    baseURL: info.baseURL,
+    direct: Boolean(info.direct),
+    hybrid: Boolean(info.hybrid),
+    apiKeyEnv: info.apiKeyEnv,
+    keyHash: info.keyHash,
+    gateway: info.gateway ? { baseURL: info.gateway.baseURL, models: info.gateway.models } : null,
+    delegated: Boolean(info.delegated),
+  })
+}
+
+function readConnectorFileSnapshot(info) {
+  const files = new Set(Array.isArray(info?.files) ? info.files : info?.file ? [info.file] : [])
+  const map = new Map()
+  for (const file of files) {
+    if (!file) continue
+    try {
+      map.set(file, fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null)
+    } catch {
+      map.set(file, null)
+    }
+  }
+  return map
+}
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+function gatewayLogFile() {
+  const file = gatewayStateFile()
+  return path.join(path.dirname(file), `${path.basename(file).replace(/\.json$/i, "")}.log`)
+}
+
+function processAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (error) {
+    return error?.code === "EPERM"
+  }
+}
+
+async function configureAgentConnector(app, options, { announce = true } = {}) {
+  const connector = AGENT_CONNECTORS[app]
+  if (!connector) throw new Error(`Unknown agent connector '${app}'.`)
+  const saved = readGatewayState()
+  const { host, port, token } = agentGatewayTarget(options, saved, `--configure-${app}`)
+  const scoped = {
+    ...options,
+    provider: ALL_PROVIDERS,
+    includeAntigravity: true,
+    host,
+    modelsFilter: options.modelsFilter || [],
+  }
+  await syncAntigravityCatalogIfNeeded()
+  await ensureOpenCodeService()
+  const discovery = await discoverOpenCodeCatalog(scoped)
+  const { models, defaultModel } = connectorModels(discovery.catalog, {
+    defaultModel: options.agentModel || process.env.ATOOL_OPENCODE_GATEWAY_DEFAULT_MODEL || "",
+  })
+  const baseURL = `${gatewayBaseUrl(host, port)}/v1`
+  const previousInfo = saved[connector.stateKey]
+  const result = connector.configure({
+    models,
+    defaultModel,
+    baseURL,
+    token,
+    delegate: delegateOptionFor(options, app),
+    previousInfo,
+    env: process.env,
+  })
+  const nextState = {
+    ...readGatewayState(),
+    token,
+    port,
+    host,
+    [connector.stateKey]: {
+      file: result.file,
+      files: result.files,
+      baseURL,
+      model: result.model,
+      ...(result.modelRef ? { modelRef: result.modelRef } : {}),
+      models: result.models,
+      backup: result.backup || null,
+      snapshot: result.snapshot,
+      delegated: Boolean(result.snapshot?.mcp),
+      appliedAt: new Date().toISOString(),
+    },
+    updatedAt: new Date().toISOString(),
+  }
+  const envs = cleanupDirectKeyEnvs(nextState)
+  if (envs) nextState.directApiKeyEnvs = envs
+  else delete nextState.directApiKeyEnvs
+  writePrivateJson(gatewayStateFile(), nextState)
+  const files = result.files?.length > 1 ? result.files.join(", ") : result.file
+  if (announce) {
+    console.log(`${connector.label} configured for the ATool gateway: ${files}${result.backup ? ` (backup ${result.backup})` : ""}`)
+    console.log(`  Gateway: ${baseURL} (OpenAI Chat Completions; /v1/models lists model IDs)`)
+    console.log(
+      `  Models exposed: ${result.models.length}; default=${result.model}${result.modelRef ? ` (OpenClaw ref ${result.modelRef})` : ""}`,
+    )
+    if (result.snapshot?.mcp) console.log("  Delegation: ATool MCP server added (opencode_delegate, claude_code_delegate, antigravity_delegate, codex_delegate).")
+    console.log(`  Keep the gateway running on ${gatewayBaseUrl(host, port)}: node opencode-gateway.mjs --serve-background`)
+    console.log(`  Restore with: node opencode-gateway.mjs --remove-${app}`)
+  }
+  return { result, baseURL, host, port, token, models: result.models, model: result.model }
+}
+
+function directAgentCatalog(providerId, models) {
+  return models.map((model) => {
+    const meta = mapAntigravityModel(providerId, model)
+    const cost = openCodeCatalogCost(model)
+    return {
+      id: meta.modelId,
+      upstreamId: String(model.id),
+      providerId,
+      textOnly: false,
+      antigravity: { ...meta, ...(cost ? { cost } : {}) },
+    }
+  })
+}
+
+async function configureDirectAgentConnector(app, options, { announce = true } = {}) {
+  const connector = AGENT_CONNECTORS[app]
+  if (!connector) throw new Error(`Unknown agent connector '${app}'.`)
+  const providerId = directProviderId(options.provider)
+  const credentials = await resolveProviderCredentials(providerId)
+  const scoped = { ...options, provider: providerId }
+  const upstream = filterUpstreamModels(await fetchUpstreamModels(credentials, scoped), scoped)
+  if (upstream.length === 0) throw new Error(`OpenCode provider '${providerId}' returned no supported chat models.`)
+  const built = directAgentCatalog(providerId, upstream)
+  const requested = String(options.agentModel || process.env.ATOOL_OPENCODE_GATEWAY_DEFAULT_MODEL || "").trim()
+  const rawRequested = requested.startsWith(`${providerId}/`) ? requested.slice(providerId.length + 1) : requested
+  const { models, defaultModel } = connectorModels(built, { defaultModel: rawRequested, rawIds: true })
+  const saved = readGatewayState()
+  const sessions = isObject(saved.directAgentSessions) ? { ...saved.directAgentSessions } : {}
+  const sessionId =
+    typeof sessions[app] === "string" && sessions[app].trim()
+      ? sessions[app].trim()
+      : `ses_atool_${app}_${crypto.randomBytes(12).toString("hex")}`
+  sessions[app] = sessionId
+  const headers = directHeaderMap(credentials, sessionId)
+  const baseURL = `${directOpenAiBaseUrl(credentials)}/v1`
+  const keyEnv = prepareDirectKeyEnv(providerId, credentials.token, saved)
+  const previousInfo = saved[connector.stateKey]
+  const result = connector.configure({
+    models,
+    defaultModel,
+    baseURL,
+    token: credentials.token,
+    tokenEnv: keyEnv.useEnv ? keyEnv.envName : undefined,
+    headers,
+    delegate: delegateOptionFor(options, app),
+    previousInfo,
+    env: process.env,
+  })
+  const nextState = {
+    ...readGatewayState(),
+    directAgentSessions: sessions,
+    ...(keyEnv.useEnv ? { directApiKeyEnvs: keyEnv.envState } : {}),
+    [connector.stateKey]: {
+      file: result.file,
+      files: result.files,
+      baseURL,
+      model: result.model,
+      ...(result.modelRef ? { modelRef: result.modelRef } : {}),
+      models: result.models,
+      backup: result.backup || null,
+      snapshot: result.snapshot,
+      direct: true,
+      provider: providerId,
+      apiKeyEnv: keyEnv.useEnv ? keyEnv.envName : null,
+      keyHash: keyEnv.keyHash,
+      delegated: Boolean(result.snapshot?.mcp),
+      appliedAt: new Date().toISOString(),
+    },
+    updatedAt: new Date().toISOString(),
+  }
+  const envs = cleanupDirectKeyEnvs(nextState)
+  if (envs) nextState.directApiKeyEnvs = envs
+  else delete nextState.directApiKeyEnvs
+  writePrivateJson(gatewayStateFile(), nextState)
+  const files = result.files?.length > 1 ? result.files.join(", ") : result.file
+  if (announce) {
+    console.log(`${connector.label} configured directly for ${credentials.label} (${providerId}) — no localhost:`)
+    console.log(`  Config: ${files}${result.backup ? ` (backup ${result.backup})` : ""}`)
+    console.log(`  Endpoint: ${baseURL} (remote HTTPS)`)
+    console.log(
+      `  Models exposed: ${result.models.length}; default=${result.model}${result.modelRef ? ` (OpenClaw ref ${result.modelRef})` : ""}`,
+    )
+    if (keyEnv.useEnv) {
+      console.log(`  API key: stored in user environment variable ${keyEnv.envName} (restart ${connector.label} or open a new terminal).`)
+    } else {
+      console.log(`  [!] Could not persist ${keyEnv.envName} (${keyEnv.envResult.message}); the API key is stored in the app config instead.`)
+    }
+    if (result.snapshot?.mcp) console.log("  Delegation: ATool MCP server added (opencode_delegate, claude_code_delegate, antigravity_delegate, codex_delegate).")
+    console.log("  No ATool server or port is used; the app talks to the remote endpoint with your OpenCode credential and headers.")
+    console.log(`  Restore with: node opencode-gateway.mjs --remove-${app}`)
+  }
+  return {
+    result,
+    baseURL,
+    providerId,
+    headers,
+    token: credentials.token,
+    models: result.models,
+    model: result.model,
+    keyEnv,
+  }
+}
+
+async function configureHybridAgentConnector(app, options, { announce = true } = {}) {
+  const connector = AGENT_CONNECTORS[app]
+  if (!connector) throw new Error(`Unknown agent connector '${app}'.`)
+  const providerId = directProviderId(options.provider)
+  const credentials = await resolveProviderCredentials(providerId)
+  const directScoped = { ...options, provider: providerId }
+  const upstream = filterUpstreamModels(await fetchUpstreamModels(credentials, directScoped), directScoped)
+  if (upstream.length === 0) throw new Error(`OpenCode provider '${providerId}' returned no supported chat models.`)
+  const directBuilt = directAgentCatalog(providerId, upstream)
+  const requested = String(options.agentModel || process.env.ATOOL_OPENCODE_GATEWAY_DEFAULT_MODEL || "").trim()
+  const rawRequested = requested.startsWith(`${providerId}/`) ? requested.slice(providerId.length + 1) : requested
+  const directPick = connectorModels(directBuilt, { defaultModel: rawRequested, rawIds: true })
+
+  const saved = readGatewayState()
+  const { host, port, token } = agentGatewayTarget(options, saved, `--hybrid-${app}`)
+  await syncAntigravityCatalogIfNeeded()
+  await ensureOpenCodeService()
+  const gatewayScoped = {
+    ...options,
+    provider: ALL_PROVIDERS,
+    includeAntigravity: true,
+    host,
+    modelsFilter: options.modelsFilter || [],
+  }
+  const discovery = await discoverOpenCodeCatalog(gatewayScoped)
+  const gatewayEntries = discovery.catalog.filter((entry) => entry.providerId !== providerId)
+  if (gatewayEntries.length === 0) {
+    throw new Error(
+      `No gateway-only models are available for ${connector.label} besides '${providerId}'; use --direct instead or connect more providers in OpenCode.`,
+    )
+  }
+  const gatewayPick = connectorModels(gatewayEntries, { defaultModel: "" })
+
+  const sessions = isObject(saved.directAgentSessions) ? { ...saved.directAgentSessions } : {}
+  const sessionId =
+    typeof sessions[app] === "string" && sessions[app].trim()
+      ? sessions[app].trim()
+      : `ses_atool_${app}_${crypto.randomBytes(12).toString("hex")}`
+  sessions[app] = sessionId
+  const headers = directHeaderMap(credentials, sessionId)
+  const baseURL = `${directOpenAiBaseUrl(credentials)}/v1`
+  const gatewayBaseURL = `${gatewayBaseUrl(host, port)}/v1`
+  const keyEnv = prepareDirectKeyEnv(providerId, credentials.token, saved)
+  const previousInfo = saved[connector.stateKey]
+  const result = connector.configure({
+    models: directPick.models,
+    defaultModel: directPick.defaultModel,
+    baseURL,
+    token: credentials.token,
+    tokenEnv: keyEnv.useEnv ? keyEnv.envName : undefined,
+    headers,
+    gateway: { models: gatewayPick.models, baseURL: gatewayBaseURL, token },
+    delegate: delegateOptionFor(options, app),
+    previousInfo,
+    env: process.env,
+  })
+  const nextState = {
+    ...readGatewayState(),
+    token,
+    port,
+    host,
+    directAgentSessions: sessions,
+    ...(keyEnv.useEnv ? { directApiKeyEnvs: keyEnv.envState } : {}),
+    [connector.stateKey]: {
+      file: result.file,
+      files: result.files,
+      baseURL,
+      model: result.model,
+      ...(result.modelRef ? { modelRef: result.modelRef } : {}),
+      models: result.models,
+      gateway: {
+        baseURL: gatewayBaseURL,
+        models: gatewayPick.models.map((model) => model.id),
+      },
+      backup: result.backup || null,
+      snapshot: result.snapshot,
+      direct: true,
+      hybrid: true,
+      provider: providerId,
+      apiKeyEnv: keyEnv.useEnv ? keyEnv.envName : null,
+      keyHash: keyEnv.keyHash,
+      delegated: Boolean(result.snapshot?.mcp),
+      appliedAt: new Date().toISOString(),
+    },
+    updatedAt: new Date().toISOString(),
+  }
+  const envs = cleanupDirectKeyEnvs(nextState)
+  if (envs) nextState.directApiKeyEnvs = envs
+  else delete nextState.directApiKeyEnvs
+  writePrivateJson(gatewayStateFile(), nextState)
+  const files = result.files?.length > 1 ? result.files.join(", ") : result.file
+  if (announce) {
+    console.log(`${connector.label} configured in hybrid mode (direct HTTPS + local gateway):`)
+    console.log(`  Config: ${files}${result.backup ? ` (backup ${result.backup})` : ""}`)
+    console.log(
+      `  Direct ${credentials.label} (${providerId}): ${result.models.length} models, default=${result.model}${result.modelRef ? ` (OpenClaw ref ${result.modelRef})` : ""}`,
+    )
+    console.log(`  Direct endpoint: ${baseURL} (remote HTTPS; no localhost for the default provider)`)
+    console.log(`  Gateway provider 'atool-gateway': ${gatewayPick.models.length} models via ${gatewayBaseURL}`)
+    if (keyEnv.useEnv) {
+      console.log(`  API key: stored in user environment variable ${keyEnv.envName} (restart ${connector.label} or open a new terminal).`)
+    } else {
+      console.log(`  [!] Could not persist ${keyEnv.envName} (${keyEnv.envResult.message}); the API key is stored in the app config instead.`)
+    }
+    if (result.snapshot?.mcp) console.log("  Delegation: ATool MCP server added (opencode_delegate, claude_code_delegate, antigravity_delegate, codex_delegate).")
+    console.log(`  Keep the gateway running on ${gatewayBaseUrl(host, port)}: node opencode-gateway.mjs --serve-background`)
+    console.log(`  Restore with: node opencode-gateway.mjs --remove-${app}`)
+  }
+  return {
+    result,
+    baseURL,
+    gatewayBaseURL,
+    providerId,
+    headers,
+    token: credentials.token,
+    models: result.models,
+    gatewayModels: gatewayPick.models.map((model) => model.id),
+    model: result.model,
+    keyEnv,
+  }
+}
+
+async function refreshAgentConnector(app, options) {
+  const connector = AGENT_CONNECTORS[app]
+  if (!connector) throw new Error(`Unknown agent connector '${app}'.`)
+  const oldInfo = readGatewayState()[connector.stateKey]
+  if (!oldInfo || typeof oldInfo !== "object") {
+    console.log(`No ATool ${connector.label} configuration was recorded; use: atool connect ${app} [--direct|--hybrid]`)
+    return 0
+  }
+  const beforeFiles = readConnectorFileSnapshot(oldInfo)
+  const refreshOptions = {
+    ...options,
+    provider: oldInfo.provider || options.provider,
+    agentModel: options.agentModel || oldInfo.model || "",
+    delegate: Boolean(oldInfo.delegated),
+    noDelegate: false,
+  }
+  if (oldInfo.hybrid) await configureHybridAgentConnector(app, refreshOptions, { announce: false })
+  else if (oldInfo.direct) await configureDirectAgentConnector(app, refreshOptions, { announce: false })
+  else await configureAgentConnector(app, refreshOptions, { announce: false })
+  const afterInfo = readGatewayState()[connector.stateKey] || {}
+  const afterFiles = readConnectorFileSnapshot(afterInfo)
+  let filesChanged = false
+  for (const [file, content] of beforeFiles) {
+    if ((afterFiles.get(file) ?? null) !== content) filesChanged = true
+  }
+  for (const [file, content] of afterFiles) {
+    if (!beforeFiles.has(file) && content !== null) filesChanged = true
+  }
+  const changed = connectorStateSignature(oldInfo) !== connectorStateSignature(afterInfo) || filesChanged
+  const parts = []
+  if (afterInfo.hybrid) {
+    parts.push(`hybrid (${afterInfo.models?.length || 0} direct + ${afterInfo.gateway?.models?.length || 0} gateway)`)
+  } else if (afterInfo.direct) {
+    parts.push(`direct (${afterInfo.models?.length || 0} models)`)
+  } else {
+    parts.push(`gateway (${afterInfo.models?.length || 0} models)`)
+  }
+  if (afterInfo.delegated) parts.push("delegation")
+  console.log(`${connector.label}: ${changed ? "updated" : "up to date"} — ${parts.join(", ")}`)
+  if (afterInfo.direct && oldInfo.keyHash !== afterInfo.keyHash) {
+    console.log(
+      afterInfo.apiKeyEnv
+        ? `  API key updated in user environment variable ${afterInfo.apiKeyEnv}.`
+        : "  API key updated in the app config.",
+    )
+  }
+  return 0
+}
+
+function removeAgentConnector(app) {
+  const connector = AGENT_CONNECTORS[app]
+  if (!connector) throw new Error(`Unknown agent connector '${app}'.`)
+  const saved = readGatewayState()
+  const info = saved[connector.stateKey]
+  if (!info || typeof info !== "object") {
+    console.log(`No ATool ${connector.label} configuration was recorded in ${gatewayStateFile()}.`)
+    return 0
+  }
+  const result = connector.remove({ previousInfo: info, env: process.env })
+  const nextState = { ...saved }
+  delete nextState[connector.stateKey]
+  const envs = cleanupDirectKeyEnvs(nextState)
+  if (envs) nextState.directApiKeyEnvs = envs
+  else delete nextState.directApiKeyEnvs
+  nextState.updatedAt = new Date().toISOString()
+  writePrivateJson(gatewayStateFile(), nextState)
+  console.log(
+    result.changed
+      ? `Removed ATool from ${connector.label}: ${result.file}${result.backup ? ` (backup ${result.backup})` : ""}`
+      : `No ATool ${connector.label} configuration found at ${result.file}`,
+  )
+  return 0
+}
+
+function removeAgentDelegation(app) {
+  const connector = AGENT_CONNECTORS[app]
+  if (!connector) throw new Error(`Unknown agent connector '${app}'.`)
+  const saved = readGatewayState()
+  const info = saved[connector.stateKey]
+  if (!info || typeof info !== "object" || !isObject(info.snapshot?.mcp)) {
+    console.log(`No ATool delegation MCP server is configured for ${connector.label}.`)
+    return 0
+  }
+  const result = connector.removeDelegation({ previousInfo: info, env: process.env })
+  const nextState = {
+    ...saved,
+    [connector.stateKey]: {
+      ...info,
+      snapshot: result.snapshot,
+      delegated: Boolean(result.snapshot?.mcp),
+    },
+    updatedAt: new Date().toISOString(),
+  }
+  writePrivateJson(gatewayStateFile(), nextState)
+  console.log(
+    result.changed
+      ? `Removed ATool delegation MCP server from ${connector.label}: ${result.file}${result.backup ? ` (backup ${result.backup})` : ""}`
+      : `No ATool delegation MCP server found for ${connector.label}`,
+  )
+  return 0
+}
+
+function backgroundGatewayPid() {
+  const saved = readGatewayState()
+  const pid = Number(saved.backgroundPid)
+  return Number.isInteger(pid) && pid > 0 ? pid : 0
+}
+
+async function serveBackground() {
+  await syncAntigravityCatalogIfNeeded({ quiet: true })
+  const saved = readGatewayState()
+  const host =
+    (typeof saved.host === "string" && saved.host.trim()) ||
+    (typeof process.env.ATOOL_OPENCODE_GATEWAY_HOST === "string" && process.env.ATOOL_OPENCODE_GATEWAY_HOST.trim()) ||
+    "127.0.0.1"
+  const savedPort = Number(saved.port)
+  const port = Number.isFinite(savedPort) && savedPort > 0 ? Math.round(savedPort) : DEFAULT_PORT
+  const token =
+    (typeof saved.token === "string" && saved.token.trim()) ||
+    `atool-oc-${crypto.randomBytes(18).toString("base64url")}`
+  if (!saved.token || saved.host !== host || Number(saved.port) !== port) {
+    writePrivateJson(gatewayStateFile(), { ...saved, token, host, port, updatedAt: new Date().toISOString() })
+  }
+  if (await isOurGatewayRunning(port, host)) {
+    const pid = backgroundGatewayPid()
+    console.log(
+      `ATool gateway is already running on ${gatewayBaseUrl(host, port)}${pid ? ` (background pid ${pid})` : ""}.`,
+    )
+    return 0
+  }
+  if (!(await portIsFree(port, host))) {
+    throw new Error(
+      `Port ${port} on ${host} is already in use by another program. Stop it or configure another port with --port.`,
+    )
+  }
+  const log = gatewayLogFile()
+  fs.mkdirSync(path.dirname(log), { recursive: true, mode: 0o700 })
+  const logFd = fs.openSync(log, "a", 0o600)
+  if (process.platform !== "win32") {
+    try {
+      fs.chmodSync(log, 0o600)
+    } catch {}
+  }
+  const child = spawn(
+    process.execPath,
+    [
+      fileURLToPath(import.meta.url),
+      "--provider",
+      "all",
+      "--include-antigravity",
+      "--host",
+      host,
+      "--port",
+      String(port),
+    ],
+    {
+      cwd: homeDir(),
+      env: { ...process.env, ATOOL_OPENCODE_GATEWAY_QUIET_START: "1" },
+      detached: true,
+      stdio: ["ignore", logFd, logFd],
+      windowsHide: true,
+    },
+  )
+  let exited
+  child.on("exit", (code, signal) => {
+    exited = { code, signal }
+  })
+  child.on("error", (error) => {
+    exited = { error }
+  })
+  child.unref()
+  try {
+    fs.closeSync(logFd)
+  } catch {}
+  const deadline = Date.now() + 30_000
+  while (Date.now() < deadline) {
+    if (await isOurGatewayRunning(port, host)) {
+      writePrivateJson(gatewayStateFile(), {
+        ...readGatewayState(),
+        backgroundPid: child.pid,
+        backgroundLog: log,
+        backgroundStartedAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      })
+      console.log(`ATool gateway running in the background on ${gatewayBaseUrl(host, port)}/v1 (pid ${child.pid}).`)
+      console.log(`  Log: ${log}`)
+      console.log("  Stop with: atool gateway stop")
+      return 0
+    }
+    if (exited) break
+    await sleep(150)
+  }
+  try {
+    if (processAlive(child.pid)) process.kill(child.pid)
+  } catch {}
+  let tail = ""
+  try {
+    tail = fs.readFileSync(log, "utf8").split(/\r?\n/).filter(Boolean).slice(-8).join("\n")
+  } catch {}
+  throw new Error(
+    `The gateway did not start in the background${exited?.code !== undefined ? ` (exit ${exited.code})` : ""}.${tail ? `\n${tail}` : ""}`,
+  )
+}
+
+async function stopBackground() {
+  const saved = readGatewayState()
+  const host =
+    (typeof saved.host === "string" && saved.host.trim()) ||
+    (typeof process.env.ATOOL_OPENCODE_GATEWAY_HOST === "string" && process.env.ATOOL_OPENCODE_GATEWAY_HOST.trim()) ||
+    "127.0.0.1"
+  const savedPort = Number(saved.port)
+  const port = Number.isFinite(savedPort) && savedPort > 0 ? Math.round(savedPort) : DEFAULT_PORT
+  const pid = backgroundGatewayPid()
+  const running = await isOurGatewayRunning(port, host)
+  if (!pid || !processAlive(pid)) {
+    if (saved.backgroundPid) {
+      const nextState = { ...readGatewayState() }
+      delete nextState.backgroundPid
+      delete nextState.backgroundLog
+      delete nextState.backgroundStartedAt
+      nextState.updatedAt = new Date().toISOString()
+      writePrivateJson(gatewayStateFile(), nextState)
+    }
+    if (running) {
+      console.log(
+        `ATool gateway is running on ${gatewayBaseUrl(host, port)} but was not started with --serve-background. Stop that process manually.`,
+      )
+      return 1
+    }
+    console.log("ATool gateway is not running.")
+    return 0
+  }
+  try {
+    process.kill(pid)
+  } catch {}
+  const deadline = Date.now() + 5000
+  while (Date.now() < deadline && processAlive(pid)) await sleep(150)
+  if (processAlive(pid)) {
+    try {
+      process.kill(pid, "SIGKILL")
+    } catch {}
+    await sleep(200)
+  }
+  const stopped = !processAlive(pid)
+  const nextState = { ...readGatewayState() }
+  if (stopped) {
+    delete nextState.backgroundPid
+    delete nextState.backgroundLog
+    delete nextState.backgroundStartedAt
+    nextState.updatedAt = new Date().toISOString()
+    writePrivateJson(gatewayStateFile(), nextState)
+  }
+  console.log(stopped ? `ATool gateway stopped (pid ${pid}).` : `Could not stop the background gateway (pid ${pid}).`)
+  return stopped ? 0 : 1
+}
+
+async function backgroundGatewayStatus() {
+  const saved = readGatewayState()
+  const host =
+    (typeof saved.host === "string" && saved.host.trim()) ||
+    (typeof process.env.ATOOL_OPENCODE_GATEWAY_HOST === "string" && process.env.ATOOL_OPENCODE_GATEWAY_HOST.trim()) ||
+    "127.0.0.1"
+  const savedPort = Number(saved.port)
+  const port = Number.isFinite(savedPort) && savedPort > 0 ? Math.round(savedPort) : DEFAULT_PORT
+  const running = await isOurGatewayRunning(port, host)
+  const pid = backgroundGatewayPid()
+  if (!running) {
+    console.log("ATool gateway is not running. Start it with: atool gateway start")
+    return 1
+  }
+  console.log(
+    `ATool gateway is running on ${gatewayBaseUrl(host, port)}${pid ? ` (background pid ${pid})` : ""}.`,
+  )
+  if (Array.isArray(saved.providers) && saved.providers.length > 0) {
+    console.log(`  Providers from last start: ${saved.providers.join(", ")}`)
+  }
+  if (pid && saved.backgroundLog) console.log(`  Log: ${saved.backgroundLog}`)
+  return 0
+}
+
 async function main() {
   let options
   try {
@@ -5397,6 +6515,9 @@ async function main() {
     process.stdout.write(`${usage()}\n`)
     return 0
   }
+  if (options.serveBackground) return serveBackground()
+  if (options.stopBackground) return stopBackground()
+  if (options.backgroundStatus) return backgroundGatewayStatus()
   if (options.serveAntigravity) return serveAntigravity(options)
   if (options.connectAntigravity) {
     const written = await connectAntigravity(options)
@@ -5407,6 +6528,12 @@ async function main() {
   }
   if (options.directModels) return runDirectModelsCommand(options)
   if (options.visibleModels || options.select !== undefined) return runVisibilityCommand(options)
+  if (options.removeHermes) return removeAgentConnector("hermes")
+  if (options.removeOpenClaw) return removeAgentConnector("openclaw")
+  if (options.removePi) return removeAgentConnector("pi")
+  if (options.undelegateHermes) return removeAgentDelegation("hermes")
+  if (options.undelegateOpenClaw) return removeAgentDelegation("openclaw")
+  if (options.undelegatePi) return removeAgentDelegation("pi")
   if (options.removeDirectClaude) {
     const result = removeDirectClaudeSettings()
     console.log(
@@ -5518,6 +6645,52 @@ async function main() {
     console.log("  Restore with: node opencode-gateway.mjs --remove-opencode-codex")
     return 0
   }
+  if (options.syncAntigravityCatalog) {
+    if (!hasAgyBinary()) throw new Error("The Antigravity CLI (agy) is not installed.")
+    const synced = await syncAntigravityCatalogIfNeeded({ force: true, quiet: true })
+    if (synced.error) throw new Error(`Could not sync Antigravity models: ${synced.error}`)
+    console.log(`Synced ${synced.models} Antigravity model(s) to ${antigravityCatalogPath()}${synced.tier ? ` (${synced.tier})` : ""}.`)
+    return synced.models > 0 ? 0 : 1
+  }
+  if (options.configureHermes) {
+    await configureAgentConnector("hermes", options)
+    return 0
+  }
+  if (options.configureOpenClaw) {
+    await configureAgentConnector("openclaw", options)
+    return 0
+  }
+  if (options.configurePi) {
+    await configureAgentConnector("pi", options)
+    return 0
+  }
+  if (options.directHermes) {
+    await configureDirectAgentConnector("hermes", options)
+    return 0
+  }
+  if (options.directOpenClaw) {
+    await configureDirectAgentConnector("openclaw", options)
+    return 0
+  }
+  if (options.directPi) {
+    await configureDirectAgentConnector("pi", options)
+    return 0
+  }
+  if (options.hybridHermes) {
+    await configureHybridAgentConnector("hermes", options)
+    return 0
+  }
+  if (options.hybridOpenClaw) {
+    await configureHybridAgentConnector("openclaw", options)
+    return 0
+  }
+  if (options.hybridPi) {
+    await configureHybridAgentConnector("pi", options)
+    return 0
+  }
+  if (options.refreshHermes) return refreshAgentConnector("hermes", options)
+  if (options.refreshOpenClaw) return refreshAgentConnector("openclaw", options)
+  if (options.refreshPi) return refreshAgentConnector("pi", options)
   if (options.doctor) {
     const report = await buildDoctorReport()
     if (options.json) console.log(JSON.stringify(report, null, 2))
@@ -5994,18 +7167,21 @@ async function main() {
     console.log(`OpenCode gateway listening on ${baseUrl}`)
     if (legacyProvider) console.log(`Provider: ${credentials.label} (${credentials.provider}) using ${credentials.source}`)
     else console.log(`Providers: ${describeProviders() || "none"}`)
-    console.log(`Bearer token: ${token}`)
+    const quietStart = process.env.ATOOL_OPENCODE_GATEWAY_QUIET_START === "1"
+    if (!quietStart) console.log(`Bearer token: ${token}`)
     console.log(`Models: ${catalog.length}`)
     if (!legacyProvider) printSkipped()
-    console.log("")
-    console.log("Antigravity CLI example (PowerShell):")
-    console.log(`  $env:AGY_LLM_GATEWAY_URL = "${baseUrl}"`)
-    console.log(`  $env:AGY_LLM_GATEWAY_API_KEY = "${token}"`)
-    console.log('  $env:AGY_LLM_GATEWAY_WIRE_PROTOCOL = "openai"')
-    console.log(`  $env:AGY_LLM_GATEWAY_MODELS = "${catalogModelIds.join(",")}"`)
-    console.log("  agy")
-    console.log("")
-    console.log("Or run: node opencode-gateway.mjs --configure-antigravity")
+    if (!quietStart) {
+      console.log("")
+      console.log("Antigravity CLI example (PowerShell):")
+      console.log(`  $env:AGY_LLM_GATEWAY_URL = "${baseUrl}"`)
+      console.log(`  $env:AGY_LLM_GATEWAY_API_KEY = "${token}"`)
+      console.log('  $env:AGY_LLM_GATEWAY_WIRE_PROTOCOL = "openai"')
+      console.log(`  $env:AGY_LLM_GATEWAY_MODELS = "${catalogModelIds.join(",")}"`)
+      console.log("  agy")
+      console.log("")
+      console.log("Or run: node opencode-gateway.mjs --configure-antigravity")
+    }
   }
 
   if (options.launchAgy) {

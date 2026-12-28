@@ -156,9 +156,14 @@ export function keepClaudeDefaultModel({ file, isAtoolModel, onChosen }) {
     onChosen(settings.model)
     if (previous === undefined) delete settings.model
     else settings.model = previous
-    const temp = `${file}.atool-${process.pid}.tmp`
+    const temp = `${file}.atool-${process.pid}-${crypto.randomBytes(4).toString("hex")}.tmp`
     try {
-      fs.writeFileSync(temp, `${JSON.stringify(settings, null, 2)}\n`)
+      fs.writeFileSync(temp, `${JSON.stringify(settings, null, 2)}\n`, { encoding: "utf8", mode: 0o600 })
+      if (process.platform !== "win32") {
+        try {
+          fs.chmodSync(temp, 0o600)
+        } catch {}
+      }
       fs.renameSync(temp, file)
     } catch {
       fs.rmSync(temp, { force: true })

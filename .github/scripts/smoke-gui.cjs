@@ -173,7 +173,7 @@ const fixtures = {
   quotaReport: { posted: 4 },
   intro: {
     shown: false,
-    body: "ATool v0.6.4 - local hub for OpenCode, Google Antigravity, Claude Code and Codex.\n\nUse /use in Claude Code, the Claude app, Remote Control and Antigravity. Node.js 18+ is the only hard requirement; agy is optional.\n\n★ Star ATool on GitHub: https://github.com/jx-0-rx/ATool",
+    body: "ATool v0.6.5 - local hub for OpenCode, Google Antigravity, Claude Code and Codex.\n\nUse /use in Claude Code, the Claude app, Remote Control and Antigravity. Node.js 18+ is the only hard requirement; agy is optional.\n\n★ Star ATool on GitHub: https://github.com/jx-0-rx/ATool",
   },
   openRepository: { opened: false, url: "https://github.com/jx-0-rx/ATool" },
 };

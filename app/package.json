@@ -1,6 +1,6 @@
 {
   "name": "opencode-antigravity-local",
-  "version": "0.6.4",
+  "version": "0.6.5",
   "description": "Google Antigravity integration for OpenCode V2 with Direct and ACP transports.",
   "type": "module",
   "license": "MIT",

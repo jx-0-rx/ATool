@@ -2,6 +2,35 @@
 
 All notable changes to ATool are documented in this file.
 
+## [0.6.5] - 2026-12-28
+
+### Added
+
+- **Every ATool model inside Hermes Agent, OpenClaw and Pi.** `atool connect hermes|openclaw|pi|all` writes each app's native provider config from the live gateway catalog (context/output limits, reasoning, image input and costs), sets ATool as the default provider/model, and starts the all-provider gateway in the background (`atool gateway start|stop|status`). `atool disconnect hermes|openclaw|pi|all` restores the previous configuration from timestamped backups, and `atool status` reports the connected apps and model counts.
+  - **Direct mode without localhost:** `atool connect hermes|openclaw|pi|all --direct [--provider opencode-go|opencode]` (gateway flags `--direct-hermes`, `--direct-openclaw`, `--direct-pi`) writes OpenCode Go/Console's remote HTTPS OpenAI endpoint, token and `x-opencode-org-id`/`x-opencode-session` headers straight into Hermes/OpenClaw/Pi with raw model IDs; no ATool server or port is used. Harness-only models (Claude Agent, Codex, ChatGPT plan, Antigravity, OpenCode free models) have no remote OpenAI-compatible endpoint and still use gateway mode.
+  - **API key moved out of app configs:** direct and hybrid modes set the per-user environment variable `ATOOL_OPENCODE_GO_API_KEY` (or `ATOOL_OPENCODE_API_KEY`) and write only references (`key_env` in Hermes, `${VAR}` in OpenClaw/Pi); previous values are restored on disconnect. Restart apps/new terminals to pick up the env var.
+  - **Hybrid mode:** `atool connect hermes|openclaw|pi|all --hybrid` (gateway flags `--hybrid-hermes`, `--hybrid-openclaw`, `--hybrid-pi`) writes provider `atool` (direct HTTPS, default model, no localhost) plus provider `atool-gateway` (Claude Agent, Codex, Antigravity, ChatGPT plan and other OpenCode providers) so all models stay selectable; `disconnect` restores both.
+  - **Auto-refresh:** `atool refresh [all|hermes|openclaw|pi]` (`--refresh-hermes|openclaw|pi`) re-reads OpenCode models and credential, updates each app in its saved mode (gateway/direct/hybrid), updates the key env var when it changed, restarts the background gateway if running, and reports `updated` or `up to date`.
+  - **Delegation without localhost (MCP):** `--delegate` installs a new stdio MCP server `app/scripts/atool-mcp.mjs` in Hermes/OpenClaw/Pi with tools `opencode_delegate`, `claude_code_delegate`, `antigravity_delegate` and `codex_delegate` (wrapping the existing delegate CLIs, automatic depth capped at 4, no ATool port); `atool undelegate [all|hermes|openclaw|pi]` removes only that entry and `disconnect` restores prior MCP config too. MCP tools expose no `allowCommands`, `danger-full-access`, extra `addDir`, Codex `profile` or manual `depth` fields (prompt-injected models cannot self-authorize commands, widen scope or reset the hop limit); message/prompt sizes and concurrency are bounded.
+  - **Hardening found during the security pass:** the Windows key env setter now passes the secret through child-process environment variables (PowerShell `SetEnvironmentVariable`) instead of `setx`/`reg` command-line arguments; Linux `environment.d` updates preserve other ATool-managed variables; timestamped backups force mode `0600` on POSIX and temp names use cryptographic randomness; the MCP test hook (`ATOOL_MCP_TOOLS_DIR`) was removed.
+  - Hermes: `providers.atool` + `model.provider: custom:atool` in `config.yaml`; OpenClaw: `models.providers.atool` + `agents.defaults.model.primary` in `openclaw.json`; Pi: `providers.atool` in `models.json` + `defaultProvider`/`defaultModel` in `settings.json`.
+  - **All four apps' models in Hermes/OpenClaw/Pi (gateway mode):** the gateway catalog exposes configured OpenCode providers (OpenCode Go/Console, Claude Agent = Claude Code models, API keys/local servers), Codex (`codex/*`), ChatGPT plan when connected (`chatgpt/*`) and Antigravity (`antigravity/*`). Antigravity now syncs automatically when its shared catalog is missing via the new bundled `app/provider/antigravity-catalog.mjs` (`agy acp` discovery through `--sync-antigravity-catalog`; no model quota), so the three apps see Antigravity's 6 non-orchestrator models too.
+  - The gateway catalog now carries OpenCode model costs (array and nested `cost.text` formats) and picks reasoning support from model variants when `capabilities.reasoning` is absent; raw Chat Completions requests map `developer` to `system` for classic OpenAI-compatible providers. Model configs also carry each model's accepted reasoning effort levels (Hermes `reasoning_efforts`, OpenClaw `supportedReasoningEfforts`, Pi `thinkingLevelMap`) so thinking controls only send supported values (live-verified direct Pi tool call + `--thinking high`).
+  - New `app/scripts/agent-connectors.mjs` and offline smoke test `.github/scripts/smoke-agent-connectors.mjs`.
+
+### Changed
+
+- `atool status` and `atool doctor` report Hermes Agent, OpenClaw and Pi connection modes, model counts, delegation and bridge plugins; direct-only installs never start or restart the background gateway, and `atool refresh` restarts it only when a gateway or hybrid app needs it.
+- The welcome intro, README, website, demo fixtures and SVG overview were refreshed for v0.6.5.
+
+### Security
+
+- Full offline break/audit pass across gateway, installers, adapters, conversations, hooks, MCP and agent connectors.
+- Residual-risk hardening: unauthenticated `GET /health` now returns only `{ ok, service }` (provider/model details require the gateway token); Windows key persistence no longer falls back to `setx`/`reg add` with the secret in argv; direct key env names negotiate a free suffix instead of storing any previous env secret in gateway state (`owned` flags only, user-owned variables left untouched); MCP `workdir` is confined to the MCP server's working directory (override roots with `ATOOL_MCP_ROOTS`) and OpenCode `agent` selection was removed from MCP tools.
+- The Antigravity permission-bridge token file (`antigravity-permission-bridge-<pid>.json`) is now created with mode `0600` (and its folder with `0700`), so other local users cannot read the loopback permission token on POSIX systems.
+- Rewriting Claude Code `settings.json` in `keepClaudeDefaultModel` now keeps the temporary file private (`0600`, random suffix) instead of replacing the file with default permissions.
+- Gateway and installer config backups force mode `0600` on POSIX (`copyBackupFile`, `backupConfig`).
+
 ## [0.6.4] - 2026-12-27
 
 ### Added

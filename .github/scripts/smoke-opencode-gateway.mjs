@@ -1070,7 +1070,13 @@ process.exit(1)
     assert.equal(serverState.port, basePort)
     assert.match(serverState.token, /^atool-oc-/)
 
-    const health = await fetch(`${baseUrl}/health`)
+    const publicHealth = await fetch(`${baseUrl}/health`)
+    assert.equal(publicHealth.status, 200)
+    const publicHealthBody = await publicHealth.json()
+    assert.deepEqual(publicHealthBody, { ok: true, service: "atool-opencode-gateway" })
+    const health = await fetch(`${baseUrl}/health`, {
+      headers: { Authorization: `Bearer ${serverState.token}` },
+    })
     assert.equal(health.status, 200)
     const healthBody = await health.json()
     assert.equal(healthBody.ok, true)
@@ -1321,7 +1327,7 @@ process.exit(1)
       Authorization: `Bearer ${allServerState.token}`,
       "Content-Type": "application/json",
     }
-    const health = await fetch(`${baseUrl}/health`)
+    const health = await fetch(`${baseUrl}/health`, { headers: { Authorization: authHeaders.Authorization } })
     assert.equal(health.status, 200)
     const healthBody = await health.json()
     assert.equal(healthBody.ok, true)
@@ -2316,7 +2322,7 @@ req.end(JSON.stringify({ model: env.ANTHROPIC_MODEL, max_tokens: 16, messages: [
       Authorization: `Bearer ${codexServerState.token}`,
       "Content-Type": "application/json",
     }
-    const health = await fetch(`${baseUrl}/health`)
+    const health = await fetch(`${baseUrl}/health`, { headers: { Authorization: codexAuth.Authorization } })
     assert.equal(health.status, 200)
     const healthBody = await health.json()
     assert.equal(healthBody.ok, true)

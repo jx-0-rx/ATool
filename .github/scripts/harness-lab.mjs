@@ -450,7 +450,7 @@ export async function startLab({ gatewayArgs = [] } = {}) {
 
   const lines = (file) => fs.readFileSync(file, "utf8").split("\n").filter(Boolean)
   return {
-    work, url, token, files, contexts, sessions, eventClients,
+    work, url, token, files, contexts, sessions, eventClients, env,
     get exited() { return exited },
     get output() { return output },
     pid: gateway.pid,

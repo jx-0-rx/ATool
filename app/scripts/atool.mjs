@@ -3,6 +3,7 @@
 // connections across OpenCode, Antigravity, Claude Code and Codex.
 
 import fs from "node:fs"
+import os from "node:os"
 import path from "node:path"
 import { spawnSync } from "node:child_process"
 import { fileURLToPath } from "node:url"
@@ -43,7 +44,15 @@ Connections:
   launch <app> [args...]         Launch opencode | antigravity | ide | claude | codex | codex-app | agy
   connect codex-app              Add Antigravity's and OpenCode's models to the Codex app's menu (Windows)
   disconnect codex-app           Leave the Codex app with its own models
+  connect <app> [options]        Add every ATool gateway model to Hermes, OpenClaw or Pi (all = all three)
+                                 Add --direct to use OpenCode Go/Console over HTTPS with no localhost
+                                 Add --hybrid for direct models + gateway harness models together
+                                 Add --delegate to install ATool's delegation tools (MCP)
+  disconnect <app>               Remove ATool from those apps and restore their previous configuration
+  refresh [app|all]              Re-read OpenCode models/key and update configured apps (and restart gateway)
+  undelegate [app|all]           Remove ATool's delegation MCP server from the apps
   gateway [args...]              Provider, model, gateway and login commands
+  gateway start|stop|status      Start, stop or inspect the background all-provider gateway
   conversations [args...]        List/read/copy/send/sync conversations across the four apps
   models [args...]               Show the models visible in each app (--json supported)
   login <agy|chatgpt>            Sign in to Antigravity CLI or connect a ChatGPT plan
@@ -58,6 +67,11 @@ Examples:
   atool launch claude
   atool launch codex
   atool connect codex-app
+  atool connect all
+  atool connect all --hybrid --delegate
+  atool connect hermes --direct --provider opencode-go
+  atool refresh all
+  atool gateway start
   atool gateway --connect-antigravity
   atool gateway --visible-models
 `
@@ -211,6 +225,45 @@ export function buildStatus({ env = process.env, configDir: configDirOption } = 
   const transportState = readJson(path.join(configDir, "antigravity-transport.json"))
   const transport = transportState?.transport || "acp"
 
+  const connectors = {
+    hermes: {
+      configured: Boolean(gatewayState.hermesProvider && typeof gatewayState.hermesProvider === "object"),
+      direct: Boolean(gatewayState.hermesProvider?.direct),
+      hybrid: Boolean(gatewayState.hermesProvider?.hybrid),
+      delegated: Boolean(gatewayState.hermesProvider?.delegated),
+      gatewayModels: Array.isArray(gatewayState.hermesProvider?.gateway?.models)
+        ? gatewayState.hermesProvider.gateway.models.length
+        : 0,
+      file: gatewayState.hermesProvider?.file || "",
+      model: gatewayState.hermesProvider?.model || "",
+      models: Array.isArray(gatewayState.hermesProvider?.models) ? gatewayState.hermesProvider.models.length : 0,
+    },
+    openclaw: {
+      configured: Boolean(gatewayState.openclawProvider && typeof gatewayState.openclawProvider === "object"),
+      direct: Boolean(gatewayState.openclawProvider?.direct),
+      hybrid: Boolean(gatewayState.openclawProvider?.hybrid),
+      delegated: Boolean(gatewayState.openclawProvider?.delegated),
+      gatewayModels: Array.isArray(gatewayState.openclawProvider?.gateway?.models)
+        ? gatewayState.openclawProvider.gateway.models.length
+        : 0,
+      file: gatewayState.openclawProvider?.file || "",
+      model: gatewayState.openclawProvider?.model || "",
+      models: Array.isArray(gatewayState.openclawProvider?.models) ? gatewayState.openclawProvider.models.length : 0,
+    },
+    pi: {
+      configured: Boolean(gatewayState.piProvider && typeof gatewayState.piProvider === "object"),
+      direct: Boolean(gatewayState.piProvider?.direct),
+      hybrid: Boolean(gatewayState.piProvider?.hybrid),
+      delegated: Boolean(gatewayState.piProvider?.delegated),
+      gatewayModels: Array.isArray(gatewayState.piProvider?.gateway?.models)
+        ? gatewayState.piProvider.gateway.models.length
+        : 0,
+      file: gatewayState.piProvider?.file || "",
+      model: gatewayState.piProvider?.model || "",
+      models: Array.isArray(gatewayState.piProvider?.models) ? gatewayState.piProvider.models.length : 0,
+    },
+  }
+
   const capabilities = {
     antigravityModelsInOtherApps: Boolean(apps.antigravity.cli),
     antigravityDesktopPanel: Boolean(apps.antigravity.desktop || apps.antigravity.ide) && bridges.antigravity,
@@ -249,6 +302,7 @@ export function buildStatus({ env = process.env, configDir: configDirOption } = 
       antigravityGateway: Boolean(antigravityConfig?.gateway?.enabled),
       antigravityModels: Array.isArray(antigravityConfig?.models?.list) ? antigravityConfig.models.list.length : 0,
     },
+    connectors,
     capabilities,
   }
 }
@@ -266,7 +320,7 @@ function describeKind(kind) {
 }
 
 function printStatus(status) {
-  const { cli, apps, bridges, conversations, gateway, capabilities } = status
+  const { cli, apps, bridges, conversations, gateway, connectors, capabilities } = status
   const mark = (value) => (value ? "[OK]" : "[--]")
   console.log(`ATool v${cli.version}${cli.installed ? ` (installed: v${cli.installedVersion} at ${cli.installDir})` : " (not installed)"}`)
   console.log(`Config: ${cli.configDir}`)
@@ -288,6 +342,29 @@ function printStatus(status) {
   console.log("Connections:")
   console.log(`  ${mark(cli.installed)} ATool installed${cli.installed ? ` (v${cli.installedVersion})` : ""}; transport: ${status.transport}`)
   console.log(`  ${mark(status.gateway.configured)} Gateway config${status.gateway.configured ? ` (mode: ${status.gateway.mode || "yours"}${status.gateway.antigravityModels ? `, ${status.gateway.antigravityModels} models for Antigravity` : ""})` : " (not configured; use: atool gateway --help)"}`)
+  const connectorRows = connectors
+    ? [
+        ["Hermes", connectors.hermes],
+        ["OpenClaw", connectors.openclaw],
+        ["Pi", connectors.pi],
+      ]
+    : []
+  const connectedAgents = connectorRows.filter(([, info]) => info.configured).map(([name]) => name)
+  console.log(
+    `  ${mark(connectedAgents.length === connectorRows.length && connectorRows.length > 0)} Agent apps: ${
+      connectorRows
+        .map(([name, info]) => {
+          if (!info.configured) return `${name} no`
+          const mode = info.hybrid
+            ? `hybrid, ${info.models} direct + ${info.gatewayModels} gateway`
+            : info.direct
+              ? `direct, ${info.models} models`
+              : `gateway, ${info.models} models`
+          return `${name} yes (${mode}${info.delegated ? " + delegation" : ""})`
+        })
+        .join(" · ")
+    }${connectedAgents.length === 0 ? " (use: atool connect hermes|openclaw|pi|all)" : ""}`,
+  )
   console.log(`  ${mark(bridges.antigravity && bridges.claude && bridges.codex)} Bridge plugins: Antigravity ${bridges.antigravity ? "yes" : "no"} · Claude Code ${bridges.claude ? "yes" : "no"} · Codex ${bridges.codex ? "yes" : "no"}`)
   console.log(`  ${mark(conversations.links > 0)} Conversations: ${conversations.links} linked, ${conversations.synced} syncing${conversations.syncAll ? " (Sync all ON)" : ""}`)
   console.log("")
@@ -479,9 +556,101 @@ function commandLaunch(args) {
   return fail(`Unknown app "${app}". Use opencode, antigravity, ide, claude, codex, codex-app or agy.`)
 }
 
+const AGENT_CONNECT_TARGETS = ["hermes", "openclaw", "pi"]
+const AGENT_CONNECT_ALIASES = { agents: AGENT_CONNECT_TARGETS, all: AGENT_CONNECT_TARGETS }
+
 function commandConnect(command, args) {
-  if (String(args[0] || "").toLowerCase() !== "codex-app") return fail(`Usage: atool ${command} codex-app`)
-  return runNode(codexAppScript(), [`--${command}`]).code
+  const target = String(args[0] || "").toLowerCase()
+  if (target === "codex-app") return runNode(codexAppScript(), [`--${command}`]).code
+  const expanded =
+    AGENT_CONNECT_ALIASES[target] ||
+    target
+      .split(",")
+      .map((item) => item.trim())
+      .filter(Boolean)
+  if (expanded.length > 0 && expanded.every((app) => AGENT_CONNECT_TARGETS.includes(app))) {
+    const rest = args.slice(1)
+    const direct = rest.includes("--direct")
+    const hybrid = rest.includes("--hybrid")
+    if (direct && hybrid) return fail("Use --direct or --hybrid, not both in one command.")
+    const noStart = rest.includes("--no-start") || rest.includes("--no-serve")
+    const forwarded = rest.filter(
+      (arg) => arg !== "--no-start" && arg !== "--no-serve" && arg !== "--direct" && arg !== "--hybrid",
+    )
+    const env = envWithApps(process.env)
+    if (command === "disconnect") {
+      let code = 0
+      for (const app of expanded) {
+        const result = runGateway([`--remove-${app}`, ...forwarded], env)
+        if (result.code && !code) code = result.code
+      }
+      return code
+    }
+    for (const app of expanded) {
+      const flag = hybrid ? "--hybrid" : direct ? "--direct" : "--configure"
+      const result = runGateway([`${flag}-${app}`, ...forwarded], env)
+      if (result.code) return result.code
+    }
+    if (direct) return 0
+    if (noStart) {
+      console.log("Gateway not started (--no-start). Start it with: atool gateway start")
+      return 0
+    }
+    return runGateway(["--serve-background"], env).code
+  }
+  return fail(`Usage: atool ${command} <hermes|openclaw|pi|all|codex-app>`)
+}
+
+function commandRefresh(args) {
+  const raw = String(args[0] || "all").toLowerCase()
+  const expanded = AGENT_CONNECT_ALIASES[raw] || raw.split(",").map((item) => item.trim()).filter(Boolean)
+  if (expanded.length === 0 || !expanded.every((app) => AGENT_CONNECT_TARGETS.includes(app))) {
+    return fail("Usage: atool refresh [hermes|openclaw|pi|all]")
+  }
+  const env = envWithApps(process.env)
+  for (const app of expanded) {
+    const result = runGateway([`--refresh-${app}`, ...args.slice(1)], env)
+    if (result.code) return result.code
+  }
+  const stateFile = env.ATOOL_OPENCODE_GATEWAY_STATE?.trim()
+    ? path.resolve(env.ATOOL_OPENCODE_GATEWAY_STATE.trim())
+    : path.join(env.HOME || env.USERPROFILE || os.homedir(), ".config", "opencode", "atool-opencode-gateway.json")
+  const state = readJson(stateFile) || {}
+  const usesGateway = expanded.some((app) => {
+    const key = { hermes: "hermesProvider", openclaw: "openclawProvider", pi: "piProvider" }[app]
+    const info = state[key]
+    return Boolean(info && (!info.direct || info.hybrid))
+  })
+  if (usesGateway) {
+    const status = runNode(gatewayScript(), ["--background-status"], { env, capture: true })
+    if (status.code === 0) {
+      if (!/background pid \d+/.test(status.stdout)) {
+        console.log("Gateway is running outside ATool background mode; restart it to load refreshed models.")
+      } else {
+        const stopped = runGateway(["--stop-background"], env)
+        if (stopped.code) return stopped.code
+        const started = runGateway(["--serve-background"], env)
+        if (started.code) return started.code
+        console.log("Background gateway restarted to load the refreshed models.")
+      }
+    }
+  }
+  return 0
+}
+
+function commandUndelegate(args) {
+  const raw = String(args[0] || "all").toLowerCase()
+  const expanded = AGENT_CONNECT_ALIASES[raw] || raw.split(",").map((item) => item.trim()).filter(Boolean)
+  if (expanded.length === 0 || !expanded.every((app) => AGENT_CONNECT_TARGETS.includes(app))) {
+    return fail("Usage: atool undelegate [hermes|openclaw|pi|all]")
+  }
+  const env = envWithApps(process.env)
+  let code = 0
+  for (const app of expanded) {
+    const result = runGateway([`--undelegate-${app}`], env)
+    if (result.code && !code) code = result.code
+  }
+  return code
 }
 
 function commandLogin(args) {
@@ -509,7 +678,7 @@ export async function main(argv = process.argv.slice(2)) {
       return 0
     }
     // These act at once, so asking for help must never run them. The others show their own.
-    const acts = ["install", "update", "upgrade", "rollback", "uninstall", "remove", "link", "status", "info", "doctor", "check", "login", "connect", "disconnect"]
+    const acts = ["install", "update", "upgrade", "rollback", "uninstall", "remove", "link", "status", "info", "doctor", "check", "login", "connect", "disconnect", "refresh", "undelegate"]
     const asked = acts.includes(command) ? args : command === "launch" || command === "run" ? args.slice(0, 1) : []
     if (asked.includes("--help") || asked.includes("-h")) {
       console.log(help)
@@ -524,7 +693,15 @@ export async function main(argv = process.argv.slice(2)) {
     if (command === "doctor" || command === "check") return commandDoctor(args)
     if (command === "launch" || command === "run") return commandLaunch(args)
     if (command === "connect" || command === "disconnect") return commandConnect(command, args)
-    if (command === "gateway") return runGateway(args).code
+    if (command === "refresh") return commandRefresh(args)
+    if (command === "undelegate") return commandUndelegate(args)
+    if (command === "gateway") {
+      const sub = String(args[0] || "").toLowerCase()
+      if (sub === "start") return runGateway(["--serve-background", ...args.slice(1)]).code
+      if (sub === "stop") return runGateway(["--stop-background", ...args.slice(1)]).code
+      if (sub === "status") return runGateway(["--background-status", ...args.slice(1)]).code
+      return runGateway(args).code
+    }
     if (command === "conversations" || command === "conv") return runNode(conversationsScript(), args, { env: envWithApps(process.env) }).code
     if (command === "models") return runGateway(["--visible-models", ...args]).code
     if (command === "login") return commandLogin(args)

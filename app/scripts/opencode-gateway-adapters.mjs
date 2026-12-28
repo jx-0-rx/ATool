@@ -643,6 +643,8 @@ const CHAT_PART_TYPES = new Set(["text", "image_url", "input_audio", "video_url"
 function standardChatMessage(message) {
   if (!isObject(message)) return message
   const { is_error: failed, ...out } = message
+  // OpenAI-compatible upstreams that only know the classic roles reject "developer".
+  if (out.role === "developer") out.role = "system"
   if (Array.isArray(out.content)) {
     const standard = (part) =>
       CHAT_PART_TYPES.has(part?.type) || (part?.type === "file" && (part.file?.file_data || part.file?.file_id) && attachmentText(readPart(part)) === undefined)

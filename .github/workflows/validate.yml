@@ -62,8 +62,12 @@ jobs:
           node --check app/scripts/chatgpt-plan.mjs
           node --check app/scripts/opencode-gateway.mjs
           node --check app/scripts/opencode-gateway-adapters.mjs
+          node --check app/scripts/agent-connectors.mjs
+          node --check app/scripts/atool-mcp.mjs
+          node --check app/provider/antigravity-catalog.mjs
           node --check app/scripts/content-parts.mjs
           node --check .github/scripts/smoke-opencode-gateway.mjs
+          node --check .github/scripts/smoke-agent-connectors.mjs
           node --check .github/scripts/smoke-chatgpt-plan.mjs
           node --check app/scripts/conversations.mjs
           for file in app/scripts/conversations/*.mjs; do node --check "$file"; done
@@ -91,6 +95,9 @@ jobs:
 
       - name: OpenCode gateway smoke test
         run: node .github/scripts/smoke-opencode-gateway.mjs
+
+      - name: Agent connectors (Hermes, OpenClaw, Pi) smoke test
+        run: node .github/scripts/smoke-agent-connectors.mjs
 
       - name: ChatGPT plan smoke test
         run: node .github/scripts/smoke-chatgpt-plan.mjs
@@ -144,6 +151,8 @@ jobs:
             'app/gui/icons/atool.svg',
             'app/provider/provider.mjs',
             'app/provider/provider.ts',
+            'app/provider/antigravity-catalog.ts',
+            'app/provider/antigravity-catalog.mjs',
             'app/provider/direct.ts',
             'app/provider/provider.d.mts',
             'app/src/index.ts',
@@ -155,6 +164,8 @@ jobs:
             'app/scripts/atool-update.mjs',
             'app/scripts/atool-archive.mjs',
             'app/scripts/atool-apps.mjs',
+            'app/scripts/atool-mcp.mjs',
+            'app/scripts/agent-connectors.mjs',
             'app/scripts/atool-bootstrap.mjs',
             'app/scripts/atool-setup.cs',
             'app/scripts/codex-app.mjs',
@@ -194,6 +205,7 @@ jobs:
             'app/scripts/chatgpt-plan.mjs',
             'app/scripts/opencode-gateway.mjs',
             'app/scripts/opencode-gateway-adapters.mjs',
+            'app/scripts/agent-connectors.mjs',
             'app/scripts/content-parts.mjs',
             'app/src/claude-code-delegate.ts',
             'app/src/codex-delegate.ts',

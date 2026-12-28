@@ -153,13 +153,19 @@ export function startPermissionBridge(ctx: any): Promise<PermissionBridgeHandle>
       }
       const port = address.port
       try {
-        fs.mkdirSync(path.dirname(BRIDGE_FILE), { recursive: true })
+        fs.mkdirSync(path.dirname(BRIDGE_FILE), { recursive: true, mode: 0o700 })
         cleanupStaleBridgeFiles(path.dirname(BRIDGE_FILE))
+        fs.rmSync(BRIDGE_FILE, { force: true })
         fs.writeFileSync(
           BRIDGE_FILE,
           JSON.stringify({ port, token, pid: process.pid, updatedAt: Date.now() }),
-          "utf8",
+          { encoding: "utf8", mode: 0o600 },
         )
+        if (process.platform !== "win32") {
+          try {
+            fs.chmodSync(BRIDGE_FILE, 0o600)
+          } catch {}
+        }
       } catch (error) {
         server.close()
         reject(error)

@@ -1,0 +1,1524 @@
+// app/src/acp.ts
+import { spawnSync as spawnSync2 } from "node:child_process";
+import fs3 from "node:fs";
+import os2 from "node:os";
+import path3 from "node:path";
+import { StringDecoder } from "node:string_decoder";
+
+// app/scripts/agy-google-dir.mjs
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+var GATEWAY_ENV_PREFIX = "AGY_LLM_GATEWAY_";
+var RULE_FILES = ["GEMINI.md", "AGENTS.md"];
+function homeDir(env) {
+  return (process.platform === "win32" ? env.USERPROFILE : env.HOME)?.trim() || os.homedir();
+}
+function antigravityConfigPath(env = process.env) {
+  const override = env.ATOOL_ANTIGRAVITY_CONFIG?.trim();
+  return override ? path.resolve(override) : path.join(homeDir(env), ".gemini", "config", "config.json");
+}
+function gatewayStatePath(env) {
+  const override = env.ATOOL_OPENCODE_GATEWAY_STATE?.trim();
+  return override ? path.resolve(override) : path.join(homeDir(env), ".config", "opencode", "atool-opencode-gateway.json");
+}
+function googleDirPath(env) {
+  const override = env.ATOOL_ANTIGRAVITY_GOOGLE_DIR?.trim();
+  return override ? path.resolve(override) : path.join(homeDir(env), ".local", "share", "atool", "antigravity-google");
+}
+function readJson(file) {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(file, "utf8").replace(/^\uFEFF/, ""));
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : void 0;
+  } catch {
+    return void 0;
+  }
+}
+function isOpenCodeUrl(value) {
+  try {
+    const host = new URL(String(value ?? "")).hostname;
+    return host === "opencode.ai" || host.endsWith(".opencode.ai");
+  } catch {
+    return false;
+  }
+}
+function activeGateway(config) {
+  const gateway = config?.gateway;
+  return gateway && typeof gateway === "object" && gateway.enabled === true ? gateway : void 0;
+}
+function isAtoolGateway(gateway, env) {
+  if (isOpenCodeUrl(gateway.url)) return true;
+  const saved = readJson(gatewayStatePath(env)) ?? {};
+  if (saved.mode === "direct" && saved.directUrl && gateway.url === saved.directUrl) return true;
+  return Boolean(saved.token) && gateway.apiKey === saved.token;
+}
+function antigravityModelSource(env = process.env) {
+  const config = readJson(antigravityConfigPath(env));
+  const gateway = activeGateway(config);
+  if (!gateway || isAtoolGateway(gateway, env)) return "google";
+  const list = Array.isArray(config.models?.list) ? config.models.list : [];
+  return JSON.stringify([gateway.url, list.map((model) => model?.modelId)]);
+}
+function writeIfChanged(file, content) {
+  try {
+    if (fs.readFileSync(file).equals(content)) return;
+  } catch {
+  }
+  const temp = `${file}.${process.pid}.${Math.random().toString(36).slice(2, 8)}.tmp`;
+  fs.writeFileSync(temp, content, { mode: 384 });
+  try {
+    fs.renameSync(temp, file);
+  } catch (error) {
+    fs.rmSync(temp, { force: true });
+    throw error;
+  }
+}
+function samePath(left, right) {
+  try {
+    return fs.realpathSync(left) === fs.realpathSync(right);
+  } catch {
+    return false;
+  }
+}
+function linkDirectory(target, link) {
+  let existing;
+  try {
+    existing = fs.lstatSync(link);
+  } catch {
+  }
+  if (existing) {
+    if (samePath(target, link)) return;
+    if (existing.isSymbolicLink()) fs.unlinkSync(link);
+    else fs.rmdirSync(link);
+  }
+  try {
+    fs.symlinkSync(target, link, process.platform === "win32" ? "junction" : "dir");
+  } catch (error) {
+    if (error?.code !== "EEXIST" || !samePath(target, link)) throw error;
+  }
+}
+function googleGeminiDir(env = process.env) {
+  const configFile = antigravityConfigPath(env);
+  const config = readJson(configFile);
+  const gateway = activeGateway(config);
+  if (!gateway || !isAtoolGateway(gateway, env)) return void 0;
+  const sourceConfig = path.dirname(configFile);
+  const source = path.dirname(sourceConfig);
+  const target = googleDirPath(env);
+  const targetConfig = path.join(target, "config");
+  fs.mkdirSync(targetConfig, { recursive: true, mode: 448 });
+  const cliData = path.join(source, "antigravity-cli");
+  fs.mkdirSync(cliData, { recursive: true });
+  linkDirectory(cliData, path.join(target, "antigravity-cli"));
+  for (const entry of fs.readdirSync(sourceConfig, { withFileTypes: true })) {
+    const from = path.join(sourceConfig, entry.name);
+    if (fs.statSync(from, { throwIfNoEntry: false })?.isDirectory()) {
+      try {
+        linkDirectory(from, path.join(targetConfig, entry.name));
+      } catch (error) {
+        if (error?.code !== "ENOTEMPTY" && error?.code !== "EEXIST") throw error;
+      }
+    }
+  }
+  for (const [from, to] of [
+    [path.join(sourceConfig, "mcp_config.json"), path.join(targetConfig, "mcp_config.json")],
+    ...RULE_FILES.map((name) => [path.join(source, name), path.join(target, name)])
+  ]) {
+    if (fs.existsSync(from)) writeIfChanged(to, fs.readFileSync(from));
+    else fs.rmSync(to, { force: true });
+  }
+  const { gateway: _gateway, models: _models, ...rest } = config;
+  writeIfChanged(path.join(targetConfig, "config.json"), Buffer.from(`${JSON.stringify(rest, null, 2)}
+`));
+  return target;
+}
+function googleAgyArgs(env = process.env) {
+  const dir = googleGeminiDir(env);
+  return dir ? ["--gemini_dir", dir] : [];
+}
+function agyProcessCwd(cwd, env = process.env, platform = process.platform) {
+  return platform === "win32" && /^[\\/]{2}/.test(String(cwd ?? "")) ? homeDir(env) : cwd;
+}
+function withoutAtoolGatewayEnv(source, platform = process.platform) {
+  const env = { ...source };
+  if (platform === "win32") {
+    for (const key of Object.keys(env)) if (/^WSL_/i.test(key)) delete env[key];
+  }
+  if (!isOpenCodeUrl(env.AGY_LLM_GATEWAY_URL)) return env;
+  for (const key of Object.keys(env)) if (key.toUpperCase().startsWith(GATEWAY_ENV_PREFIX)) delete env[key];
+  return env;
+}
+
+// app/scripts/windows-shim.mjs
+import { spawn, spawnSync } from "node:child_process";
+import fs2 from "node:fs";
+import path2 from "node:path";
+var WINDOWS = process.platform === "win32";
+function isFile(file) {
+  try {
+    return fs2.statSync(file).isFile();
+  } catch {
+    return false;
+  }
+}
+function pathDirs(env) {
+  const value = env?.PATH ?? env?.Path ?? (WINDOWS ? "" : process.env.PATH ?? "");
+  return String(value || "").split(path2.delimiter).filter(Boolean);
+}
+function locateOnPath(command, env, cwd) {
+  if (!WINDOWS) return command;
+  if (path2.isAbsolute(command) || command.includes("/") || command.includes("\\")) {
+    if (!path2.isAbsolute(command) && cwd) return path2.resolve(cwd, command);
+    return command;
+  }
+  const extensions = path2.extname(command) ? [""] : [".exe", ".com", ".cmd", ".bat", ""];
+  for (const dir of pathDirs(env)) {
+    for (const extension of extensions) {
+      const candidate = path2.join(dir, command + extension);
+      if (isFile(candidate)) return candidate;
+    }
+  }
+  return command;
+}
+function nodeBinary(env) {
+  if (/^node(?:\.exe)?$/i.test(path2.basename(process.execPath))) return process.execPath;
+  const programs = env?.ProgramFiles || process.env.ProgramFiles;
+  const found = [...pathDirs(env), ...pathDirs(process.env), ...programs ? [path2.join(programs, "nodejs")] : []].map((dir) => path2.join(dir, "node.exe")).find(isFile);
+  if (!found) throw new Error("Node.js was not found. Install Node.js 18 or newer, which this program needs to run.");
+  return found;
+}
+function nodeTarget(script, args, env) {
+  return { command: nodeBinary(env), args: [script, ...args] };
+}
+function parseShim(file, args, depth, env) {
+  let text;
+  try {
+    text = fs2.readFileSync(file, "utf8");
+  } catch {
+    return null;
+  }
+  const dir = path2.dirname(file);
+  const candidates = [];
+  const add = (raw) => {
+    const cleaned = String(raw || "").trim().replace(/^["']|["']$/g, "");
+    if (!cleaned) return;
+    const resolved = path2.isAbsolute(cleaned) ? cleaned : path2.resolve(dir, cleaned);
+    if (!candidates.includes(resolved)) candidates.push(resolved);
+  };
+  for (const match of text.matchAll(/(?:%~?dp0%?)[\\/]([^"\r\n]+)/gi)) {
+    add(match[1].replace(/%\*.*$/, "").replace(/%dp0%.*$/i, ""));
+  }
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith(":") || /^@?echo\b/i.test(line)) continue;
+    if (/^(?:set|if|goto|call|exit|endlocal|title)\b/i.test(line)) continue;
+    const quoted = [...line.matchAll(/"([^"]+)"/g)].map((match) => match[1].trim()).filter(Boolean);
+    if (quoted.length >= 2 && /^node(?:\.exe)?$/i.test(path2.basename(quoted[0])) && /\.(?:js|cjs|mjs)$/i.test(quoted[1])) {
+      const script = path2.isAbsolute(quoted[1]) ? quoted[1] : path2.resolve(dir, quoted[1]);
+      if (isFile(script)) return nodeTarget(script, args, env);
+    }
+    const unquoted = /^@?node(?:\.exe)?\s+["']?([^"'\s]+\.(?:js|cjs|mjs))["']?\s+%\*/i.exec(line);
+    if (unquoted) {
+      const script = path2.isAbsolute(unquoted[1]) ? unquoted[1] : path2.resolve(dir, unquoted[1]);
+      if (isFile(script)) return nodeTarget(script, args, env);
+    }
+    if (/%\*|%~/.test(line) && quoted.length > 0) {
+      for (const token of quoted) {
+        const candidate = path2.isAbsolute(token) ? token : path2.resolve(dir, token);
+        if (isFile(candidate) && /\.(?:exe|com|cmd|bat)$/i.test(candidate)) add(candidate);
+      }
+    }
+  }
+  for (const candidate of candidates) {
+    if (!isFile(candidate)) continue;
+    if (/^node\.exe$/i.test(path2.basename(candidate))) continue;
+    if (/\.(?:exe|com)$/i.test(candidate)) return { command: candidate, args };
+    if (/\.(?:js|cjs|mjs)$/i.test(candidate)) return nodeTarget(candidate, args, env);
+    if (/\.(?:cmd|bat)$/i.test(candidate) && depth < 4) {
+      const nested = parseShim(candidate, args, depth + 1, env);
+      if (nested) return nested;
+    }
+  }
+  return null;
+}
+function resolveSpawnTarget(command, args = [], options = {}) {
+  if (!WINDOWS) return { command, args };
+  const env = options.env ?? process.env;
+  let file = String(command);
+  file = locateOnPath(file, env, options.cwd);
+  if (!/\.(?:cmd|bat)$/i.test(file)) return { command: file, args };
+  if (!isFile(file)) return { command: file, args };
+  const target = parseShim(file, args, 0, env);
+  if (target) return target;
+  throw new Error(
+    `Cannot start "${file}" safely: ATool could not resolve the batch file to an executable or Node script. Set ATOOL_CODEX_BIN / ATOOL_CLAUDE_BIN / ATOOL_OPENCODE_BIN / AGY_BIN to the real executable instead.`
+  );
+}
+function spawnPortable(command, args = [], options = {}) {
+  const target = resolveSpawnTarget(command, args, options);
+  return spawn(target.command, target.args, options);
+}
+
+// app/src/acp.ts
+var AgyNotFoundError = class extends Error {
+  constructor(binary) {
+    super(
+      `Antigravity CLI ("${binary}") was not found. Install Antigravity CLI, sign in with "agy", and make sure "agy" is on PATH (or set AGY_BIN).`
+    );
+    this.name = "AgyNotFoundError";
+  }
+};
+function isExecutableFile(filePath) {
+  try {
+    const stat = fs3.statSync(filePath);
+    if (!stat.isFile()) return false;
+    fs3.accessSync(filePath, process.platform === "win32" ? fs3.constants.F_OK : fs3.constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+function resolveAgyBinary(options) {
+  const env = options?.env ?? process.env;
+  const configured = options?.command?.trim() || env.AGY_BIN?.trim();
+  if (configured) return configured;
+  const names = process.platform === "win32" ? ["agy.exe", "agy.cmd", "agy"] : ["agy"];
+  const pathValue = env.PATH ?? env.Path ?? "";
+  const dirs = pathValue.split(path3.delimiter).filter(Boolean);
+  for (const dir of dirs) {
+    for (const name of names) {
+      const candidate = path3.join(dir, name);
+      if (isExecutableFile(candidate)) return candidate;
+    }
+  }
+  const home = env.HOME || env.USERPROFILE || os2.homedir();
+  const localAppData = env.LOCALAPPDATA || (home ? path3.join(home, "AppData", "Local") : void 0);
+  const fallbacks = process.platform === "win32" ? [
+    ...localAppData ? [path3.join(localAppData, "agy", "bin", "agy.exe")] : [],
+    ...localAppData ? [path3.join(localAppData, "Programs", "Antigravity", "bin", "agy.exe")] : [],
+    ...home ? [path3.join(home, ".local", "bin", "agy.exe")] : []
+  ] : [
+    ...home ? [path3.join(home, ".local", "bin", "agy"), path3.join(home, "bin", "agy")] : [],
+    "/opt/homebrew/bin/agy",
+    "/usr/local/bin/agy",
+    "/opt/Antigravity/bin/agy",
+    "/usr/bin/agy"
+  ];
+  for (const candidate of fallbacks) {
+    if (isExecutableFile(candidate)) return candidate;
+  }
+  return "agy";
+}
+var OAUTH_COLLIDING_ENV_KEYS = ["GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_APPLICATION_CREDENTIALS"];
+function buildAgyEnv(source = process.env) {
+  const env = withoutAtoolGatewayEnv(source);
+  if (process.platform === "win32") {
+    const doomed = new Set(OAUTH_COLLIDING_ENV_KEYS.map((key) => key.toLowerCase()));
+    for (const key of Object.keys(env)) {
+      if (doomed.has(key.toLowerCase())) delete env[key];
+    }
+  } else {
+    for (const key of OAUTH_COLLIDING_ENV_KEYS) delete env[key];
+  }
+  return env;
+}
+var MAX_STDOUT_BUFFER_BYTES = 32 * 1024 * 1024;
+var MAX_STDERR_LINES = 100;
+var AcpProcess = class {
+  proc;
+  binary;
+  options;
+  nextId = 1;
+  pending = /* @__PURE__ */ new Map();
+  decoder = new StringDecoder("utf8");
+  stderrDecoder = new StringDecoder("utf8");
+  buffer = "";
+  stderrLines = [];
+  closed = false;
+  exitNotified = false;
+  disposed = false;
+  constructor(options) {
+    this.options = options;
+    this.binary = options.binary ?? resolveAgyBinary();
+    const args = [
+      ...options.launcherArgs ?? [],
+      "acp",
+      "--stdio",
+      "--process-per-session",
+      "--disable-telemetry",
+      ...options.extraArgs ?? []
+    ];
+    this.proc = spawnPortable(this.binary, args, {
+      cwd: agyProcessCwd(options.cwd),
+      env: options.env ?? buildAgyEnv(),
+      stdio: ["pipe", "pipe", "pipe"],
+      windowsHide: true
+    });
+    this.proc.stdin.on("error", (error) => {
+      this.closed = true;
+      this.failAllPending(error instanceof Error ? error : new Error(String(error)));
+    });
+    this.proc.stdout.on("error", () => {
+    });
+    this.proc.stderr.on("error", () => {
+    });
+    this.proc.stdout.on("data", (chunk) => {
+      this.buffer += this.decoder.write(chunk);
+      if (this.buffer.length > MAX_STDOUT_BUFFER_BYTES) {
+        this.failAllPending(new Error("agy acp output exceeded the buffer limit"));
+        this.killImmediate();
+        return;
+      }
+      let nl;
+      while ((nl = this.buffer.indexOf("\n")) !== -1) {
+        const line = this.buffer.slice(0, nl).trim();
+        this.buffer = this.buffer.slice(nl + 1);
+        if (line) this.handleLine(line);
+      }
+    });
+    this.proc.stderr.on("data", (chunk) => {
+      const text = this.stderrDecoder.write(chunk);
+      for (const line of text.split(/\r?\n/)) {
+        if (!line.trim()) continue;
+        this.stderrLines.push(line);
+        if (this.stderrLines.length > MAX_STDERR_LINES) this.stderrLines.shift();
+      }
+    });
+    this.proc.on("error", (error) => {
+      this.closed = true;
+      const wrapped = error?.code === "ENOENT" ? new AgyNotFoundError(this.binary) : error instanceof Error ? error : new Error(String(error));
+      this.failAllPending(wrapped);
+      this.notifyExit(null, null, this.stderrLines.join("\n"));
+    });
+    this.proc.on("exit", (code, signal) => {
+      this.closed = true;
+      const tail = this.stderrLines.join("\n");
+      this.failAllPending(
+        new Error(`agy acp exited unexpectedly (code=${code}, signal=${signal})${tail ? `
+${tail}` : ""}`)
+      );
+      this.notifyExit(code, signal, tail);
+    });
+  }
+  get isClosed() {
+    return this.closed || this.disposed;
+  }
+  notifyExit(code, signal, stderrTail) {
+    if (this.exitNotified) return;
+    this.exitNotified = true;
+    this.options.onExit?.(code, signal, stderrTail);
+  }
+  failAllPending(error) {
+    for (const [id, entry] of this.pending) {
+      if (entry.timer) clearTimeout(entry.timer);
+      entry.cleanupAbort?.();
+      this.pending.delete(id);
+      entry.reject(error);
+    }
+  }
+  handleLine(line) {
+    let msg;
+    try {
+      msg = JSON.parse(line);
+    } catch {
+      this.options.onLog?.("warn", "Invalid JSON line from agy acp", { line: line.slice(0, 300) });
+      return;
+    }
+    if (!msg || typeof msg !== "object") return;
+    if (msg.id !== void 0 && msg.method === void 0) {
+      const entry = this.pending.get(Number(msg.id));
+      if (!entry) return;
+      if (entry.timer) clearTimeout(entry.timer);
+      entry.cleanupAbort?.();
+      this.pending.delete(Number(msg.id));
+      if (msg.error) {
+        const message = typeof msg.error?.message === "string" ? msg.error.message : JSON.stringify(msg.error);
+        const error = new Error(
+          `${message}${msg.error?.code !== void 0 ? ` (ACP code ${msg.error.code})` : ""}`
+        );
+        error.acpCode = msg.error?.code;
+        error.acpData = msg.error?.data;
+        entry.reject(error);
+      } else {
+        entry.resolve(msg.result);
+      }
+      return;
+    }
+    if (msg.id !== void 0 && typeof msg.method === "string") {
+      void this.handleServerRequest(msg.id, msg.method, msg.params);
+      return;
+    }
+    if (msg.method === "session/update" && msg.params?.update) {
+      const sessionId = String(msg.params.sessionId ?? "");
+      this.options.onUpdate?.(sessionId, msg.params.update);
+    }
+  }
+  async handleServerRequest(id, method, params) {
+    if (method === "session/request_permission") {
+      let outcome = { outcome: "cancelled" };
+      try {
+        if (this.options.onPermission) {
+          outcome = await this.options.onPermission(params);
+        }
+      } catch (error) {
+        this.options.onLog?.("warn", "Permission handler failed", {
+          error: error instanceof Error ? error.message : String(error)
+        });
+      }
+      this.write({ jsonrpc: "2.0", id, result: { outcome } });
+      return;
+    }
+    try {
+      const payload = params ?? {};
+      if (method === "fs/read_text_file" && this.options.onReadTextFile) {
+        const result = await this.options.onReadTextFile(payload);
+        this.write({ jsonrpc: "2.0", id, result: { content: String(result?.content ?? "") } });
+        return;
+      }
+      if (method === "fs/write_text_file" && this.options.onWriteTextFile) {
+        await this.options.onWriteTextFile(payload);
+        this.write({ jsonrpc: "2.0", id, result: {} });
+        return;
+      }
+      if (method === "terminal/create" && this.options.onTerminalCreate) {
+        const result = await this.options.onTerminalCreate(payload);
+        this.write({ jsonrpc: "2.0", id, result: { terminalId: String(result?.terminalId ?? "") } });
+        return;
+      }
+      if (method === "terminal/output" && this.options.onTerminalOutput) {
+        const result = await this.options.onTerminalOutput(payload);
+        this.write({ jsonrpc: "2.0", id, result });
+        return;
+      }
+      if (method === "terminal/wait_for_exit" && this.options.onTerminalWaitForExit) {
+        const result = await this.options.onTerminalWaitForExit(payload);
+        this.write({ jsonrpc: "2.0", id, result });
+        return;
+      }
+      if (method === "terminal/kill" && this.options.onTerminalKill) {
+        await this.options.onTerminalKill(payload);
+        this.write({ jsonrpc: "2.0", id, result: {} });
+        return;
+      }
+      if (method === "terminal/release" && this.options.onTerminalRelease) {
+        await this.options.onTerminalRelease(payload);
+        this.write({ jsonrpc: "2.0", id, result: {} });
+        return;
+      }
+    } catch (error) {
+      this.options.onLog?.("warn", "ACP client method failed", {
+        method,
+        error: error instanceof Error ? error.message : String(error)
+      });
+      this.write({
+        jsonrpc: "2.0",
+        id,
+        error: { code: -32603, message: error instanceof Error ? error.message : String(error) }
+      });
+      return;
+    }
+    this.write({
+      jsonrpc: "2.0",
+      id,
+      error: { code: -32601, message: `Unsupported client method: ${method}` }
+    });
+  }
+  write(payload) {
+    if (this.isClosed) return false;
+    if (!this.proc.stdin.writable || this.proc.stdin.destroyed) {
+      return false;
+    }
+    try {
+      this.proc.stdin.write(`${JSON.stringify(payload)}
+`);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  request(method, params, options) {
+    if (this.isClosed) {
+      return Promise.reject(new Error(`Cannot call ${method}: the agy acp process is closed`));
+    }
+    if (options?.signal?.aborted) {
+      return Promise.reject(new Error(`ACP request ${method} cancelled`));
+    }
+    const id = this.nextId++;
+    return new Promise((resolve, reject) => {
+      let timer;
+      let cleanupAbort;
+      const timeoutMs = options?.timeoutMs ?? 3e4;
+      if (timeoutMs > 0) {
+        timer = setTimeout(() => {
+          if (!this.pending.has(id)) return;
+          this.pending.delete(id);
+          cleanupAbort?.();
+          reject(new Error(`ACP request ${method} timed out (${timeoutMs} ms)`));
+        }, timeoutMs);
+      }
+      const signal = options?.signal;
+      if (signal) {
+        const onAbort = () => {
+          if (!this.pending.has(id)) return;
+          if (timer) clearTimeout(timer);
+          this.pending.delete(id);
+          reject(new Error(`ACP request ${method} cancelled`));
+        };
+        signal.addEventListener("abort", onAbort, { once: true });
+        cleanupAbort = () => signal.removeEventListener("abort", onAbort);
+      }
+      this.pending.set(id, { resolve, reject, timer, cleanupAbort });
+      const ok = this.write({ jsonrpc: "2.0", id, method, params });
+      if (!ok) {
+        if (timer) clearTimeout(timer);
+        cleanupAbort?.();
+        this.pending.delete(id);
+        reject(new Error(`Could not send ACP request "${method}": the agy acp process is not accepting input`));
+      }
+    });
+  }
+  notify(method, params) {
+    this.write({ jsonrpc: "2.0", method, params });
+  }
+  initialize() {
+    const clientCapabilities = {};
+    const fsCapabilities = {};
+    if (this.options.onReadTextFile) fsCapabilities.readTextFile = true;
+    if (this.options.onWriteTextFile) fsCapabilities.writeTextFile = true;
+    if (Object.keys(fsCapabilities).length > 0) clientCapabilities.fs = fsCapabilities;
+    if (this.options.onTerminalCreate && this.options.onTerminalOutput && this.options.onTerminalWaitForExit && this.options.onTerminalKill && this.options.onTerminalRelease) {
+      clientCapabilities.terminal = true;
+    }
+    return this.request("initialize", {
+      protocolVersion: 1,
+      clientCapabilities,
+      clientInfo: { name: "opencode-antigravity-local", version: "0.1.0" }
+    });
+  }
+  async authenticate(methodId = "oauth-personal") {
+    try {
+      return await this.request("authenticate", { methodId }, { timeoutMs: 15e3 });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (/Method not found|Unsupported client method|-32601/i.test(message)) return void 0;
+      if (/already (authenticated|logged in|signed in)/i.test(message)) return void 0;
+      throw error;
+    }
+  }
+  sessionParams(cwd, mcpServers, meta) {
+    const params = { cwd, mcpServers: [...mcpServers] };
+    if (meta && Object.keys(meta).length > 0) params._meta = meta;
+    return params;
+  }
+  newSession(cwd, mcpServers = [], meta) {
+    return this.request("session/new", this.sessionParams(cwd, mcpServers, meta), { timeoutMs: 3e4 });
+  }
+  resumeSession(sessionId, cwd, mcpServers = [], meta) {
+    return this.request(
+      "session/resume",
+      { sessionId, ...this.sessionParams(cwd, mcpServers, meta) },
+      { timeoutMs: 2e4 }
+    );
+  }
+  closeSession(sessionId) {
+    return this.request("session/close", { sessionId }, { timeoutMs: 1e4 });
+  }
+  setConfigOption(sessionId, configId, value) {
+    return this.request("session/set_config_option", { sessionId, configId, value }, { timeoutMs: 1e4 });
+  }
+  setMode(sessionId, modeId) {
+    return this.request("session/set_mode", { sessionId, modeId }, { timeoutMs: 1e4 });
+  }
+  prompt(sessionId, prompt, signal) {
+    return this.request("session/prompt", { sessionId, prompt: [...prompt] }, { timeoutMs: 0, signal });
+  }
+  cancel(sessionId) {
+    this.notify("session/cancel", { sessionId });
+  }
+  killImmediate() {
+    if (this.proc.exitCode !== null || this.proc.signalCode !== null) return;
+    const pid = this.proc.pid;
+    if (pid !== void 0 && process.platform === "win32") {
+      try {
+        spawnSync2("taskkill", ["/PID", String(pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
+      } catch {
+      }
+    }
+    try {
+      this.proc.kill("SIGKILL");
+    } catch {
+    }
+  }
+  async dispose() {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.closed = true;
+    this.failAllPending(new Error("agy acp process closed by the plugin"));
+    try {
+      this.proc.stdin.end();
+    } catch {
+    }
+    const pid = this.proc.pid;
+    if (pid !== void 0 && process.platform === "win32") {
+      try {
+        spawnSync2("taskkill", ["/PID", String(pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
+      } catch {
+      }
+    }
+    try {
+      this.proc.kill();
+    } catch {
+    }
+    for (const stream of [this.proc.stdin, this.proc.stdout, this.proc.stderr]) {
+      try {
+        ;
+        stream.destroy?.();
+      } catch {
+      }
+    }
+  }
+};
+var DEFAULT_THOUGHT_ORDER = ["low", "medium", "high", "xhigh"];
+function buildCatalog(sessionResult) {
+  const availableModels = sessionResult?.models?.availableModels ?? [];
+  const configOptions = sessionResult?.configOptions ?? [];
+  const modelOpt = configOptions.find((option) => option?.id === "model");
+  const thoughtOpt = configOptions.find((option) => option?.id === "thought_level");
+  const thoughtOrder = Array.isArray(thoughtOpt?.options) && thoughtOpt.options.length > 0 ? thoughtOpt.options.map((option) => String(option.value)).filter(Boolean) : DEFAULT_THOUGHT_ORDER;
+  const baseList = Array.isArray(modelOpt?.options) ? modelOpt.options.filter((option) => option && option.value).map((option) => ({ value: String(option.value), name: String(option.name ?? option.value) })) : [];
+  const availableIds = new Set(
+    availableModels.map((item) => String(item?.modelId ?? "")).filter(Boolean)
+  );
+  if (baseList.length === 0) {
+    const seen = /* @__PURE__ */ new Set();
+    const models = [];
+    for (const item of availableModels) {
+      const modelId = String(item?.modelId ?? "");
+      if (!modelId || seen.has(modelId)) continue;
+      seen.add(modelId);
+      models.push({
+        id: modelId,
+        name: String(item?.name ?? modelId).replace(/\s*\(ACP\)\s*$/i, "").trim() || modelId,
+        family: modelId,
+        variants: [],
+        apiModelId: modelId
+      });
+    }
+    return models;
+  }
+  const baseIds = new Set(baseList.map((base) => base.value));
+  const catalog = baseList.map((base) => {
+    const variants = [];
+    const variantModelIds = {};
+    for (const level of thoughtOrder) {
+      const candidate = `${base.value}-${level}`;
+      if (availableIds.has(candidate) && !baseIds.has(candidate) && !variants.includes(level)) {
+        variants.push(level);
+        variantModelIds[level] = candidate;
+      }
+    }
+    const prefix = `${base.value}-`;
+    for (const availableId of availableIds) {
+      if (!availableId.startsWith(prefix) || baseIds.has(availableId)) continue;
+      const suffix = availableId.slice(prefix.length);
+      if (!suffix || suffix.includes("-") || variants.includes(suffix)) continue;
+      variants.push(suffix);
+      variantModelIds[suffix] = availableId;
+    }
+    const defaultVariant = variants.includes("medium") ? "medium" : variants.includes("high") ? "high" : variants[0];
+    return {
+      id: base.value,
+      name: base.name.replace(/\s*\(ACP\)\s*$/i, "").trim() || base.value,
+      family: base.value,
+      variants,
+      ...Object.keys(variantModelIds).length > 0 ? { variantModelIds } : {},
+      ...variants.length === 0 ? { apiModelId: base.value } : {},
+      ...defaultVariant ? { defaultVariant } : {}
+    };
+  });
+  for (const item of availableModels) {
+    const modelId = String(item?.modelId ?? "");
+    if (!modelId || baseIds.has(modelId)) continue;
+    const alreadyGrouped = catalog.some(
+      (model) => model.apiModelId === modelId || model.variants.some(
+        (level) => (model.variantModelIds?.[level] ?? `${model.id}-${level}`) === modelId
+      )
+    );
+    if (alreadyGrouped) continue;
+    catalog.push({
+      id: modelId,
+      name: String(item?.name ?? modelId).replace(/\s*\(ACP\)\s*$/i, "").trim() || modelId,
+      family: modelId,
+      variants: [],
+      apiModelId: modelId
+    });
+  }
+  return catalog;
+}
+async function discoverModels(options) {
+  const proc = new AcpProcess({
+    cwd: options.cwd,
+    binary: options.binary,
+    env: options.env,
+    launcherArgs: options.launcherArgs,
+    // Discover the Google account's models even while the Antigravity app is on
+    // ATool's OpenCode gateway.
+    extraArgs: googleAgyArgs(options.env)
+  });
+  try {
+    await proc.initialize();
+    const auth = await proc.authenticate("oauth-personal");
+    const session = await proc.newSession(options.cwd, []);
+    const models = buildCatalog(session);
+    const tier = auth?._meta?.antigravity?.tier?.name;
+    return { models, ...typeof tier === "string" ? { tier } : {} };
+  } finally {
+    await proc.dispose();
+  }
+}
+
+// app/src/model-catalog-api.ts
+import fs7 from "node:fs";
+
+// app/src/agy-auth.ts
+import { execFile } from "node:child_process";
+import fs4 from "node:fs";
+import path4 from "node:path";
+import { promisify } from "node:util";
+var execFileAsync = promisify(execFile);
+var CREDENTIAL_TARGET = "gemini:antigravity-unified";
+var OAUTH_CLIENT_ID = process.env.ATOOL_ANTIGRAVITY_OAUTH_CLIENT_ID?.trim() || "884354919052-36trc1jjb3tguiac32ov6cod268c5blh.apps.googleusercontent.com";
+var OAUTH_CLIENT_SECRET = process.env.ATOOL_ANTIGRAVITY_OAUTH_CLIENT_SECRET?.trim() || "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";
+var OAUTH_TOKEN_URL = "https://oauth2.googleapis.com/token";
+var TOKEN_REFRESH_MARGIN_MS = 2 * 60 * 1e3;
+function isRecord(value) {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+var POWERSHELL_READ_CREDENTIAL = String.raw`
+$ErrorActionPreference = "Stop"
+Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+public static class OpenCodeAgyCredential {
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+  public struct CREDENTIAL {
+    public uint Flags;
+    public uint Type;
+    public string TargetName;
+    public string Comment;
+    public System.Runtime.InteropServices.ComTypes.FILETIME LastWritten;
+    public uint CredentialBlobSize;
+    public IntPtr CredentialBlob;
+    public uint Persist;
+    public uint AttributeCount;
+    public IntPtr Attributes;
+    public string TargetAlias;
+    public string UserName;
+  }
+  [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode, EntryPoint = "CredReadW")]
+  public static extern bool CredRead(string target, uint type, uint flags, out IntPtr credential);
+  [DllImport("advapi32.dll", SetLastError = true)]
+  public static extern void CredFree(IntPtr buffer);
+  public static string Read(string target) {
+    IntPtr pointer;
+    if (!CredRead(target, 1, 0, out pointer)) return "";
+    try {
+      CREDENTIAL credential = (CREDENTIAL)Marshal.PtrToStructure(pointer, typeof(CREDENTIAL));
+      byte[] bytes = new byte[credential.CredentialBlobSize];
+      if (bytes.Length > 0) Marshal.Copy(credential.CredentialBlob, bytes, 0, bytes.Length);
+      return Convert.ToBase64String(bytes);
+    } finally {
+      CredFree(pointer);
+    }
+  }
+}
+"@
+[Console]::Out.Write([OpenCodeAgyCredential]::Read("gemini:antigravity-unified"))
+`;
+function resolveWindowsPowerShell() {
+  const systemRoot = process.env.SystemRoot ?? "C:\\Windows";
+  const candidates = [
+    path4.join(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
+    path4.join(process.env.ProgramFiles ?? "C:\\Program Files", "PowerShell", "7", "pwsh.exe"),
+    "powershell.exe",
+    "pwsh"
+  ];
+  for (const candidate of candidates) {
+    if (candidate === "powershell.exe" || candidate === "pwsh") return candidate;
+    try {
+      if (fs4.statSync(candidate).isFile()) return candidate;
+    } catch {
+    }
+  }
+  return "powershell.exe";
+}
+function decodeJwtExpiry(token) {
+  if (!token) return void 0;
+  const parts = token.split(".");
+  if (parts.length < 2) return void 0;
+  try {
+    const payload = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8"));
+    return typeof payload?.exp === "number" ? payload.exp * 1e3 : void 0;
+  } catch {
+    return void 0;
+  }
+}
+function parseExpiry(value, accessToken) {
+  let expiresAt = Number.NaN;
+  if (typeof value === "number" && Number.isFinite(value)) expiresAt = value < 1e12 ? value * 1e3 : value;
+  else if (typeof value === "string" && value.trim()) {
+    expiresAt = Date.parse(value);
+    if (!Number.isFinite(expiresAt)) {
+      expiresAt = Date.parse(value.replace(/(\.\d{3})\d+/, "$1"));
+    }
+  }
+  if (Number.isFinite(expiresAt)) return expiresAt;
+  return decodeJwtExpiry(accessToken) ?? 0;
+}
+function parseAntigravityCredential(raw) {
+  const parsed = JSON.parse(raw.replace(/^\uFEFF/, "").replace(/\u0000+$/g, "").trim());
+  const token = isRecord(parsed?.token) ? parsed.token : parsed;
+  const accessToken = typeof token?.access_token === "string" ? token.access_token : typeof token?.accessToken === "string" ? token.accessToken : void 0;
+  const refreshToken = typeof token?.refresh_token === "string" ? token.refresh_token : typeof token?.refreshToken === "string" ? token.refreshToken : void 0;
+  const expiresAt = parseExpiry(token?.expiry ?? token?.expires_at ?? token?.expiresAt, accessToken);
+  const email = typeof parsed?.id_token_email === "string" ? parsed.id_token_email : typeof parsed?.email === "string" ? parsed.email : void 0;
+  if (!accessToken && !refreshToken) throw new Error("The Antigravity credential does not contain OAuth tokens.");
+  return { accessToken, refreshToken, expiresAt, ...email ? { email } : {} };
+}
+async function readMacCredential() {
+  const result = await execFileAsync(
+    "security",
+    ["find-generic-password", "-s", CREDENTIAL_TARGET, "-w"],
+    { timeout: 1e4, maxBuffer: 1024 * 1024, encoding: "utf8" }
+  );
+  return String(result.stdout ?? "").trim();
+}
+async function readLinuxCredential() {
+  const attempts = [
+    ["lookup", "service", CREDENTIAL_TARGET],
+    ["lookup", "target", CREDENTIAL_TARGET]
+  ];
+  let lastError;
+  for (const args of attempts) {
+    try {
+      const result = await execFileAsync("secret-tool", args, {
+        timeout: 1e4,
+        maxBuffer: 1024 * 1024,
+        encoding: "utf8"
+      });
+      const value = String(result.stdout ?? "").trim();
+      if (value) return value;
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  throw lastError ?? new Error("secret-tool did not return a credential");
+}
+async function readAntigravityCredential() {
+  const envJson = process.env.ANTIGRAVITY_CREDENTIAL_JSON?.trim();
+  if (envJson) return parseAntigravityCredential(envJson);
+  let raw = "";
+  if (process.platform === "win32") {
+    const powershell = resolveWindowsPowerShell();
+    let stdout = "";
+    try {
+      const result = await execFileAsync(
+        powershell,
+        ["-NoProfile", "-NonInteractive", "-Command", POWERSHELL_READ_CREDENTIAL],
+        { windowsHide: true, timeout: 2e4, maxBuffer: 2 * 1024 * 1024, encoding: "utf8" }
+      );
+      stdout = String(result.stdout ?? "").trim();
+    } catch (error) {
+      throw new Error(
+        `Could not read the Antigravity credential (${error instanceof Error ? error.message : String(error)}).`
+      );
+    }
+    if (!stdout) {
+      throw new Error(
+        "The `gemini:antigravity-unified` credential was not found. Sign in with `agy login` and try again."
+      );
+    }
+    raw = Buffer.from(stdout, "base64").toString("utf8");
+  } else if (process.platform === "darwin") {
+    try {
+      raw = await readMacCredential();
+    } catch (error) {
+      throw new Error(
+        `Could not read the Antigravity credential from Keychain (${error instanceof Error ? error.message : String(error)}). Sign in with \`agy login\` or set ANTIGRAVITY_CREDENTIAL_JSON.`
+      );
+    }
+  } else {
+    try {
+      raw = await readLinuxCredential();
+    } catch (error) {
+      throw new Error(
+        `Could not read the Antigravity credential from secret-tool (${error instanceof Error ? error.message : String(error)}). Install libsecret-tools (secret-tool) and sign in with \`agy login\`, or set ANTIGRAVITY_CREDENTIAL_JSON.`
+      );
+    }
+  }
+  if (!raw.trim()) {
+    throw new Error(
+      "The Antigravity credential was not found. Sign in with `agy login` or set ANTIGRAVITY_CREDENTIAL_JSON."
+    );
+  }
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith("{") && /^[A-Za-z0-9+/=\r\n]+$/.test(trimmed)) {
+    try {
+      const decoded = Buffer.from(trimmed, "base64").toString("utf8").trim();
+      if (decoded.startsWith("{")) raw = decoded;
+    } catch {
+    }
+  }
+  return parseAntigravityCredential(raw);
+}
+var DirectTokenProvider = class {
+  readCredential;
+  fetchFn;
+  now;
+  cached;
+  reading;
+  refreshing;
+  constructor(options = {}) {
+    this.readCredential = options.readCredential ?? readAntigravityCredential;
+    this.fetchFn = options.fetch ?? globalThis.fetch.bind(globalThis);
+    this.now = options.now ?? (() => Date.now());
+  }
+  async loadCredential() {
+    if (!this.reading) {
+      this.reading = this.readCredential().finally(() => {
+        this.reading = void 0;
+      });
+    }
+    return this.reading;
+  }
+  async refreshToken(credential) {
+    const refreshToken = credential.refreshToken ?? this.cached?.refreshToken;
+    if (!refreshToken) throw new Error("The Antigravity credential does not have a refresh_token.");
+    if (!this.refreshing) {
+      this.refreshing = (async () => {
+        const response = await this.fetchFn(OAUTH_TOKEN_URL, {
+          method: "POST",
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          body: new URLSearchParams({
+            client_id: OAUTH_CLIENT_ID,
+            client_secret: OAUTH_CLIENT_SECRET,
+            refresh_token: refreshToken,
+            grant_type: "refresh_token"
+          }).toString()
+        });
+        const text = await response.text();
+        let parsed;
+        try {
+          parsed = JSON.parse(text);
+        } catch {
+          parsed = void 0;
+        }
+        if (!response.ok || typeof parsed?.access_token !== "string") {
+          const detail = parsed?.error_description ?? parsed?.error ?? text.slice(0, 300);
+          throw new Error(`Could not refresh the Antigravity OAuth token (${response.status}): ${detail}`);
+        }
+        const expiresIn = typeof parsed.expires_in === "number" ? parsed.expires_in : 3600;
+        return {
+          accessToken: parsed.access_token,
+          expiresAt: this.now() + expiresIn * 1e3,
+          ...typeof parsed.refresh_token === "string" ? { refreshToken: parsed.refresh_token } : {}
+        };
+      })().finally(() => {
+        this.refreshing = void 0;
+      });
+    }
+    const refreshed = await this.refreshing;
+    this.cached = { ...refreshed, refreshToken: refreshed.refreshToken ?? refreshToken };
+    return refreshed;
+  }
+  async getAccessToken(forceRefresh = false) {
+    const now = this.now();
+    if (!forceRefresh && this.cached?.accessToken && this.cached.expiresAt > now + TOKEN_REFRESH_MARGIN_MS) {
+      return this.cached.accessToken;
+    }
+    let credential = await this.loadCredential();
+    if (!forceRefresh && credential.accessToken && credential.expiresAt > now + TOKEN_REFRESH_MARGIN_MS) {
+      this.cached = {
+        accessToken: credential.accessToken,
+        expiresAt: credential.expiresAt,
+        ...credential.refreshToken ? { refreshToken: credential.refreshToken } : {}
+      };
+      return credential.accessToken;
+    }
+    try {
+      const refreshed = await this.refreshToken(credential);
+      return refreshed.accessToken;
+    } catch (error) {
+      if (credential.accessToken && credential.expiresAt > now + 5e3) {
+        this.cached = {
+          accessToken: credential.accessToken,
+          expiresAt: credential.expiresAt,
+          ...credential.refreshToken ? { refreshToken: credential.refreshToken } : {}
+        };
+        return credential.accessToken;
+      }
+      try {
+        credential = await this.loadCredential();
+        if (credential.accessToken && credential.expiresAt > this.now() + 5e3) {
+          this.cached = {
+            accessToken: credential.accessToken,
+            expiresAt: credential.expiresAt,
+            ...credential.refreshToken ? { refreshToken: credential.refreshToken } : {}
+          };
+          return credential.accessToken;
+        }
+        const refreshed = await this.refreshToken(credential);
+        return refreshed.accessToken;
+      } catch {
+        throw new Error(
+          `Could not refresh the Antigravity OAuth token: ${error instanceof Error ? error.message : String(error)}. Sign in again with \`agy login\`.`
+        );
+      }
+    }
+  }
+};
+
+// app/src/agy-version.ts
+import { spawn as spawn3 } from "node:child_process";
+import fs5 from "node:fs";
+var AGY_USER_AGENT_FALLBACK_VERSION = "1.6.1";
+var AGY_USER_AGENT_CLIENT_BUILD = "1048171266";
+var DEFAULT_TIMEOUT_MS = 5e3;
+var DEFAULT_CACHE_TTL_MS = 3e4;
+var MAX_VERSION_OUTPUT_CHARS = 2048;
+var buildCache = /* @__PURE__ */ new Map();
+var inflight = /* @__PURE__ */ new Map();
+function parseAgyVersion(output) {
+  const text = String(output ?? "");
+  const match = /(?:^|[^\d.])v?(\d+\.\d+(?:\.\d+)?(?:[-+][0-9A-Za-z.-]+)?)(?![\d.])/m.exec(text);
+  return match ? match[1] : void 0;
+}
+function buildAgyCliUserAgent(version, options = {}) {
+  const osType = options.osType ?? (process.platform === "win32" ? "windows" : process.platform === "darwin" ? "darwin" : "linux");
+  const arch = options.arch ?? (process.arch === "arm64" ? "arm64" : "amd64");
+  const detected = typeof version === "string" ? version.trim().replace(/^v/i, "") : "";
+  const cliVersion = detected || AGY_USER_AGENT_FALLBACK_VERSION;
+  const clientBuild = options.clientBuild ?? AGY_USER_AGENT_CLIENT_BUILD;
+  return `antigravity/cli/${cliVersion} (aidev_client; os_type=${osType}; arch=${arch}; cl=${clientBuild}; auth_method=consumer; datacollection_opt_in=false; host_path=capture/1.0)`;
+}
+function cacheKeyFor(binary) {
+  try {
+    const stat = fs5.statSync(binary);
+    return `${binary}|${stat.mtimeMs}|${stat.size}`;
+  } catch {
+    return binary;
+  }
+}
+function runAgyVersion(binary, env, timeoutMs) {
+  return new Promise((resolve) => {
+    let settled = false;
+    let stdout = "";
+    let child;
+    const finish = (value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(value);
+    };
+    const timer = setTimeout(() => {
+      try {
+        child?.kill();
+      } catch {
+      }
+      finish(void 0);
+    }, timeoutMs);
+    timer.unref?.();
+    try {
+      const target = resolveSpawnTarget(binary, ["--version"], { env });
+      child = spawn3(target.command, target.args, {
+        env,
+        windowsHide: true,
+        stdio: ["ignore", "pipe", "ignore"]
+      });
+    } catch {
+      finish(void 0);
+      return;
+    }
+    child.stdout?.setEncoding("utf8");
+    child.stdout?.on("data", (chunk) => {
+      if (stdout.length >= MAX_VERSION_OUTPUT_CHARS) return;
+      stdout += chunk.slice(0, MAX_VERSION_OUTPUT_CHARS - stdout.length);
+    });
+    child.on("error", () => finish(void 0));
+    child.on("close", (code) => {
+      finish(code === 0 ? parseAgyVersion(stdout) : void 0);
+    });
+  });
+}
+async function readAgyClientBuild(binary) {
+  let handle;
+  try {
+    handle = await fs5.promises.open(binary, "r");
+    const stat = await handle.stat();
+    const fileSize = stat.size;
+    const marker = Buffer.from("Built on ");
+    const chunkSize = 4 * 1024 * 1024;
+    const overlap = 256;
+    const buffer = Buffer.allocUnsafe(chunkSize + overlap);
+    let position = 0;
+    let carry = 0;
+    while (position < fileSize) {
+      const toRead = Math.min(chunkSize, fileSize - position);
+      const { bytesRead } = await handle.read(buffer, carry, toRead, position);
+      if (bytesRead <= 0) break;
+      const total = carry + bytesRead;
+      const view = buffer.subarray(0, total);
+      let searchFrom = 0;
+      while (true) {
+        const markerIndex = view.indexOf(marker, searchFrom);
+        if (markerIndex === -1) break;
+        if (markerIndex >= 48) {
+          const first = view.readUInt32LE(markerIndex - 48);
+          const second = view.readUInt32LE(markerIndex - 16);
+          if (first === second && first >= 1e8 && first < 2147483647) {
+            return String(first);
+          }
+        }
+        searchFrom = markerIndex + 1;
+      }
+      carry = Math.min(overlap, total);
+      if (carry > 0) view.copy(buffer, 0, total - carry, total);
+      position += bytesRead;
+    }
+  } catch {
+    return void 0;
+  } finally {
+    try {
+      await handle?.close();
+    } catch {
+    }
+  }
+  return void 0;
+}
+async function detectAgyBuildInfo(options = {}) {
+  const env = options.env ?? process.env;
+  const binary = options.binary?.trim() || resolveAgyBinary({ env });
+  const key = cacheKeyFor(binary);
+  const ttlMs = options.cacheTtlMs ?? DEFAULT_CACHE_TTL_MS;
+  if (!options.force) {
+    const cached = buildCache.get(key);
+    if (cached && Date.now() - cached.checkedAt < ttlMs) return cached.info;
+  }
+  const existing = inflight.get(key);
+  if (existing) return existing;
+  const pending = Promise.all([
+    runAgyVersion(binary, env, options.timeoutMs ?? DEFAULT_TIMEOUT_MS),
+    readAgyClientBuild(binary)
+  ]).then(([version, clientBuild]) => {
+    const info = {
+      ...version ? { version } : {},
+      ...clientBuild ? { clientBuild } : {}
+    };
+    buildCache.set(key, { checkedAt: Date.now(), info });
+    return info;
+  }).finally(() => {
+    if (inflight.get(key) === pending) inflight.delete(key);
+  });
+  inflight.set(key, pending);
+  return pending;
+}
+
+// app/src/model-meta.ts
+import fs6 from "node:fs";
+import os3 from "node:os";
+import path5 from "node:path";
+function modelCatalogFile() {
+  return process.env.ANTIGRAVITY_MODEL_CATALOG_FILE?.trim() || path5.join(os3.homedir(), ".config", "opencode", "antigravity-model-catalog.json");
+}
+function normalizeId(value) {
+  return String(value ?? "").trim().toLowerCase();
+}
+function familyFromProviders(apiProvider, modelProvider, protocolFamily) {
+  if (protocolFamily === "claude" || protocolFamily === "gpt" || protocolFamily === "gemini") {
+    return protocolFamily;
+  }
+  const providers = `${String(apiProvider ?? "")} ${String(modelProvider ?? "")}`.toUpperCase();
+  if (providers.trim() && providers.includes("ANTHROPIC")) return "claude";
+  if (providers.trim() && providers.includes("OPENAI")) return "gpt";
+  if (providers.trim() && (providers.includes("GOOGLE") || providers.includes("GEMINI"))) return "gemini";
+  return void 0;
+}
+function classifyModelFamily(modelID, info) {
+  const fromAgent = familyFromProviders(info?.apiProvider, info?.modelProvider, info?.protocolFamily);
+  if (fromAgent) return fromAgent;
+  const id = normalizeId(modelID);
+  if (!id) return "unknown";
+  if (/claude/.test(id)) return "claude";
+  if (/gpt[-_.]?oss|(?:^|[/:_-])gpt(?:[-_.]|$)|^openai\//.test(id)) return "gpt";
+  if (/gemini/.test(id)) return "gemini";
+  return "unknown";
+}
+function writeCatalogMetadata(models) {
+  try {
+    if (antigravityModelSource() !== "google") return;
+    const file = modelCatalogFile();
+    fs6.mkdirSync(path5.dirname(file), { recursive: true });
+    const map = {};
+    for (const model of models) {
+      if (!model || typeof model.id !== "string" || !model.id) continue;
+      map[model.id] = model;
+    }
+    const payload = JSON.stringify({ version: 2, updatedAt: Date.now(), models: map }, null, 2);
+    const tmp = `${file}.${process.pid}.tmp`;
+    try {
+      fs6.writeFileSync(tmp, payload, "utf8");
+      fs6.renameSync(tmp, file);
+    } catch {
+      try {
+        fs6.rmSync(tmp, { force: true });
+      } catch {
+      }
+      fs6.writeFileSync(file, payload, "utf8");
+    }
+  } catch {
+  }
+}
+
+// app/src/model-catalog-api.ts
+var AGENT_MODELS_ENDPOINT = "https://daily-cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels";
+async function metadataUserAgent() {
+  const info = await detectAgyBuildInfo();
+  return buildAgyCliUserAgent(info.version, { clientBuild: info.clientBuild });
+}
+async function fetchAgentModelDetails(options = {}) {
+  const endpoint = options.endpoint?.trim() || process.env.ANTIGRAVITY_MODELS_ENDPOINT?.trim() || AGENT_MODELS_ENDPOINT;
+  const fetchFn = options.fetch ?? globalThis.fetch.bind(globalThis);
+  let token;
+  if (options.getAccessToken) {
+    token = await options.getAccessToken();
+  } else if (!options.tokenProvider && process.env.ANTIGRAVITY_ACCESS_TOKEN?.trim()) {
+    token = process.env.ANTIGRAVITY_ACCESS_TOKEN.trim();
+  } else {
+    const provider = options.tokenProvider ?? new DirectTokenProvider({ fetch: fetchFn });
+    token = await provider.getAccessToken();
+  }
+  const controller = new AbortController();
+  const timeoutMs = options.timeoutMs ?? 8e3;
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  timer.unref?.();
+  const signal = options.signal ? typeof AbortSignal.any === "function" ? AbortSignal.any([controller.signal, options.signal]) : controller.signal : controller.signal;
+  try {
+    const response = await fetchFn(endpoint, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+        Accept: "application/json",
+        "User-Agent": await metadataUserAgent(),
+        "x-aicode-account-track": "consumer"
+      },
+      body: JSON.stringify({ project: "aicode-consumers" }),
+      signal
+    });
+    const text = await response.text();
+    let parsed;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      parsed = void 0;
+    }
+    if (!response.ok) {
+      const detail = parsed?.error?.message ?? parsed?.error?.status ?? text.slice(0, 200);
+      throw new Error(`fetchAvailableModels HTTP ${response.status}: ${detail}`);
+    }
+    const models = parsed?.models;
+    if (!models || typeof models !== "object" || Array.isArray(models)) {
+      throw new Error("fetchAvailableModels returned an invalid catalog");
+    }
+    return models;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+async function loadAgentModelDetails() {
+  const file = process.env.ANTIGRAVITY_MODEL_DETAILS_FILE?.trim();
+  if (file) {
+    try {
+      const parsed = JSON.parse(fs7.readFileSync(file, "utf8"));
+      const models = parsed?.models ?? parsed;
+      if (models && typeof models === "object" && !Array.isArray(models)) {
+        return models;
+      }
+    } catch {
+    }
+    return void 0;
+  }
+  if (process.env.ANTIGRAVITY_DISABLE_MODEL_METADATA === "1") return void 0;
+  try {
+    return await fetchAgentModelDetails();
+  } catch {
+    return void 0;
+  }
+}
+function positiveNumber(value) {
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.floor(value) : void 0;
+}
+function inputModalitiesFromAgentDetail(detail) {
+  if (!detail) return void 0;
+  const mimes = detail.supportedMimeTypes ? Object.entries(detail.supportedMimeTypes).filter(([, supported]) => supported === true).map(([mime]) => mime.toLowerCase()) : [];
+  const modalities = /* @__PURE__ */ new Set(["text"]);
+  if (detail.supportsImages === true || mimes.some((mime) => mime.startsWith("image/"))) {
+    modalities.add("image");
+  }
+  if (mimes.some((mime) => mime.startsWith("audio/"))) modalities.add("audio");
+  if (detail.supportsVideo === true || mimes.some((mime) => mime.startsWith("video/"))) {
+    modalities.add("video");
+  }
+  if (detail.supportsPdf === true || mimes.includes("application/pdf")) modalities.add("pdf");
+  const ordered = ["text", "image", "audio", "video", "pdf"].filter((item) => modalities.has(item));
+  return ordered;
+}
+function fieldsFromAgentDetail(detail) {
+  if (!detail) return {};
+  const context = positiveNumber(detail.maxTokens);
+  const output = positiveNumber(detail.maxOutputTokens);
+  const inputModalities = inputModalitiesFromAgentDetail(detail);
+  return {
+    ...context !== void 0 ? { context } : {},
+    ...output !== void 0 ? { output } : {},
+    ...inputModalities ? { inputModalities } : {},
+    ...inputModalities ? { outputModalities: ["text"] } : {},
+    ...typeof detail.thinkingLevel === "string" || typeof detail.thinkingLevel === "number" ? { thinkingLevel: detail.thinkingLevel } : {},
+    ...typeof detail.supportsThinking === "boolean" ? { supportsThinking: detail.supportsThinking } : {},
+    ...typeof detail.supportsTemperature === "boolean" ? { supportsTemperature: detail.supportsTemperature } : {},
+    ...typeof detail.apiProvider === "string" && detail.apiProvider ? { apiProvider: detail.apiProvider } : {},
+    ...typeof detail.modelProvider === "string" && detail.modelProvider ? { modelProvider: detail.modelProvider } : {}
+  };
+}
+function lookupAgentModelDetail(details, apiModelId, baseId, variant) {
+  if (!details) return void 0;
+  const lower = /* @__PURE__ */ new Map();
+  for (const [key, detail] of Object.entries(details)) {
+    if (detail && typeof detail === "object") lower.set(key.toLowerCase(), detail);
+  }
+  const keys = [];
+  const push = (key) => {
+    if (!key) return;
+    const normalized = key.toLowerCase();
+    if (!keys.includes(normalized)) keys.push(normalized);
+  };
+  const cleanApiId = apiModelId?.trim().replace(/@(?:default|latest)$/i, "");
+  push(apiModelId);
+  push(cleanApiId);
+  if (apiModelId) push(`${apiModelId}-disabled`);
+  if (baseId && variant) {
+    push(`${baseId}-${variant}`);
+    push(`${baseId}-tiered-${variant}`);
+    push(`${baseId}-${variant}-disabled`);
+  }
+  if (baseId) {
+    push(baseId);
+    push(`${baseId}-tiered`);
+    push(`${baseId}-disabled`);
+  }
+  for (const key of keys) {
+    const detail = lower.get(key);
+    if (detail && detail.disabled !== true) return detail;
+  }
+  const needles = [apiModelId, cleanApiId, baseId].filter((value) => typeof value === "string" && value.length > 0).map((value) => value.toLowerCase());
+  const wantedVariant = variant?.toLowerCase();
+  for (const [key, detail] of lower) {
+    if (!detail || detail.disabled === true) continue;
+    const matchesBase = needles.some(
+      (needle) => key === needle || key.startsWith(`${needle}-`) || key.startsWith(`${needle}@`)
+    );
+    if (!matchesBase) continue;
+    if (!wantedVariant || key.includes(`-${wantedVariant}`) || key === baseId?.toLowerCase()) {
+      return detail;
+    }
+  }
+  for (const key of keys) {
+    const detail = lower.get(key);
+    if (detail) return detail;
+  }
+  return void 0;
+}
+function protocolFamilyFor(modelID, detail) {
+  const family = classifyModelFamily(modelID, {
+    apiProvider: detail?.apiProvider,
+    modelProvider: detail?.modelProvider
+  });
+  return family === "unknown" ? void 0 : family;
+}
+function enrichCatalogWithAgentMetadata(models, details) {
+  return models.map((model) => {
+    if (!details) {
+      const protocolFamily2 = protocolFamilyFor(model.id);
+      return protocolFamily2 ? { ...model, protocolFamily: protocolFamily2 } : { ...model };
+    }
+    const variants = Array.isArray(model.variants) ? [...model.variants] : [];
+    if (variants.length === 0) {
+      const apiModelId = model.apiModelId ?? model.variantModelIds?.[model.defaultVariant ?? ""] ?? model.id;
+      const detail = lookupAgentModelDetail(details, apiModelId, model.id);
+      const fields = fieldsFromAgentDetail(detail);
+      const protocolFamily2 = protocolFamilyFor(model.id, detail);
+      return {
+        ...model,
+        apiModelId,
+        ...protocolFamily2 ? { protocolFamily: protocolFamily2 } : {},
+        ...fields
+      };
+    }
+    const variantModelIds = { ...model.variantModelIds ?? {} };
+    const variantMeta = {};
+    for (const variant of variants) {
+      const apiModelId = variantModelIds[variant] ?? `${model.id}-${variant}`;
+      variantModelIds[variant] = apiModelId;
+      const detail = lookupAgentModelDetail(details, apiModelId, model.id, variant);
+      variantMeta[variant] = {
+        id: variant,
+        apiModelId,
+        ...fieldsFromAgentDetail(detail)
+      };
+    }
+    const representativeKey = model.defaultVariant && variantMeta[model.defaultVariant] ? model.defaultVariant : variants[0];
+    const representative = representativeKey ? variantMeta[representativeKey] : void 0;
+    const representativeDetail = lookupAgentModelDetail(
+      details,
+      representative?.apiModelId,
+      model.id,
+      representative?.id
+    );
+    const protocolFamily = protocolFamilyFor(model.id, representativeDetail);
+    return {
+      ...model,
+      variantModelIds,
+      variantMeta,
+      ...protocolFamily ? { protocolFamily } : {},
+      ...representative?.context !== void 0 ? { context: representative.context } : {},
+      ...representative?.output !== void 0 ? { output: representative.output } : {},
+      ...representative?.inputModalities ? { inputModalities: representative.inputModalities } : {},
+      ...representative?.outputModalities ? { outputModalities: representative.outputModalities } : {},
+      ...representative?.thinkingLevel !== void 0 ? { thinkingLevel: representative.thinkingLevel } : {},
+      ...typeof representative?.supportsThinking === "boolean" ? { supportsThinking: representative.supportsThinking } : {},
+      ...typeof representative?.supportsTemperature === "boolean" ? { supportsTemperature: representative.supportsTemperature } : {},
+      ...representative?.apiProvider ? { apiProvider: representative.apiProvider } : {},
+      ...representative?.modelProvider ? { modelProvider: representative.modelProvider } : {}
+    };
+  });
+}
+
+// app/provider/antigravity-catalog.ts
+async function syncAntigravityCatalog(options = {}) {
+  const discovered = await discoverModels({
+    cwd: options.cwd ?? process.cwd(),
+    ...options.binary ? { binary: options.binary } : {},
+    ...options.env ? { env: options.env } : {},
+    ...options.timeoutMs ? { timeoutMs: options.timeoutMs } : {}
+  });
+  const details = await loadAgentModelDetails();
+  const enriched = enrichCatalogWithAgentMetadata(discovered.models, details);
+  writeCatalogMetadata(enriched);
+  return {
+    models: enriched.length,
+    ...typeof discovered.tier === "string" ? { tier: discovered.tier } : {}
+  };
+}
+export {
+  syncAntigravityCatalog
+};
