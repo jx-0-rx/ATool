@@ -40,16 +40,27 @@ function authHeaders(service) {
   }
 }
 
+function networkReason(error) {
+  const cause = error?.cause
+  const detail = [cause?.code, cause?.message].filter(Boolean).join(" ").trim()
+  return detail ? `${error?.message || error} (${detail})` : String(error?.message || error)
+}
+
 async function serviceJson(service, method, pathname, body, signal) {
-  const response = await fetch(`${service.url}${pathname}`, {
-    method,
-    headers: {
-      ...authHeaders(service),
-      ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
-    },
-    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-    signal,
-  })
+  let response
+  try {
+    response = await fetch(`${service.url}${pathname}`, {
+      method,
+      headers: {
+        ...authHeaders(service),
+        ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
+      },
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+      signal,
+    })
+  } catch (error) {
+    throw new Error(`${method} ${pathname} failed: ${networkReason(error)}`, { cause: error })
+  }
   const text = await response.text()
   let parsed
   try {
@@ -318,10 +329,15 @@ export async function handleOpenCodeHarnessChat({ entry, body, res, service, sig
 
   try {
     const query = EVENT_TYPES.map((type) => `types=${encodeURIComponent(type)}`).join("&")
-    const eventResponse = await fetch(`${service.url}/api/event?${query}`, {
-      headers: { ...authHeaders(service), Accept: "text/event-stream" },
-      signal: sseController.signal,
-    })
+    let eventResponse
+    try {
+      eventResponse = await fetch(`${service.url}/api/event?${query}`, {
+        headers: { ...authHeaders(service), Accept: "text/event-stream" },
+        signal: sseController.signal,
+      })
+    } catch (error) {
+      throw new Error(`GET /api/event failed: ${networkReason(error)}`, { cause: error })
+    }
     if (!eventResponse.ok || !eventResponse.body) {
       throw new Error(`GET /api/event failed (${eventResponse.status})`)
     }
