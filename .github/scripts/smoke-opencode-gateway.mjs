@@ -2035,6 +2035,7 @@ process.exit(1)
   fs.mkdirSync(codexRemoteHome, { recursive: true })
   const codexRemoteEnv = gatewayEnv({
     CODEX_HOME: codexRemoteHome,
+    ATOOL_CODEX_BIN: fakeCodexBinary,
     ATOOL_OPENCODE_GATEWAY_STATE: path.join(work, "direct-codex-state.json"),
   })
   const codexRemote = await runGateway(["--direct-codex"], codexRemoteEnv)
@@ -2044,8 +2045,16 @@ process.exit(1)
   assert.ok(codexRemoteToml.includes(`base_url = "${mockBase}/openai/v1"`), codexRemoteToml)
   assert.match(codexRemoteToml, /^model = "deepseek-v4\.1-flash"$/m)
   assert.match(codexRemoteToml, /"x-opencode-session" = "ses_atool_/)
+  const codexRemoteBase = path.join(codexRemoteHome, "config.toml")
+  const codexRemoteBaseToml = fs.readFileSync(codexRemoteBase, "utf8")
+  assert.match(codexRemoteBaseToml, /^model = "deepseek-v4\.1-flash"$/m, "plain codex uses the ATool model")
+  assert.match(codexRemoteBaseToml, /^model_provider = "atool-opencode"$/m, "plain codex uses the ATool provider")
+  assert.match(codexRemoteBaseToml, /^model_catalog_json = /m, "plain codex /model lists ATool models")
+  assert.match(codexRemoteBaseToml, /\[model_providers\.atool-opencode\]/)
+  assert.match(codexRemoteBaseToml, /"x-opencode-session" = "ses_atool_/)
   assert.equal((await runGateway(["--remove-codex"], codexRemoteEnv)).status, 0)
   assert.ok(!fs.existsSync(codexRemoteFile), "--remove-codex removes the direct profile")
+  assert.ok(!fs.existsSync(codexRemoteBase), "--remove-codex restores the missing base config")
 
   // Claude Code over a private socket. On Windows this needs OpenCode's runtime.
   if (process.platform !== "win32") {
@@ -2158,6 +2167,9 @@ req.end(JSON.stringify({ model: env.ANTHROPIC_MODEL, max_tokens: 16, messages: [
   const codexProfile = path.join(codexHome, "atool-opencode.config.toml")
   const previousCodexProfile = '# existing user profile\nmodel = "previous"\n'
   fs.writeFileSync(codexProfile, previousCodexProfile, "utf8")
+  const codexBase = path.join(codexHome, "config.toml")
+  const previousCodexBase = 'model = "previous"\napproval_policy = "never"\n\n[marketplaces.keep]\nsource = "local"\n'
+  fs.writeFileSync(codexBase, previousCodexBase, "utf8")
   const codexEnv = { ...gatewayClaudeEnv, CODEX_HOME: codexHome, ATOOL_CODEX_BIN: fakeCodexBinary }
   const codexConfigured = await runGateway(
     ["--configure-codex", "--codex-model", "lmstudio/local-model", "--port", "8788", "--token", "atool-oc-gateway-claude"],
@@ -2173,6 +2185,12 @@ req.end(JSON.stringify({ model: env.ANTHROPIC_MODEL, max_tokens: 16, messages: [
   assert.match(codexWritten, /experimental_bearer_token = "atool-oc-gateway-claude"/)
   assert.match(codexWritten, /wire_api = "responses"/)
   assert.match(codexWritten, /requires_openai_auth = false/)
+  const codexBaseWritten = fs.readFileSync(codexBase, "utf8")
+  assert.match(codexBaseWritten, /^model = "lmstudio\/local-model"$/m)
+  assert.match(codexBaseWritten, /^model_provider = "atool-opencode"$/m)
+  assert.match(codexBaseWritten, /^approval_policy = "never"$/m, "unrelated base config preserved")
+  assert.match(codexBaseWritten, /\[model_providers\.atool-opencode\]/)
+  assert.match(codexBaseWritten, /\[marketplaces\.keep\]/)
   const codexCatalogFile = path.join(codexHome, "atool-opencode.models.json")
   const codexModels = () => JSON.parse(fs.readFileSync(codexCatalogFile, "utf8")).models
   assert.ok(codexWritten.includes("model_catalog_json = "), "Codex /model lists gateway models")
@@ -2206,8 +2224,9 @@ req.end(JSON.stringify({ model: env.ANTHROPIC_MODEL, max_tokens: 16, messages: [
     assert.equal(request.headers["x-opencode-session"], "ses_x", `${protocol} sends the OpenCode session`)
   }
   assert.equal(codexRemoved.status, 0, `--remove-codex failed: ${codexRemoved.stderr}`)
-  assert.match(codexRemoved.stdout, /restored the previous profile/)
+  assert.match(codexRemoved.stdout, /restored the previous Codex profile and config/)
   assert.equal(fs.readFileSync(codexProfile, "utf8"), previousCodexProfile, "previous Codex profile restored")
+  assert.equal(fs.readFileSync(codexBase, "utf8"), previousCodexBase, "previous Codex base config restored")
 
   // Native Codex/ChatGPT runtime: app-server model discovery, cache fallback,
   // exec JSONL turns and failure handling.

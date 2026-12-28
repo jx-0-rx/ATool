@@ -1527,7 +1527,7 @@ function autoConnectHarnesses(target, options) {
     if (result.status === 0) {
       const lines = String(result.stdout || "").split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
       const models = lines.find((line) => /^Models:/.test(line))
-      console.log(`[OK] Codex CLI profile connected directly (no localhost): codex -p atool-opencode${models ? ` (${models})` : ""}`)
+      console.log(`[OK] Codex CLI connected directly (no localhost): plain codex uses ATool models by default${models ? ` (${models})` : ""}`)
     } else {
       const reason = firstLine(result.stderr || result.stdout || result.error?.message) || "unknown error"
       console.log(`[!] Codex CLI profile not connected: ${reason}`)
@@ -1577,6 +1577,17 @@ function removeConnectedHarnesses(target) {
     })
     const output = firstLine(result.stdout || result.stderr)
     if (result.status === 0 && output && !/^No ATool /.test(output)) console.log(`[OK] ${label}: ${output}`)
+  }
+  const codex = spawnSync(process.execPath, [script, "--remove-codex"], {
+    encoding: "utf8",
+    windowsHide: true,
+    timeout: 60_000,
+    env: process.env,
+    maxBuffer: 4 * 1024 * 1024,
+  })
+  const codexOutput = firstLine(codex.stdout || codex.stderr)
+  if (codex.status === 0 && codexOutput && !/^No ATool|^No Codex/.test(codexOutput)) {
+    console.log(`[OK] Codex: ${codexOutput}`)
   }
 }
 
