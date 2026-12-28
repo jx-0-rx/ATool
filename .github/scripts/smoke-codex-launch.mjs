@@ -244,6 +244,27 @@ try {
   assert.equal(app.toServer.find((message) => message.method === "thread/start").params.model, "native", "a native app model reaches the app's Codex server")
   assert.equal(nativeThread.result.model, "native")
 
+  // Hidden/unavailable native Codex models from the bundled catalog are listed too.
+  const withNative = open({
+    inApp: true,
+    nativeModels: [
+      {
+        id: "gpt-hidden",
+        name: "GPT Hidden",
+        description: "Hidden native model",
+        supportedReasoningEfforts: ["low", "high"],
+        defaultReasoningEffort: "low",
+        inputModalities: ["text", "image"],
+      },
+    ],
+  })
+  const hiddenList = await withNative.request("model/list")
+  const hiddenNative = hiddenList.result.data.find((model) => model.id === "gpt-hidden")
+  assert.ok(hiddenNative, "hidden native Codex models are added to the app menu")
+  assert.equal(hiddenNative.displayName, "GPT Hidden")
+  assert.equal(hiddenNative.hidden, false)
+  assert.deepEqual(hiddenNative.supportedReasoningEfforts.map((entry) => entry.reasoningEffort), ["low", "high"])
+
   // A first list that is still loading does not leave the menu without models.
   let loaded
   const late = open({ inApp: true, modelsReady: new Promise((resolve) => { loaded = resolve }), models: [] })

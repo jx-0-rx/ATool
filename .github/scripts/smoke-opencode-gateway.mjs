@@ -2240,14 +2240,17 @@ req.end(JSON.stringify({ model: env.ANTHROPIC_MODEL, max_tokens: 16, messages: [
   const directCodexModels = await runtimeModule.discoverCodexModels({ env: directCodexEnv, timeoutMs: 8000 })
   assert.deepEqual(
     directCodexModels.map((model) => model.id),
-    ["gpt-6-luna", "gpt-5.6-luna"],
-    "app-server discovery returns visible native Codex models",
+    ["gpt-6-luna", "gpt-5.6-luna", "hidden-model", "gpt-x"],
+    "Codex discovery returns app-server models plus hidden and bundled catalog models",
   )
   assert.equal(directCodexModels[0].name, "GPT-6-Luna")
   assert.equal(directCodexModels[0].source, "app-server")
   assert.deepEqual(directCodexModels[0].supportedReasoningEfforts, ["low", "high"])
   assert.equal(directCodexModels[0].defaultReasoningEffort, "low")
   assert.deepEqual(directCodexModels[0].inputModalities, ["text", "image"])
+  assert.equal(directCodexModels[2].id, "hidden-model", "hidden app-server models are listed too")
+  assert.equal(directCodexModels[3].id, "gpt-x")
+  assert.equal(directCodexModels[3].source, "bundled", "all bundled catalog models are listed")
   const fallbackCodexHome = path.join(work, "codex-fallback-home")
   fs.mkdirSync(fallbackCodexHome, { recursive: true })
   fs.writeFileSync(
@@ -2264,7 +2267,11 @@ req.end(JSON.stringify({ model: env.ANTHROPIC_MODEL, max_tokens: 16, messages: [
     env: { ...directCodexEnv, ATOOL_CODEX_BIN: fakeCodexUnavailable, CODEX_HOME: fallbackCodexHome },
     timeoutMs: 8000,
   })
-  assert.deepEqual(fallbackCodexModels.map((model) => model.id), ["gpt-6-luna"], "models_cache.json fallback filters hidden models")
+  assert.deepEqual(
+    fallbackCodexModels.map((model) => model.id),
+    ["gpt-6-luna", "hidden-model"],
+    "models_cache.json fallback also returns hidden models",
+  )
   assert.equal(fallbackCodexModels[0].source, "cache")
   const directTurn = await runtimeModule.runCodexExecTurn({
     prompt: "hello direct codex",
@@ -2311,10 +2318,11 @@ req.end(JSON.stringify({ model: env.ANTHROPIC_MODEL, max_tokens: 16, messages: [
   assert.match(missingCodex.stderr, /Codex models unavailable/)
   const codexListing = await runGateway(["--provider", "codex", "--list-models"], codexTestEnv())
   assert.equal(codexListing.status, 0, `--provider codex --list-models failed: ${codexListing.stderr}`)
-  assert.match(codexListing.stdout, /Providers: Codex \(ChatGPT\) \(codex, 2\/2 models, codex-app-server\)/)
+  assert.match(codexListing.stdout, /Providers: Codex \(ChatGPT\) \(codex, 4\/4 models, codex-app-server\)/)
   assert.match(codexListing.stdout, /codex\/gpt-6-luna\tCodex · GPT-6-Luna/)
   assert.match(codexListing.stdout, /codex\/gpt-5\.6-luna\tCodex · GPT-5\.6-Luna/)
-  assert.doesNotMatch(codexListing.stdout, /hidden-model/)
+  assert.match(codexListing.stdout, /codex\/hidden-model/)
+  assert.match(codexListing.stdout, /codex\/gpt-x/)
   assert.doesNotMatch(codexListing.stdout, /opencode-go\//)
   const codexFiltered = await runGateway(
     ["--provider", "codex", "--models", "gpt-5.6-luna", "--list-models"],
@@ -2325,7 +2333,7 @@ req.end(JSON.stringify({ model: env.ANTHROPIC_MODEL, max_tokens: 16, messages: [
   assert.doesNotMatch(codexFiltered.stdout, /codex\/gpt-6-luna/)
   const allWithCodex = await runGateway(["--provider", "all", "--list-models"], codexTestEnv())
   assert.equal(allWithCodex.status, 0, `--provider all with Codex failed: ${allWithCodex.stderr}`)
-  assert.match(allWithCodex.stdout, /Codex \(ChatGPT\) \(codex, 2\/2 models, codex-app-server\)/)
+  assert.match(allWithCodex.stdout, /Codex \(ChatGPT\) \(codex, 4\/4 models, codex-app-server\)/)
   assert.match(allWithCodex.stdout, /codex\/gpt-6-luna/)
   assert.match(allWithCodex.stdout, /codex\/gpt-5\.6-luna/)
 
@@ -2356,7 +2364,7 @@ req.end(JSON.stringify({ model: env.ANTHROPIC_MODEL, max_tokens: 16, messages: [
     assert.equal(healthBody.ok, true)
     assert.equal(healthBody.provider, "codex")
     assert.deepEqual(healthBody.providers, ["codex"])
-    assert.equal(healthBody.models, 2)
+    assert.equal(healthBody.models, 4)
 
     const unauthCodexModels = await fetch(`${baseUrl}/v1/codex-models`)
     assert.equal(unauthCodexModels.status, 401)
@@ -2367,8 +2375,8 @@ req.end(JSON.stringify({ model: env.ANTHROPIC_MODEL, max_tokens: 16, messages: [
     const codexModelsBody = await codexModelsResponse.json()
     assert.deepEqual(
       codexModelsBody.data.map((model) => model.id),
-      ["gpt-6-luna", "gpt-5.6-luna"],
-      "OpenCode discovery endpoint returns raw Codex IDs (provider prefix is added by OpenCode)",
+      ["gpt-6-luna", "gpt-5.6-luna", "hidden-model", "gpt-x"],
+      "OpenCode discovery endpoint returns all raw Codex IDs (provider prefix is added by OpenCode)",
     )
     assert.equal(codexModelsBody.data[0].owned_by, "codex")
     assert.match(codexModelsBody.data[0].display_name, /Codex · GPT-6-Luna/)
@@ -2380,7 +2388,7 @@ req.end(JSON.stringify({ model: env.ANTHROPIC_MODEL, max_tokens: 16, messages: [
     const gatewayModelsBody = await gatewayModelsResponse.json()
     assert.deepEqual(
       gatewayModelsBody.data.map((model) => model.id),
-      ["codex/gpt-6-luna", "codex/gpt-5.6-luna"],
+      ["codex/gpt-6-luna", "codex/gpt-5.6-luna", "codex/hidden-model", "codex/gpt-x"],
     )
 
     const codexChat = await fetch(`${baseUrl}/v1/chat/completions`, {

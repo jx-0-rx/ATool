@@ -16,7 +16,7 @@ import { ANTIGRAVITY_PROVIDER_ID, discoverAntigravityModels, disposeAntigravityA
 import { withOpenCode } from "./antigravity-use.mjs"
 import { isAtoolCodexLauncher, windowsStoreCodexPath } from "./atool-apps.mjs"
 import { CodexAntigravityProxy, createTurnStore } from "./codex-launch.mjs"
-import { codexHomeDir, nativeCodexArgs, readBundledCodexCatalog, spawnCodexProcess } from "./codex-runtime.mjs"
+import { codexHomeDir, nativeCodexArgs, readAllCodexCatalogModels, readBundledCodexCatalog, spawnCodexProcess } from "./codex-runtime.mjs"
 import { homeDir, isAlive, readJson, sleep, writeJson } from "./conversations/common.mjs"
 import { disposeOpenCodeAcpRuntime, listOpenCodeModels, runOpenCodeTurn } from "./opencode-acp.mjs"
 
@@ -110,6 +110,7 @@ async function serve(args, env = process.env) {
   const write = (stream, raw) => stream.writable && stream.write(`${raw}\n`)
   proxy = new CodexAntigravityProxy({
     models: [...agy, ...chosenModels(saved.models ?? [], env)],
+    nativeModels: readAllCodexCatalogModels(env, codex),
     inApp: true,
     preferred: saved.preferred ?? {},
     onChosen: (preferred) => save({ preferred }),

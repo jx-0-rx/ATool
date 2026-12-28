@@ -151,10 +151,11 @@ export function createTurnStore(dir) {
 }
 
 export class CodexAntigravityProxy {
-  constructor({ sendClient, sendServer, models, modelsReady, runTurn, store, preferred = {}, ownDefaults = false, inApp = false, onChosen = () => {}, configFile = "" }) {
+  constructor({ sendClient, sendServer, models, nativeModels = [], modelsReady, runTurn, store, preferred = {}, ownDefaults = false, inApp = false, onChosen = () => {}, configFile = "" }) {
     this.sendClientRaw = sendClient
     this.sendServerRaw = sendServer
     this.setModels(models)
+    this.nativeModels = Array.isArray(nativeModels) ? nativeModels : []
     // Settles once `setModels()` has the first list, for a session that starts without one.
     this.modelsReady = modelsReady
     this.runTurn = runTurn
@@ -577,6 +578,38 @@ export class CodexAntigravityProxy {
       if (!wait.first || !Array.isArray(result.data)) return false
       const template = result.data.find((model) => !model.hidden) ?? result.data[0]
       if (!template) return false
+      // Include hidden/unavailable Codex models from the bundled catalog and caches.
+      const listed = new Set(result.data.map((model) => String(model.model ?? model.id ?? "")))
+      for (const model of this.nativeModels) {
+        if (!model?.id || listed.has(model.id)) continue
+        const efforts = (model.supportedReasoningEfforts || []).filter((effort) => EFFORTS.has(effort))
+        const levels = efforts.length > 0 ? efforts : ["medium"]
+        result.data.push({
+          ...template,
+          id: model.id,
+          model: model.id,
+          upgrade: null,
+          upgradeInfo: null,
+          availabilityNux: null,
+          displayName: model.name || model.id,
+          description: model.description || `Codex model ${model.id}`,
+          modelSpecialty: null,
+          hidden: false,
+          supportedReasoningEfforts: levels.map((effort) => ({
+            reasoningEffort: effort,
+            description: EFFORT_TEXT[effort] ?? effort,
+          })),
+          defaultReasoningEffort: levels.includes(model.defaultReasoningEffort) ? model.defaultReasoningEffort : levels[0],
+          inputModalities: (model.inputModalities || ["text"]).filter((kind) => kind === "text" || kind === "image"),
+          supportsPersonality: false,
+          multiAgentVersion: null,
+          additionalSpeedTiers: [],
+          serviceTiers: [],
+          defaultServiceTier: null,
+          isDefault: false,
+        })
+        listed.add(model.id)
+      }
       const own = [...this.models.values()].map((model) => this.describeModel(model, template))
       result.data = this.inApp ? [...result.data, ...own] : [...own, ...result.data]
       return true
