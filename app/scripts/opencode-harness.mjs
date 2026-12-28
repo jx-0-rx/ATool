@@ -46,18 +46,39 @@ function networkReason(error) {
   return detail ? `${error?.message || error} (${detail})` : String(error?.message || error)
 }
 
+// A kept-alive connection can be closed by the local service just as it is
+// reused. One retry on that reset avoids failing the whole turn.
+function isStaleConnection(error) {
+  const code = error?.cause?.code || error?.cause?.cause?.code
+  return code === "ECONNRESET" || code === "EPIPE"
+}
+
+async function retryStale(request, signal) {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await request()
+    } catch (error) {
+      if (attempt > 1 || signal?.aborted || !isStaleConnection(error)) throw error
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+  }
+}
+
 async function serviceJson(service, method, pathname, body, signal) {
   let response
   try {
-    response = await fetch(`${service.url}${pathname}`, {
-      method,
-      headers: {
-        ...authHeaders(service),
-        ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
-      },
-      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    response = await retryStale(() =>
+      fetch(`${service.url}${pathname}`, {
+        method,
+        headers: {
+          ...authHeaders(service),
+          ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
+        },
+        ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+        signal,
+      }),
       signal,
-    })
+    )
   } catch (error) {
     throw new Error(`${method} ${pathname} failed: ${networkReason(error)}`, { cause: error })
   }
@@ -331,10 +352,14 @@ export async function handleOpenCodeHarnessChat({ entry, body, res, service, sig
     const query = EVENT_TYPES.map((type) => `types=${encodeURIComponent(type)}`).join("&")
     let eventResponse
     try {
-      eventResponse = await fetch(`${service.url}/api/event?${query}`, {
-        headers: { ...authHeaders(service), Accept: "text/event-stream" },
-        signal: sseController.signal,
-      })
+      eventResponse = await retryStale(
+        () =>
+          fetch(`${service.url}/api/event?${query}`, {
+            headers: { ...authHeaders(service), Accept: "text/event-stream" },
+            signal: sseController.signal,
+          }),
+        sseController.signal,
+      )
     } catch (error) {
       throw new Error(`GET /api/event failed: ${networkReason(error)}`, { cause: error })
     }
