@@ -1,6 +1,8 @@
 // Anthropic Messages translation and local relay for Claude Code.
 
 import crypto from "node:crypto"
+import http from "node:http"
+import { Readable } from "node:stream"
 import {
   answerStatus,
   atoolSignature,
