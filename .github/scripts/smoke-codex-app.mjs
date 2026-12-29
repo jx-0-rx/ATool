@@ -37,12 +37,7 @@ function program(name, source) {
 const codex = program("codex", `import readline from "node:readline"
 import fs from "node:fs"
 const args = process.argv.slice(2)
-if (args[0] === "debug") {
-  process.stdout.write(JSON.stringify({ models: [{ slug: "gpt", display_name: "GPT", visibility: "list", base_instructions: "You are Codex, an agent based on GPT-6. Work." }] }))
-  process.exit(0)
-}
 if (!args.includes("app-server")) { console.log("codex-cli 9.9.9 " + args.join(" ")); process.exit(7) }
-fs.writeFileSync(${JSON.stringify(path.join(home, "codex-args.json"))}, JSON.stringify(args))
 const send = (message) => console.log(JSON.stringify(message))
 readline.createInterface({ input: process.stdin }).on("line", (line) => {
   const { id, method, params } = JSON.parse(line)
@@ -51,9 +46,6 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
   const thread = { id: "t1", historyMode: "paginated", turns: [] }
   send({ id, result: {
     "model/list": { data: [{ id: "gpt", model: "gpt", displayName: "GPT", hidden: false, isDefault: true, supportedReasoningEfforts: [] }], nextCursor: null },
-    "config/read": { config: { model: "gpt", model_reasoning_effort: "medium" } },
-    "config/batchWrite": { status: "ok" },
-    "config/value/write": { status: "ok" },
     "thread/start": { thread, model: "gpt", reasoningEffort: "medium", cwd: params?.cwd, approvalPolicy: params?.approvalPolicy, sandbox: { type: params?.sandbox } },
     "thread/turns/list": { data: [] },
   }[method] ?? {} })
@@ -235,28 +227,10 @@ try {
   assert.notEqual(resolveCodexBinary({ ...env, CODEX_CLI_PATH: launcher, PATH: "", Path: "" }), launcher)
   fs.rmSync(launcher)
 
-  // Plain codex uses the ATool gateway profile; the app's own server still keeps
-  // the native ChatGPT provider and its bundled model catalog.
-  const state = path.join(home, ".config", "opencode", "atool-opencode-gateway.json")
-  fs.mkdirSync(path.dirname(state), { recursive: true })
-  fs.writeFileSync(state, JSON.stringify({ codexProfile: { baseConfig: { keys: { model: 'model = "gpt-6-luna"' } } } }))
-
   // The menu: Codex's models first, then OpenCode's by provider, already the first time.
   const app = openApp()
   const list = await app.request("model/list")
   assert.deepEqual(list.data.map((item) => item.displayName), ["GPT", "Claude Opus · Claude Agent", "DeepSeek Free · OpenCode API"])
-  const serverArgs = JSON.parse(fs.readFileSync(path.join(home, "codex-args.json"), "utf8"))
-  assert.ok(serverArgs.includes('model_provider="openai"'), "the app server ignores the ATool base provider")
-  const catalogArg = serverArgs.find((arg) => arg.startsWith("model_catalog_json="))
-  assert.ok(catalogArg, "the app server uses Codex's bundled model catalog")
-  const catalogFile = JSON.parse(catalogArg.slice("model_catalog_json=".length))
-  assert.equal(JSON.parse(fs.readFileSync(catalogFile, "utf8")).models[0].slug, "gpt", "the catalog comes from the app's own Codex binary")
-  assert.ok(serverArgs.includes('model="gpt-6-luna"'), "the app keeps the user's native default model")
-  await app.request("config/value/write", { keyPath: "model", value: "gpt", mergeStrategy: "replace" })
-  assert.equal((await app.request("config/read")).config.model, "gpt", "the app remembers a native model choice")
-  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, "state.json"), "utf8")).preferred.model, "gpt")
-  assert.equal(JSON.parse(fs.readFileSync(state, "utf8")).codexProfile.baseConfig.keys.model, 'model = "gpt-6-luna"')
-  assert.ok(!fs.readFileSync(path.join(home, "codex.jsonl"), "utf8").includes("config/value/write"), "the app does not overwrite plain codex's base config.toml")
 
   // A turn with a command: Codex's approval decides, and only once.
   const started = await app.start("on-request", "workspaceWrite")
@@ -285,6 +259,7 @@ try {
 
   // The models that were chosen for Codex in ATool's panel are the only ones.
   await free.close()
+  const state = path.join(home, ".config", "opencode", "atool-opencode-gateway.json")
   fs.mkdirSync(path.dirname(state), { recursive: true })
   fs.writeFileSync(state, JSON.stringify({ visibleModels: { codex: ["claude-agent/*"] } }))
   const fewer = openApp()

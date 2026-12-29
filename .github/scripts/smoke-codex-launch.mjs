@@ -11,6 +11,7 @@ import {
   profileOverrides,
   unifiedDiff,
 } from "../../app/scripts/codex-launch.mjs"
+import { atoolCodexModels, codexCliStateFile } from "../../app/scripts/atool-codex.mjs"
 
 const work = fs.mkdtempSync(path.join(os.tmpdir(), "atool-codex-launch-"))
 const GEMINI = "antigravity/gemini-test"
@@ -134,6 +135,28 @@ try {
   await plain.request("config/value/write", { keyPath: "model", value: "native", mergeStrategy: "replace" })
   assert.ok(plain.toServer.some((message) => message.method === "config/value/write"))
 
+  // `atool codex`: Codex's own models stay first, and choosing an ATool model never reaches config.toml.
+  const bridge = open({ nativeFirst: true, ownDefaults: false, preferred: {} })
+  assert.deepEqual((await bridge.request("model/list")).result.data.map((model) => model.id), ["native", GEMINI])
+  await bridge.request("config/batchWrite", {
+    edits: [
+      { keyPath: "model", value: GEMINI, mergeStrategy: "replace" },
+      { keyPath: "model_reasoning_effort", value: "high", mergeStrategy: "replace" },
+    ],
+  })
+  assert.ok(!bridge.toServer.some((message) => message.method === "config/batchWrite"))
+  assert.deepEqual(bridge.chosen, [{ model: GEMINI, effort: "high" }])
+
+  // The bridge only adds Antigravity and OpenCode's other providers; Codex's native models stay Codex's own.
+  assert.deepEqual(
+    atoolCodexModels(
+      [{ id: "opencode/free", runner: "OpenCode" }, { id: "claude-agent/opus", runner: "OpenCode" }],
+      [{ id: "antigravity/gemini", runner: "Antigravity" }],
+    ).map((model) => [model.id, model.runner]),
+    [["antigravity/gemini", "Antigravity"], ["opencode/free", "OpenCode"], ["claude-agent/opus", "OpenCode"]],
+  )
+  assert.equal(codexCliStateFile({ ATOOL_CODEX_CLI_STATE: path.join(work, "cli-state.json") }), path.join(work, "cli-state.json"))
+
   // A full turn: text, an edit, an approved command and shared history.
   const seen = []
   const full = open({
@@ -231,39 +254,13 @@ try {
     inApp: true,
     ownDefaults: false,
     preferred: { model: GEMINI, effort: "low" },
-    store: createTurnStore(path.join(work, "app-model")),
     results: { "config/read": () => ({ config: { model: "native", model_reasoning_effort: "medium" } }) },
   })
   assert.deepEqual((await app.request("model/list")).result.data.map((model) => model.displayName), ["Native", "Gemini Test · Antigravity"])
   assert.deepEqual((await app.request("config/read")).result.config, { model: GEMINI, model_reasoning_effort: "low" })
   await app.request("config/value/write", { keyPath: "model", value: "native", mergeStrategy: "replace" })
-  assert.equal((await app.request("config/read")).result.config.model, "native", "choosing a native model is remembered by the app")
-  assert.ok(!app.toServer.some((message) => message.method === "config/value/write"), "the app never overwrites plain codex's base config.toml")
-  assert.deepEqual(app.chosen, [{ model: "native", effort: "" }])
-  const nativeThread = await app.request("thread/start")
-  assert.equal(app.toServer.find((message) => message.method === "thread/start").params.model, "native", "a native app model reaches the app's Codex server")
-  assert.equal(nativeThread.result.model, "native")
-
-  // Hidden/unavailable native Codex models from the bundled catalog are listed too.
-  const withNative = open({
-    inApp: true,
-    nativeModels: [
-      {
-        id: "gpt-hidden",
-        name: "GPT Hidden",
-        description: "Hidden native model",
-        supportedReasoningEfforts: ["low", "high"],
-        defaultReasoningEffort: "low",
-        inputModalities: ["text", "image"],
-      },
-    ],
-  })
-  const hiddenList = await withNative.request("model/list")
-  const hiddenNative = hiddenList.result.data.find((model) => model.id === "gpt-hidden")
-  assert.ok(hiddenNative, "hidden native Codex models are added to the app menu")
-  assert.equal(hiddenNative.displayName, "GPT Hidden")
-  assert.equal(hiddenNative.hidden, false)
-  assert.deepEqual(hiddenNative.supportedReasoningEfforts.map((entry) => entry.reasoningEffort), ["low", "high"])
+  assert.equal((await app.request("config/read")).result.config.model, "native", "choosing a Codex model again removes ATool's default")
+  assert.deepEqual(app.chosen, [{}])
 
   // A first list that is still loading does not leave the menu without models.
   let loaded

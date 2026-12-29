@@ -3,7 +3,6 @@
 // its native ChatGPT login and its app-server JSON-RPC model catalog.
 
 import { spawn, spawnSync } from "node:child_process"
-import crypto from "node:crypto"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
@@ -95,107 +94,21 @@ function killTree(child) {
   } catch {}
 }
 
-function codexModelEfforts(model) {
-  const raw = Array.isArray(model?.supported_reasoning_levels)
-    ? model.supported_reasoning_levels
-    : Array.isArray(model?.supportedReasoningEfforts)
-      ? model.supportedReasoningEfforts
-      : null
-  if (!raw) return []
-  return raw
-    .map((entry) => {
-      if (typeof entry === "string") return entry
-      if (typeof entry?.effort === "string") return entry.effort
-      if (typeof entry?.reasoningEffort === "string") return entry.reasoningEffort
-      return ""
-    })
-    .filter(Boolean)
-}
-
-function codexModelInputs(model) {
-  const raw = Array.isArray(model?.input_modalities)
-    ? model.input_modalities
-    : Array.isArray(model?.inputModalities)
-      ? model.inputModalities
-      : null
-  if (!raw) return null
-  const values = raw
-    .map((value) => (typeof value === "string" ? value : typeof value?.type === "string" ? value.type : ""))
-    .filter(Boolean)
-  return values.length > 0 ? values : null
-}
-
-function normalizeCodexCatalogModel(model, source, fallback = {}) {
-  const id = String(model?.slug ?? model?.id ?? model?.model ?? fallback.id ?? "").trim()
-  if (!id) return undefined
-  const name =
-    (typeof model?.display_name === "string" && model.display_name.trim()) ||
-    (typeof model?.displayName === "string" && model.displayName.trim()) ||
-    (typeof model?.name === "string" && model.name.trim()) ||
-    fallback.name ||
-    id
-  const description =
-    typeof model?.description === "string" && model.description.trim()
-      ? model.description
-      : fallback.description || ""
-  const defaultReasoningEffort =
-    (typeof model?.default_reasoning_level === "string" && model.default_reasoning_level) ||
-    (typeof model?.defaultReasoningEffort === "string" && model.defaultReasoningEffort) ||
-    fallback.defaultReasoningEffort ||
-    ""
-  const efforts = codexModelEfforts(model)
-  return {
-    id,
-    name,
-    description,
-    defaultReasoningEffort,
-    supportedReasoningEfforts: efforts.length > 0 ? efforts : fallback.supportedReasoningEfforts || [],
-    inputModalities: codexModelInputs(model) || fallback.inputModalities || ["text"],
-    source,
-  }
-}
-
-// Every model known to local Codex caches, including hidden/unavailable ones.
-function readCachedCodexModels(env = process.env) {
-  const dir = codexHomeDir(env)
-  let files = []
+function fallbackCatalog(env = process.env) {
   try {
-    files = fs
-      .readdirSync(dir)
-      .filter((name) => /^models_cache.*\.json$/i.test(name))
-      .sort((a, b) => (a === "models_cache.json" ? -1 : b === "models_cache.json" ? 1 : a.localeCompare(b)))
-      .map((name) => path.join(dir, name))
+    const parsed = JSON.parse(fs.readFileSync(path.join(codexHomeDir(env), "models_cache.json"), "utf8"))
+    const models = Array.isArray(parsed?.models) ? parsed.models : []
+    return models
+      .filter((model) => model && typeof model.slug === "string" && model.visibility !== "hide")
+      .map((model) => ({
+        id: model.slug,
+        name: typeof model.display_name === "string" && model.display_name ? model.display_name : model.slug,
+        description: typeof model.description === "string" ? model.description : "",
+        source: "cache",
+      }))
   } catch {
     return []
   }
-  const models = []
-  const seen = new Set()
-  for (const file of files) {
-    try {
-      const parsed = JSON.parse(fs.readFileSync(file, "utf8"))
-      for (const raw of Array.isArray(parsed?.models) ? parsed.models : []) {
-        const model = normalizeCodexCatalogModel(raw, "cache")
-        if (!model || seen.has(model.id)) continue
-        seen.add(model.id)
-        models.push(model)
-      }
-    } catch {}
-  }
-  return models
-}
-
-/** Every model in Codex's bundled catalog plus local caches, hidden ones included. */
-export function readAllCodexCatalogModels(env = process.env, binary = resolveCodexBinary(env)) {
-  const models = []
-  const seen = new Set()
-  const add = (model) => {
-    if (!model || seen.has(model.id)) return
-    seen.add(model.id)
-    models.push(model)
-  }
-  for (const raw of readBundledCodexCatalog(env, binary)) add(normalizeCodexCatalogModel(raw, "bundled"))
-  for (const model of readCachedCodexModels(env)) add(model)
-  return models
 }
 
 /**
@@ -212,7 +125,8 @@ export function spawnCodexProcess(binary, args, options = {}) {
  * Returns visible chat models (`gpt-6-luna`, `gpt-5.6-luna`, ...).
  */
 /** The installed Codex CLI's own model catalog, used as a template for others. */
-export function readBundledCodexCatalog(env = process.env, binary = resolveCodexBinary(env)) {
+export function readBundledCodexCatalog(env = process.env) {
+  const binary = resolveCodexBinary(env)
   const settings = { encoding: "utf8", env, windowsHide: true, timeout: 20_000, maxBuffer: 64 * 1024 * 1024 }
   const result = spawnSyncPortable(binary, ["debug", "models", "--bundled"], settings)
   try {
@@ -223,49 +137,14 @@ export function readBundledCodexCatalog(env = process.env, binary = resolveCodex
   }
 }
 
-// Writing the ATool provider into the base config.toml means a nested `codex app-server`
-// or `codex exec` (the gateway's own `codex/*` provider) would otherwise read the ATool
-// catalog and call this gateway again. Keep the native Codex runtime on its bundled catalog.
-function writeNativeCodexCatalog(env = process.env, binary = resolveCodexBinary(env)) {
-  const settings = { encoding: "utf8", env, windowsHide: true, timeout: 20_000, maxBuffer: 64 * 1024 * 1024 }
-  const result = spawnSyncPortable(binary, ["debug", "models", "--bundled"], settings)
-  const text = String(result.stdout || "").trim()
-  if (!text) return ""
-  try {
-    const parsed = JSON.parse(text)
-    if (!Array.isArray(parsed?.models)) return ""
-  } catch {
-    return ""
-  }
-  const hash = crypto.createHash("sha256").update(text).digest("hex").slice(0, 16)
-  const dir = path.join(os.tmpdir(), "atool-codex-native")
-  const file = path.join(dir, `models-${hash}.json`)
-  try {
-    fs.mkdirSync(dir, { recursive: true })
-    if (!fs.existsSync(file) || fs.readFileSync(file, "utf8") !== text) fs.writeFileSync(file, text, "utf8")
-    return file
-  } catch {
-    return ""
-  }
-}
-
-export function nativeCodexArgs(env = process.env, { model = "", binary = "" } = {}) {
-  const catalog = writeNativeCodexCatalog(env, binary || resolveCodexBinary(env))
-  const args = ["-c", 'model_provider="openai"']
-  if (catalog) args.push("-c", `model_catalog_json=${JSON.stringify(catalog)}`)
-  if (model) args.push("-c", `model=${JSON.stringify(String(model))}`)
-  return args
-}
-
 export async function discoverCodexModels(options = {}) {
   const env = options.env ?? process.env
   const timeoutMs = Number.isFinite(Number(options.timeoutMs)) ? Math.max(1000, Number(options.timeoutMs)) : 12_000
   const binary = resolveCodexBinary(env)
-  let appServerError
-  const appServer = await new Promise((resolve, reject) => {
+  const models = await new Promise((resolve, reject) => {
     let child
     try {
-      child = spawnCodexProcess(binary, ["app-server", "--stdio", ...nativeCodexArgs(env)], {
+      child = spawnCodexProcess(binary, ["app-server", "--stdio"], {
         env,
         windowsHide: true,
         stdio: ["pipe", "pipe", "pipe"],
@@ -338,8 +217,25 @@ export async function discoverCodexModels(options = {}) {
           finish(() =>
             resolve(
               data
-                .map((model) => normalizeCodexCatalogModel(model, "app-server"))
-                .filter(Boolean),
+                .filter((model) => model && model.hidden !== true && typeof (model.model || model.id) === "string")
+                .map((model) => {
+                  const id = String(model.model || model.id)
+                  const efforts = Array.isArray(model.supportedReasoningEfforts)
+                    ? model.supportedReasoningEfforts
+                        .map((entry) => (typeof entry?.reasoningEffort === "string" ? entry.reasoningEffort : ""))
+                        .filter(Boolean)
+                    : []
+                  return {
+                    id,
+                    name: typeof model.displayName === "string" && model.displayName ? model.displayName : id,
+                    description: typeof model.description === "string" ? model.description : "",
+                    defaultReasoningEffort:
+                      typeof model.defaultReasoningEffort === "string" ? model.defaultReasoningEffort : "",
+                    supportedReasoningEfforts: efforts,
+                    inputModalities: Array.isArray(model.inputModalities) ? model.inputModalities : ["text"],
+                    source: "app-server",
+                  }
+                }),
             ),
           )
           return
@@ -359,46 +255,12 @@ export async function discoverCodexModels(options = {}) {
       method: "initialize",
       params: { clientInfo: { name: "atool", title: "ATool", version: "0.6.0" } },
     })
-  }).catch((error) => {
-    appServerError = error
-    return []
+  }).catch(async (error) => {
+    const cached = fallbackCatalog(env)
+    if (cached.length > 0) return cached
+    throw error
   })
-  const bundledModels = readBundledCodexCatalog(env, binary)
-    .map((raw) => normalizeCodexCatalogModel(raw, "bundled"))
-    .filter(Boolean)
-  const cachedModels = readCachedCodexModels(env)
-  const bundledById = new Map(bundledModels.map((model) => [model.id, model]))
-  const cachedById = new Map(cachedModels.map((model) => [model.id, model]))
-  const merged = []
-  const seen = new Set()
-  const add = (model) => {
-    if (!model || seen.has(model.id)) return
-    seen.add(model.id)
-    merged.push(model)
-  }
-  // Models the account can use come first; hidden/unavailable ones from the
-  // bundled catalog and local caches follow so absolutely every Codex model is listed.
-  for (const model of appServer) {
-    const bundled = bundledById.get(model.id)
-    const cached = cachedById.get(model.id)
-    add({
-      ...model,
-      name: model.name && model.name !== model.id ? model.name : bundled?.name || cached?.name || model.name,
-      description: model.description || bundled?.description || cached?.description || "",
-      defaultReasoningEffort:
-        model.defaultReasoningEffort || bundled?.defaultReasoningEffort || cached?.defaultReasoningEffort || "",
-      supportedReasoningEfforts: model.supportedReasoningEfforts.length
-        ? model.supportedReasoningEfforts
-        : bundled?.supportedReasoningEfforts.length
-          ? bundled.supportedReasoningEfforts
-          : cached?.supportedReasoningEfforts || [],
-      inputModalities: model.inputModalities || bundled?.inputModalities || cached?.inputModalities || ["text"],
-    })
-  }
-  for (const model of bundledModels) add(model)
-  for (const model of cachedModels) add(model)
-  if (merged.length === 0 && appServerError) throw appServerError
-  return merged
+  return models
 }
 
 function parseCodexEvents(stdout) {
@@ -461,7 +323,6 @@ export async function runCodexExecTurn({
     sandbox,
     "-c",
     "approval_policy=never",
-    ...nativeCodexArgs(env),
   ]
   if (model) args.push("-m", String(model))
   const effort = env.ATOOL_CODEX_GATEWAY_REASONING_EFFORT?.trim()

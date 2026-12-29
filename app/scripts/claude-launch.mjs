@@ -70,7 +70,7 @@ function resolveBun(env) {
     })
     if (check.status === 0 && /^\d+\.\d+/.test(check.stdout.trim())) return candidate
   }
-  throw new Error("Claude Code with ATool models needs OpenCode installed (its runtime provides the private connection).")
+  throw new Error("ATool's private Claude Code/Codex connection needs OpenCode installed (its Bun runtime provides it).")
 }
 
 export function needsBunRuntime() {
@@ -205,7 +205,7 @@ export function runClaude({ dir, env, modelPicker, args }) {
 
 const SHORTCUTS = [
   { name: "Claude Code + ATool", script: "opencode-gateway.mjs", args: " --launch-claude" },
-  { name: "Codex + ATool", script: "opencode-gateway.mjs", args: " --launch-codex" },
+  { name: "Codex + ATool", script: "atool-codex.mjs", args: "" },
 ]
 
 function shortcutFile(name, env) {

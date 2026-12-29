@@ -2035,7 +2035,6 @@ process.exit(1)
   fs.mkdirSync(codexRemoteHome, { recursive: true })
   const codexRemoteEnv = gatewayEnv({
     CODEX_HOME: codexRemoteHome,
-    ATOOL_CODEX_BIN: fakeCodexBinary,
     ATOOL_OPENCODE_GATEWAY_STATE: path.join(work, "direct-codex-state.json"),
   })
   const codexRemote = await runGateway(["--direct-codex"], codexRemoteEnv)
@@ -2045,16 +2044,12 @@ process.exit(1)
   assert.ok(codexRemoteToml.includes(`base_url = "${mockBase}/openai/v1"`), codexRemoteToml)
   assert.match(codexRemoteToml, /^model = "deepseek-v4\.1-flash"$/m)
   assert.match(codexRemoteToml, /"x-opencode-session" = "ses_atool_/)
-  const codexRemoteBase = path.join(codexRemoteHome, "config.toml")
-  const codexRemoteBaseToml = fs.readFileSync(codexRemoteBase, "utf8")
-  assert.match(codexRemoteBaseToml, /^model = "deepseek-v4\.1-flash"$/m, "plain codex uses the ATool model")
-  assert.match(codexRemoteBaseToml, /^model_provider = "atool-opencode"$/m, "plain codex uses the ATool provider")
-  assert.match(codexRemoteBaseToml, /^model_catalog_json = /m, "plain codex /model lists ATool models")
-  assert.match(codexRemoteBaseToml, /\[model_providers\.atool-opencode\]/)
-  assert.match(codexRemoteBaseToml, /"x-opencode-session" = "ses_atool_/)
+  assert.ok(
+    !fs.existsSync(path.join(codexRemoteHome, "config.toml")),
+    "--direct-codex writes only the opt-in profile; plain codex's native config is untouched",
+  )
   assert.equal((await runGateway(["--remove-codex"], codexRemoteEnv)).status, 0)
   assert.ok(!fs.existsSync(codexRemoteFile), "--remove-codex removes the direct profile")
-  assert.ok(!fs.existsSync(codexRemoteBase), "--remove-codex restores the missing base config")
 
   // Claude Code over a private socket. On Windows this needs OpenCode's runtime.
   if (process.platform !== "win32") {
@@ -2167,9 +2162,6 @@ req.end(JSON.stringify({ model: env.ANTHROPIC_MODEL, max_tokens: 16, messages: [
   const codexProfile = path.join(codexHome, "atool-opencode.config.toml")
   const previousCodexProfile = '# existing user profile\nmodel = "previous"\n'
   fs.writeFileSync(codexProfile, previousCodexProfile, "utf8")
-  const codexBase = path.join(codexHome, "config.toml")
-  const previousCodexBase = 'model = "previous"\napproval_policy = "never"\n\n[marketplaces.keep]\nsource = "local"\n'
-  fs.writeFileSync(codexBase, previousCodexBase, "utf8")
   const codexEnv = { ...gatewayClaudeEnv, CODEX_HOME: codexHome, ATOOL_CODEX_BIN: fakeCodexBinary }
   const codexConfigured = await runGateway(
     ["--configure-codex", "--codex-model", "lmstudio/local-model", "--port", "8788", "--token", "atool-oc-gateway-claude"],
@@ -2185,18 +2177,13 @@ req.end(JSON.stringify({ model: env.ANTHROPIC_MODEL, max_tokens: 16, messages: [
   assert.match(codexWritten, /experimental_bearer_token = "atool-oc-gateway-claude"/)
   assert.match(codexWritten, /wire_api = "responses"/)
   assert.match(codexWritten, /requires_openai_auth = false/)
-  const codexBaseWritten = fs.readFileSync(codexBase, "utf8")
-  assert.match(codexBaseWritten, /^model = "lmstudio\/local-model"$/m)
-  assert.match(codexBaseWritten, /^model_provider = "atool-opencode"$/m)
-  assert.match(codexBaseWritten, /^approval_policy = "never"$/m, "unrelated base config preserved")
-  assert.match(codexBaseWritten, /\[model_providers\.atool-opencode\]/)
-  assert.match(codexBaseWritten, /\[marketplaces\.keep\]/)
+  assert.ok(!fs.existsSync(path.join(codexHome, "config.toml")), "--configure-codex never patches plain codex's base config")
   const codexCatalogFile = path.join(codexHome, "atool-opencode.models.json")
   const codexModels = () => JSON.parse(fs.readFileSync(codexCatalogFile, "utf8")).models
   assert.ok(codexWritten.includes("model_catalog_json = "), "Codex /model lists gateway models")
   const codexSlugs = codexModels().map((model) => model.slug)
   assert.ok(codexSlugs.includes("lmstudio/local-model") && codexSlugs.includes("google/gemini-test"))
-  assert.ok(codexSlugs.includes("codex/gpt-6-luna") && codexSlugs.includes("codex/gpt-5.6-luna"), "Codex CLI also lists native Codex/ChatGPT models")
+  assert.equal(codexSlugs.some((slug) => slug.startsWith("codex/")), false, "Codex is not offered inside Codex")
   assert.equal(codexModels()[0].base_instructions, "You are Codex, a coding agent. Work.")
   assert.equal(codexModels()[0].tool_mode, undefined)
 
@@ -2224,9 +2211,71 @@ req.end(JSON.stringify({ model: env.ANTHROPIC_MODEL, max_tokens: 16, messages: [
     assert.equal(request.headers["x-opencode-session"], "ses_x", `${protocol} sends the OpenCode session`)
   }
   assert.equal(codexRemoved.status, 0, `--remove-codex failed: ${codexRemoved.stderr}`)
-  assert.match(codexRemoved.stdout, /restored the previous Codex profile and config/)
+  assert.match(codexRemoved.stdout, /restored the previous profile/)
   assert.equal(fs.readFileSync(codexProfile, "utf8"), previousCodexProfile, "previous Codex profile restored")
-  assert.equal(fs.readFileSync(codexBase, "utf8"), previousCodexBase, "previous Codex base config restored")
+
+  // v0.6.5 forced plain codex onto ATool by patching config.toml. v0.6.6 restores
+  // the saved native config so Codex keeps its own models alongside ATool.
+  const legacyCodexHome = path.join(work, "legacy-codex-home")
+  fs.mkdirSync(legacyCodexHome, { recursive: true })
+  const legacyBasePath = path.join(legacyCodexHome, "config.toml")
+  const legacyBackupPath = path.join(legacyCodexHome, "config.toml.atool-backup.bak")
+  const legacyOriginalBase =
+    'model = "gpt-6-luna"\nmodel_reasoning_effort = "max"\napproval_policy = "never"\n\n[marketplaces.keep]\nsource = "local"\n'
+  fs.writeFileSync(legacyBackupPath, legacyOriginalBase, "utf8")
+  const legacyPatchedBase = [
+    'model = "opencode-go/deepseek-v4.1-flash"',
+    'model_reasoning_effort = "none"',
+    'approval_policy = "never"',
+    'model_provider = "atool-opencode"',
+    'model_catalog_json = "C:\\\\Users\\\\test\\\\.codex\\\\atool-opencode.models.json"',
+    "",
+    "[marketplaces.keep]",
+    'source = "local"',
+    "",
+    "# >>> ATool managed Codex provider (remove with: atool gateway --remove-codex)",
+    "[model_providers.atool-opencode]",
+    'name = "ATool OpenCode Gateway"',
+    'base_url = "http://127.0.0.1:8788/v1"',
+    'wire_api = "responses"',
+    "requires_openai_auth = false",
+    "# <<< ATool managed Codex provider",
+    "",
+  ].join("\n")
+  fs.writeFileSync(legacyBasePath, legacyPatchedBase, "utf8")
+  const legacyState = path.join(work, "legacy-codex-state.json")
+  fs.writeFileSync(
+    legacyState,
+    JSON.stringify({
+      codexProfile: {
+        file: path.join(legacyCodexHome, "atool-opencode.config.toml"),
+        baseConfig: {
+          file: legacyBasePath,
+          existed: true,
+          backup: legacyBackupPath,
+          keys: {
+            model: 'model = "gpt-6-luna"',
+            model_provider: null,
+            model_catalog_json: null,
+          },
+        },
+      },
+    }),
+    "utf8",
+  )
+  const legacyEnv = gatewayEnv({ CODEX_HOME: legacyCodexHome, ATOOL_OPENCODE_GATEWAY_STATE: legacyState })
+  const healed = await runGateway(["--restore-codex-base"], legacyEnv)
+  assert.equal(healed.status, 0, `--restore-codex-base failed: ${healed.stderr}`)
+  assert.match(healed.stdout, /Restored Codex base config/)
+  assert.equal(fs.readFileSync(legacyBasePath, "utf8"), legacyOriginalBase, "v0.6.5 base config patch restored exactly")
+  assert.equal(
+    JSON.parse(fs.readFileSync(legacyState, "utf8")).codexProfile.baseConfig,
+    undefined,
+    "legacy base snapshot removed from gateway state",
+  )
+  const healedAgain = await runGateway(["--restore-codex-base"], legacyEnv)
+  assert.equal(healedAgain.status, 0)
+  assert.match(healedAgain.stdout, /No legacy ATool Codex base config found/)
 
   // Native Codex/ChatGPT runtime: app-server model discovery, cache fallback,
   // exec JSONL turns and failure handling.
@@ -2240,17 +2289,14 @@ req.end(JSON.stringify({ model: env.ANTHROPIC_MODEL, max_tokens: 16, messages: [
   const directCodexModels = await runtimeModule.discoverCodexModels({ env: directCodexEnv, timeoutMs: 8000 })
   assert.deepEqual(
     directCodexModels.map((model) => model.id),
-    ["gpt-6-luna", "gpt-5.6-luna", "hidden-model", "gpt-x"],
-    "Codex discovery returns app-server models plus hidden and bundled catalog models",
+    ["gpt-6-luna", "gpt-5.6-luna"],
+    "app-server discovery returns visible native Codex models",
   )
   assert.equal(directCodexModels[0].name, "GPT-6-Luna")
   assert.equal(directCodexModels[0].source, "app-server")
   assert.deepEqual(directCodexModels[0].supportedReasoningEfforts, ["low", "high"])
   assert.equal(directCodexModels[0].defaultReasoningEffort, "low")
   assert.deepEqual(directCodexModels[0].inputModalities, ["text", "image"])
-  assert.equal(directCodexModels[2].id, "hidden-model", "hidden app-server models are listed too")
-  assert.equal(directCodexModels[3].id, "gpt-x")
-  assert.equal(directCodexModels[3].source, "bundled", "all bundled catalog models are listed")
   const fallbackCodexHome = path.join(work, "codex-fallback-home")
   fs.mkdirSync(fallbackCodexHome, { recursive: true })
   fs.writeFileSync(
@@ -2267,11 +2313,7 @@ req.end(JSON.stringify({ model: env.ANTHROPIC_MODEL, max_tokens: 16, messages: [
     env: { ...directCodexEnv, ATOOL_CODEX_BIN: fakeCodexUnavailable, CODEX_HOME: fallbackCodexHome },
     timeoutMs: 8000,
   })
-  assert.deepEqual(
-    fallbackCodexModels.map((model) => model.id),
-    ["gpt-6-luna", "hidden-model"],
-    "models_cache.json fallback also returns hidden models",
-  )
+  assert.deepEqual(fallbackCodexModels.map((model) => model.id), ["gpt-6-luna"], "models_cache.json fallback filters hidden models")
   assert.equal(fallbackCodexModels[0].source, "cache")
   const directTurn = await runtimeModule.runCodexExecTurn({
     prompt: "hello direct codex",
@@ -2284,18 +2326,9 @@ req.end(JSON.stringify({ model: env.ANTHROPIC_MODEL, max_tokens: 16, messages: [
   assert.equal(directTurn.text, "CODEX_GATEWAY_OK")
   assert.equal(directTurn.threadId, "thread-fake")
   assert.deepEqual(directTurn.usage, { input: 12, output: 7, total: 19 })
-  const nativeAppServer = readCodexLog().filter((entry) => entry.mode === "app-server").at(-1)
-  assert.ok(nativeAppServer.args.includes('model_provider="openai"'), "native Codex discovery ignores the ATool base provider")
-  const nativeCatalogArg = nativeAppServer.args.find((arg) => arg.startsWith("model_catalog_json="))
-  assert.ok(nativeCatalogArg, "native Codex discovery uses its bundled catalog")
-  const nativeCatalogFile = JSON.parse(nativeCatalogArg.slice("model_catalog_json=".length))
-  assert.ok(nativeCatalogFile.replace(/\\/g, "/").includes("/atool-codex-native/models-"), nativeCatalogFile)
-  assert.ok(JSON.parse(fs.readFileSync(nativeCatalogFile, "utf8")).models.some((model) => model.slug === "gpt-x"))
   const directExec = readCodexLog().filter((entry) => entry.mode === "exec").at(-1)
   assert.ok(directExec.args.includes("--ephemeral"))
   assert.ok(directExec.args.includes("--skip-git-repo-check"))
-  assert.ok(directExec.args.includes('model_provider="openai"'), "native Codex turns ignore the ATool base provider")
-  assert.ok(directExec.args.some((arg) => arg.startsWith("model_catalog_json=")), "native Codex turns use the bundled catalog")
   assert.equal(directExec.args[directExec.args.indexOf("--sandbox") + 1], "workspace-write")
   assert.equal(directExec.args[directExec.args.indexOf("-m") + 1], "gpt-6-luna")
   assert.ok(directExec.args.includes("model_reasoning_effort=high"))
@@ -2318,11 +2351,10 @@ req.end(JSON.stringify({ model: env.ANTHROPIC_MODEL, max_tokens: 16, messages: [
   assert.match(missingCodex.stderr, /Codex models unavailable/)
   const codexListing = await runGateway(["--provider", "codex", "--list-models"], codexTestEnv())
   assert.equal(codexListing.status, 0, `--provider codex --list-models failed: ${codexListing.stderr}`)
-  assert.match(codexListing.stdout, /Providers: Codex \(ChatGPT\) \(codex, 4\/4 models, codex-app-server\)/)
+  assert.match(codexListing.stdout, /Providers: Codex \(ChatGPT\) \(codex, 2\/2 models, codex-app-server\)/)
   assert.match(codexListing.stdout, /codex\/gpt-6-luna\tCodex · GPT-6-Luna/)
   assert.match(codexListing.stdout, /codex\/gpt-5\.6-luna\tCodex · GPT-5\.6-Luna/)
-  assert.match(codexListing.stdout, /codex\/hidden-model/)
-  assert.match(codexListing.stdout, /codex\/gpt-x/)
+  assert.doesNotMatch(codexListing.stdout, /hidden-model/)
   assert.doesNotMatch(codexListing.stdout, /opencode-go\//)
   const codexFiltered = await runGateway(
     ["--provider", "codex", "--models", "gpt-5.6-luna", "--list-models"],
@@ -2333,7 +2365,7 @@ req.end(JSON.stringify({ model: env.ANTHROPIC_MODEL, max_tokens: 16, messages: [
   assert.doesNotMatch(codexFiltered.stdout, /codex\/gpt-6-luna/)
   const allWithCodex = await runGateway(["--provider", "all", "--list-models"], codexTestEnv())
   assert.equal(allWithCodex.status, 0, `--provider all with Codex failed: ${allWithCodex.stderr}`)
-  assert.match(allWithCodex.stdout, /Codex \(ChatGPT\) \(codex, 4\/4 models, codex-app-server\)/)
+  assert.match(allWithCodex.stdout, /Codex \(ChatGPT\) \(codex, 2\/2 models, codex-app-server\)/)
   assert.match(allWithCodex.stdout, /codex\/gpt-6-luna/)
   assert.match(allWithCodex.stdout, /codex\/gpt-5\.6-luna/)
 
@@ -2364,7 +2396,7 @@ req.end(JSON.stringify({ model: env.ANTHROPIC_MODEL, max_tokens: 16, messages: [
     assert.equal(healthBody.ok, true)
     assert.equal(healthBody.provider, "codex")
     assert.deepEqual(healthBody.providers, ["codex"])
-    assert.equal(healthBody.models, 4)
+    assert.equal(healthBody.models, 2)
 
     const unauthCodexModels = await fetch(`${baseUrl}/v1/codex-models`)
     assert.equal(unauthCodexModels.status, 401)
@@ -2375,8 +2407,8 @@ req.end(JSON.stringify({ model: env.ANTHROPIC_MODEL, max_tokens: 16, messages: [
     const codexModelsBody = await codexModelsResponse.json()
     assert.deepEqual(
       codexModelsBody.data.map((model) => model.id),
-      ["gpt-6-luna", "gpt-5.6-luna", "hidden-model", "gpt-x"],
-      "OpenCode discovery endpoint returns all raw Codex IDs (provider prefix is added by OpenCode)",
+      ["gpt-6-luna", "gpt-5.6-luna"],
+      "OpenCode discovery endpoint returns raw Codex IDs (provider prefix is added by OpenCode)",
     )
     assert.equal(codexModelsBody.data[0].owned_by, "codex")
     assert.match(codexModelsBody.data[0].display_name, /Codex · GPT-6-Luna/)
@@ -2388,7 +2420,7 @@ req.end(JSON.stringify({ model: env.ANTHROPIC_MODEL, max_tokens: 16, messages: [
     const gatewayModelsBody = await gatewayModelsResponse.json()
     assert.deepEqual(
       gatewayModelsBody.data.map((model) => model.id),
-      ["codex/gpt-6-luna", "codex/gpt-5.6-luna", "codex/hidden-model", "codex/gpt-x"],
+      ["codex/gpt-6-luna", "codex/gpt-5.6-luna"],
     )
 
     const codexChat = await fetch(`${baseUrl}/v1/chat/completions`, {
@@ -2411,19 +2443,6 @@ req.end(JSON.stringify({ model: env.ANTHROPIC_MODEL, max_tokens: 16, messages: [
     assert.equal(chatTurnLog.model, "gpt-6-luna")
     assert.equal(chatTurnLog.effort, "high", "reasoning effort override is passed")
     assert.match(chatTurnLog.inputText, /hello codex/)
-    const codexResponses = await fetch(`${baseUrl}/v1/responses`, {
-      method: "POST",
-      headers: codexAuth,
-      body: JSON.stringify({
-        model: "codex/gpt-6-luna",
-        input: [{ role: "user", content: [{ type: "input_text", text: "hello codex responses" }] }],
-        stream: false,
-      }),
-    })
-    assert.equal(codexResponses.status, 200)
-    const codexResponsesBody = await codexResponses.json()
-    assert.equal(codexResponsesBody.model, "codex/gpt-6-luna")
-    assert.equal(codexResponsesBody.output.at(-1).content[0].text, "CODEX_GATEWAY_OK")
 
     // Phase 1 full-harness test: isolatedDynamicTools tool-call + resume on live thread!
     const codexTools = [

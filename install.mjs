@@ -45,7 +45,7 @@ Mode writes native config only and never opens a local port:
   node install.mjs gateway --direct-antigravity   (remote OpenCode endpoint in Antigravity)
   node install.mjs gateway --direct-claude        (remote OpenCode endpoint in Claude Code)
   node install.mjs gateway --gateway-claude       (all-provider gateway incl. Claude Agent in Claude Code)
-  node install.mjs gateway --configure-codex --include-antigravity  (Codex profile with all ATool models via local gateway)
+  node install.mjs gateway --configure-codex      (opt-in Codex profile using OpenCode via local gateway)
   node install.mjs gateway --configure-opencode-codex (OpenCode 'codex' provider for native Codex/ChatGPT models)
   node install.mjs gateway --provider codex       (gateway exposing only native Codex/ChatGPT models)
   node install.mjs gateway --doctor [--json]      (diagnose every direction)
@@ -1369,6 +1369,7 @@ function install(options) {
   }
 
   const detected = checkOpenCodeAndAgy(options.noReload)
+  restoreLegacyCodexBase(target)
   autoConnectHarnesses(target, options)
 
   console.log("")
@@ -1490,6 +1491,22 @@ function firstLine(text) {
     .find(Boolean) || ""
 }
 
+// v0.6.5 temporarily patched ~/.codex/config.toml to force plain Codex onto ATool.
+// v0.6.6 restores Codex's own config so plain `codex` shows only Codex's native models.
+function restoreLegacyCodexBase(target) {
+  const script = path.join(target, "scripts", "opencode-gateway.mjs")
+  if (!fs.existsSync(script)) return
+  const result = spawnSync(process.execPath, [script, "--restore-codex-base"], {
+    encoding: "utf8",
+    windowsHide: true,
+    timeout: 60_000,
+    env: process.env,
+    maxBuffer: 1024 * 1024,
+  })
+  const output = firstLine(result.stdout || result.stderr)
+  if (result.status === 0 && /^Restored Codex base config/.test(output)) console.log(`[OK] ${output}`)
+}
+
 // Default install behavior: connect the seven harnesses ATool supports. Missing apps are
 // skipped, credentials are read from OpenCode, and a failure never breaks the install.
 function autoConnectHarnesses(target, options) {
@@ -1517,41 +1534,24 @@ function autoConnectHarnesses(target, options) {
   }
 
   if (commandAvailableOnPath("codex", process.env) || state.codexProfile) {
-    const runScript = (args) =>
-      spawnSync(process.execPath, [script, ...args], {
-        encoding: "utf8",
-        windowsHide: true,
-        timeout: 180_000,
-        env: process.env,
-        maxBuffer: 4 * 1024 * 1024,
-      })
-    // Plain codex gets every usable ATool model (OpenCode Go/Console, Claude Agent,
-    // native Codex/ChatGPT, Antigravity, LM Studio, ...) through the all-provider gateway, which is kept
-    // running in the background. Fall back to the direct OpenCode profile only when
-    // the local gateway cannot start (for example when its port is taken).
-    const gatewayStarted = runScript(["--serve-background"])
-    const result =
-      gatewayStarted.status === 0
-        ? runScript(["--configure-codex", "--include-antigravity"])
-        : gatewayStarted
-    if (gatewayStarted.status === 0 && result.status === 0) {
+    const result = spawnSync(process.execPath, [script, "--direct-codex"], {
+      encoding: "utf8",
+      windowsHide: true,
+      timeout: 120_000,
+      env: process.env,
+      maxBuffer: 4 * 1024 * 1024,
+    })
+    if (result.status === 0) {
       const lines = String(result.stdout || "").split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
-      const models = lines.find((line) => /^Models exposed:/.test(line))
-      console.log(`[OK] Codex CLI connected with all ATool models${models ? ` (${models})` : ""}; plain codex uses them by default`)
+      const models = lines.find((line) => /^Models:/.test(line))
+      console.log(
+        `[OK] Codex CLI profile connected directly (no localhost): codex -p atool-opencode${models ? ` (${models})` : ""}`,
+      )
+      console.log("     plain codex keeps its own native models; the atool-opencode profile is opt-in")
     } else {
-      const direct = runScript(["--direct-codex"])
-      if (direct.status === 0) {
-        const lines = String(direct.stdout || "").split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
-        const models = lines.find((line) => /^Models:/.test(line))
-        console.log(
-          `[OK] Codex CLI connected directly (no localhost): plain codex uses ATool models by default${models ? ` (${models})` : ""}`,
-        )
-        console.log("     [!] Local gateway unavailable; direct profile only exposes OpenCode Go/Console models.")
-      } else {
-        const reason = firstLine(result.stderr || direct.stderr || result.stdout || direct.stdout || result.error?.message) || "unknown error"
-        console.log(`[!] Codex CLI profile not connected: ${reason}`)
-        console.log("    Sign in to OpenCode, then run: atool gateway start && atool gateway --configure-codex --include-antigravity")
-      }
+      const reason = firstLine(result.stderr || result.stdout || result.error?.message) || "unknown error"
+      console.log(`[!] Codex CLI profile not connected: ${reason}`)
+      console.log("    Sign in to OpenCode, then run: atool gateway --direct-codex")
     }
   } else {
     console.log("[i] Codex CLI not detected; skipped.")

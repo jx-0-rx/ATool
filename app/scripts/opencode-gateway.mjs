@@ -224,21 +224,21 @@ function usage() {
     "  --launch-codex [-- codex args]  Open Codex with Antigravity and every OpenCode provider. Codex needs an",
     "                         HTTP address, so this session uses a random local port with a random key.",
     "                         Add --provider opencode-go or opencode to connect without any port.",
+    "                         Plain codex keeps its own settings",
     "  --reload-antigravity   Load a new model setup in the open Antigravity app, without closing it (Windows)",
     "  --restart-antigravity  Close and reopen the Antigravity app so it loads a new setup (Windows)",
-    "  --direct-codex         Connect plain Codex CLI to OpenCode directly over HTTPS (no localhost):",
-    "                         writes the atool-opencode profile and makes it Codex's default config;",
-    "                         undo with --remove-codex (restores the previous Codex config and profile)",
+    "  --direct-codex         Write Codex profile ~/.codex/atool-opencode.config.toml that connects to",
+    "                         OpenCode directly (then: codex -p atool-opencode; undo with --remove-codex)",
     "  --shortcuts            Add 'Claude Code + ATool' and 'Codex + ATool' to the Windows Start menu",
     "  --remove-shortcuts     Remove them",
     "  --direct-claude        Configure Claude Code settings env to use OpenCode Anthropic endpoint",
     "  --gateway-claude       Configure Claude Code to use the local all-provider gateway (+ modelPicker)",
     "  --direct-model ID      Default model for --direct-claude/--gateway-claude",
     "  --remove-direct-claude Remove ATool's Claude Code direct/gateway settings env and modelPicker",
-    "  --configure-codex      Connect plain Codex CLI to this gateway (atool-opencode profile + default config;",
-    "                         add --include-antigravity to list Antigravity models too)",
+    "  --configure-codex      Write Codex profile ~/.codex/atool-opencode.config.toml for this gateway",
     "  --codex-model ID       Default model for --configure-codex (default: a model that can use Codex's tools)",
-    "  --remove-codex         Remove ATool's Codex profile and restore the previous Codex profile and config",
+    "  --remove-codex         Remove ATool's Codex profile and restore any previous profile",
+    "  --restore-codex-base   Undo the old v0.6.5 base config.toml patch; plain codex keeps its own models",
     "  --configure-opencode-codex  Add OpenCode provider 'codex' pointing at the gateway's Codex models",
     "  --remove-opencode-codex     Remove ATool's OpenCode 'codex' provider and restore any previous one",
     "",
@@ -357,6 +357,7 @@ function parseArgs(argv) {
     removeDirectClaude: false,
     configureCodex: false,
     removeCodex: false,
+    restoreCodexBase: false,
     codexModel: process.env.ATOOL_CODEX_MODEL?.trim() || "",
     configureHermes: false,
     removeHermes: false,
@@ -532,6 +533,11 @@ function parseArgs(argv) {
     }
     if (arg === "--configure-codex") {
       options.configureCodex = true
+      index += 1
+      continue
+    }
+    if (arg === "--restore-codex-base") {
+      options.restoreCodexBase = true
       index += 1
       continue
     }
@@ -912,7 +918,8 @@ function selectModels(catalog, selection) {
   return catalog.filter((entry) => wanted.has(`${entry.providerId}/*`) || wanted.has(entry.id))
 }
 
-function filterAppCatalog(_app, catalog) {
+function filterAppCatalog(app, catalog) {
+  if (app === "codex") return catalog.filter((entry) => entry.providerId !== CODEX_PROVIDER_ID)
   return catalog
 }
 
@@ -4760,16 +4767,16 @@ function codexProfileFile() {
   return path.join(codexHomeDir(), "atool-opencode.config.toml")
 }
 
-function codexBaseConfigFile() {
-  return path.join(codexHomeDir(), "config.toml")
-}
-
 function tomlString(value) {
   return JSON.stringify(String(value ?? ""))
 }
 
 function codexModelCatalogFile() {
   return path.join(path.dirname(codexProfileFile()), "atool-opencode.models.json")
+}
+
+function codexBaseConfigFile() {
+  return path.join(codexHomeDir(), "config.toml")
 }
 
 const CODEX_PROVIDER_BLOCK_BEGIN = "# >>> ATool managed Codex provider (remove with: atool gateway --remove-codex)"
@@ -4783,17 +4790,6 @@ function findCodexTopLevelKey(lines, key) {
   return -1
 }
 
-function setCodexTopLevelKey(lines, key, line) {
-  const index = findCodexTopLevelKey(lines, key)
-  if (index >= 0) {
-    lines[index] = line
-    return
-  }
-  const firstTable = lines.findIndex((entry) => /^\s*\[/.test(entry))
-  if (firstTable >= 0) lines.splice(firstTable, 0, line)
-  else lines.push(line)
-}
-
 function stripCodexManagedProviderBlock(text) {
   const begin = text.indexOf(CODEX_PROVIDER_BLOCK_BEGIN)
   if (begin < 0) return text
@@ -4804,62 +4800,8 @@ function stripCodexManagedProviderBlock(text) {
   return [before, after].filter((part) => part.length > 0).join("\n\n")
 }
 
-function codexProviderBlock({ name, baseURL, token, directHeaders }) {
-  const lines = [
-    "[model_providers.atool-opencode]",
-    `name = ${tomlString(name)}`,
-    `base_url = ${tomlString(baseURL)}`,
-    `experimental_bearer_token = ${tomlString(token)}`,
-    'wire_api = "responses"',
-    "requires_openai_auth = false",
-  ]
-  if (directHeaders && Object.keys(directHeaders).length > 0) {
-    lines.push("", "[model_providers.atool-opencode.http_headers]")
-    for (const [key, value] of Object.entries(directHeaders)) lines.push(`${tomlString(key)} = ${tomlString(value)}`)
-  }
-  return lines.join("\n")
-}
-
-function captureCodexBaseSnapshot() {
-  const file = codexBaseConfigFile()
-  const existed = fs.existsSync(file)
-  const text = existed ? fs.readFileSync(file, "utf8") : ""
-  const lines = text.split(/\r?\n/)
-  const keys = {}
-  for (const key of ["model", "model_provider", "model_catalog_json"]) {
-    const index = findCodexTopLevelKey(lines, key)
-    keys[key] = index >= 0 ? lines[index] : null
-  }
-  let backup = null
-  if (existed) {
-    backup = `${file}.atool-${timestamp()}.bak`
-    try {
-      copyBackupFile(file, backup)
-    } catch {
-      backup = null
-    }
-  }
-  return { file, existed, backup, keys }
-}
-
-function writeCodexBaseConfig({ model, modelCatalog, providerBlock, baseInfo }) {
-  const file = baseInfo.file
-  const current = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : ""
-  let text = stripCodexManagedProviderBlock(current)
-  const lines = text.split(/\r?\n/)
-  while (lines.length > 0 && lines[lines.length - 1] === "") lines.pop()
-  setCodexTopLevelKey(lines, "model", `model = ${tomlString(model)}`)
-  setCodexTopLevelKey(lines, "model_provider", 'model_provider = "atool-opencode"')
-  if (modelCatalog) setCodexTopLevelKey(lines, "model_catalog_json", `model_catalog_json = ${tomlString(modelCatalog)}`)
-  else {
-    const index = findCodexTopLevelKey(lines, "model_catalog_json")
-    if (index >= 0) lines.splice(index, 1)
-  }
-  const clean = lines.join("\n").replace(/^\s*\n/, "").replace(/\s+$/, "")
-  const block = `${CODEX_PROVIDER_BLOCK_BEGIN}\n${providerBlock}\n${CODEX_PROVIDER_BLOCK_END}`
-  writePrivateText(file, `${clean ? `${clean}\n\n` : ""}${block}\n`)
-}
-
+// v0.6.5 patched the base config.toml so plain `codex` used ATool. v0.6.6 keeps
+// plain Codex native; this restores the snapshot saved before that patch.
 function restoreCodexBaseConfig(baseInfo) {
   const file = baseInfo?.file || codexBaseConfigFile()
   if (!fs.existsSync(file)) return false
@@ -4869,6 +4811,28 @@ function restoreCodexBaseConfig(baseInfo) {
   let changed = hadBlock
   const lines = text.split(/\r?\n/)
   while (lines.length > 0 && lines[lines.length - 1] === "") lines.pop()
+  // The forced v0.6.5 catalog made Codex write model_reasoning_effort = "none";
+  // restore the original value from the pre-patch backup when it is available.
+  let backupText = ""
+  if (baseInfo?.backup && fs.existsSync(baseInfo.backup)) {
+    try {
+      backupText = fs.readFileSync(baseInfo.backup, "utf8")
+    } catch {}
+  }
+  const backupReasoning = /^model_reasoning_effort\s*=\s*.*$/m.exec(backupText)?.[0]
+  if (backupReasoning) {
+    const reasoningIndex = findCodexTopLevelKey(lines, "model_reasoning_effort")
+    if (reasoningIndex >= 0) {
+      if (lines[reasoningIndex] !== backupReasoning) {
+        lines[reasoningIndex] = backupReasoning
+        changed = true
+      }
+    } else {
+      const modelIndex = findCodexTopLevelKey(lines, "model")
+      lines.splice(modelIndex >= 0 ? modelIndex + 1 : 0, 0, backupReasoning)
+      changed = true
+    }
+  }
   for (const key of ["model", "model_provider", "model_catalog_json"]) {
     const previous = baseInfo?.keys && Object.prototype.hasOwnProperty.call(baseInfo.keys, key) ? baseInfo.keys[key] : undefined
     if (previous === undefined) continue
@@ -4904,6 +4868,19 @@ function restoreCodexBaseConfig(baseInfo) {
     } catch {}
   }
   return changed
+}
+
+function healLegacyCodexBaseConfig() {
+  const saved = readGatewayState()
+  const info = saved.codexProfile && typeof saved.codexProfile === "object" ? saved.codexProfile : undefined
+  if (!info || !info.baseConfig || typeof info.baseConfig !== "object") {
+    return { changed: false, file: codexBaseConfigFile() }
+  }
+  const changed = restoreCodexBaseConfig(info.baseConfig)
+  const nextInfo = { ...info }
+  delete nextInfo.baseConfig
+  writePrivateJson(gatewayStateFile(), { ...saved, codexProfile: nextInfo, updatedAt: new Date().toISOString() })
+  return { changed, file: info.baseConfig.file || codexBaseConfigFile() }
 }
 
 // Codex only lists models from its own catalog format. Copy an entry from the
@@ -4956,10 +4933,9 @@ function writeCodexModelCatalog(entries, { file = codexModelCatalogFile(), toolS
 
 function writeCodexProfile({ host, port, token, catalog, options, direct }) {
   const file = codexProfileFile()
-  // Native codex/* models are safe now: the gateway runtime always forces Codex's
-  // own bundled catalog and model_provider=openai, so it never calls itself.
+  // codex/* would run Codex inside Codex.
   const entries = (direct ? catalog : visibleCatalog("codex", catalog, options)).filter(
-    (entry) => entry?.antigravity?.modelId,
+    (entry) => entry?.antigravity?.modelId && entry.providerId !== CODEX_PROVIDER_ID,
   )
   if (entries.length === 0) throw new Error("No OpenCode gateway models were found for Codex.")
   const requested = String(options.codexModel || process.env.ATOOL_OPENCODE_GATEWAY_DEFAULT_MODEL || "").trim()
@@ -4987,6 +4963,7 @@ function writeCodexProfile({ host, port, token, catalog, options, direct }) {
       (entries.find((entry) => !isTextOnlyBridge(entry)) || entries[0]).antigravity.modelId
   }
   const baseURL = direct?.baseURL ?? `${gatewayBaseUrl(host, port)}/v1`
+  if (readGatewayState()?.codexProfile?.baseConfig) healLegacyCodexBaseConfig()
   const saved = readGatewayState()
   const previousInfo =
     saved.codexProfile && typeof saved.codexProfile === "object" ? saved.codexProfile : undefined
@@ -5005,28 +4982,28 @@ function writeCodexProfile({ host, port, token, catalog, options, direct }) {
   }
   // Only this gateway translates tool search; OpenCode's own servers get plain tools.
   const modelCatalog = writeCodexModelCatalog(entries, { toolSearch: !direct })
-  const providerName = direct?.name ?? "ATool OpenCode Gateway"
-  const providerTable = codexProviderBlock({
-    name: providerName,
-    baseURL,
-    token,
-    directHeaders: direct?.headers,
-  })
   const content = [
     "# ATool OpenCode gateway profile for Codex (generated; restore with --remove-codex)",
     `model = ${tomlString(model)}`,
     'model_provider = "atool-opencode"',
     ...(modelCatalog ? [`model_catalog_json = ${tomlString(modelCatalog)}`] : []),
     "",
-    providerTable,
+    "[model_providers.atool-opencode]",
+    `name = ${tomlString(direct?.name ?? "ATool OpenCode Gateway")}`,
+    `base_url = ${tomlString(baseURL)}`,
+    `experimental_bearer_token = ${tomlString(token)}`,
+    'wire_api = "responses"',
+    "requires_openai_auth = false",
+    ...(direct
+      ? [
+          "",
+          "[model_providers.atool-opencode.http_headers]",
+          ...Object.entries(direct.headers).map(([key, value]) => `${tomlString(key)} = ${tomlString(value)}`),
+        ]
+      : []),
     "",
   ].join("\n")
   writePrivateText(file, content)
-  // Plain `codex` reads config.toml, not the named profile: apply the same
-  // provider there so its /model picker shows ATool's models directly.
-  const previousBase =
-    previousInfo?.baseConfig && typeof previousInfo.baseConfig === "object" ? previousInfo.baseConfig : captureCodexBaseSnapshot()
-  writeCodexBaseConfig({ model, modelCatalog, providerBlock: providerTable, baseInfo: previousBase })
   const nextState = {
     ...saved,
     codexProfile: {
@@ -5035,7 +5012,6 @@ function writeCodexProfile({ host, port, token, catalog, options, direct }) {
       model,
       backup: backup ?? null,
       existed,
-      baseConfig: previousBase,
       appliedAt: new Date().toISOString(),
     },
     updatedAt: new Date().toISOString(),
@@ -5058,12 +5034,8 @@ function removeCodexProfile() {
   let changed = false
   let restored = false
   if (info) {
-    if (info.baseConfig && typeof info.baseConfig === "object") restoreCodexBaseConfig(info.baseConfig)
-    else {
-      const base = codexBaseConfigFile()
-      if (fs.existsSync(base) && fs.readFileSync(base, "utf8").includes(CODEX_PROVIDER_BLOCK_BEGIN)) {
-        restoreCodexBaseConfig({ file: base })
-      }
+    if (info.baseConfig && typeof info.baseConfig === "object") {
+      if (restoreCodexBaseConfig(info.baseConfig)) changed = true
     }
     if (typeof info.backup === "string" && info.backup && fs.existsSync(info.backup)) {
       fs.copyFileSync(info.backup, file)
@@ -6700,12 +6672,21 @@ async function main() {
     )
     return 0
   }
+  if (options.restoreCodexBase) {
+    const result = healLegacyCodexBaseConfig()
+    console.log(
+      result.changed
+        ? `Restored Codex base config: ${result.file} (restart any open Codex CLI session)`
+        : "No legacy ATool Codex base config found.",
+    )
+    return 0
+  }
   if (options.removeCodex) {
     const result = removeCodexProfile()
     console.log(
       result.changed
         ? result.restored
-          ? `Removed ATool Codex profile and restored the previous Codex profile and config: ${result.file}`
+          ? `Removed ATool Codex profile and restored the previous profile: ${result.file}`
           : `Removed ATool Codex profile: ${result.file}`
         : `No ATool Codex profile found at ${result.file}`,
     )
@@ -6874,8 +6855,8 @@ async function main() {
     console.log(`Codex profile connected directly to ${credentials.label}: ${result.file}`)
     console.log(`  Remote endpoint: ${result.baseURL} (no localhost, no open port)`)
     console.log(`  Models: ${result.models.length}; default=${result.model}`)
-    console.log("  Plain codex now uses ATool by default (/model lists these models); codex -p atool-opencode also works")
-    console.log("  Undo with: node opencode-gateway.mjs --remove-codex (restores the previous Codex config)")
+    console.log("  Open with: codex -p atool-opencode   (plain codex keeps your own account and models)")
+    console.log("  Undo with: node opencode-gateway.mjs --remove-codex")
     return 0
   }
   if (options.configureCodex) {
@@ -6909,9 +6890,8 @@ async function main() {
     console.log(`Codex profile configured: ${result.file}${result.backup ? ` (backup ${result.backup})` : ""}`)
     console.log(`  Gateway: ${result.baseURL} (OpenAI Responses API)`)
     console.log(`  Models exposed: ${result.models.length}; default=${result.model}`)
-    if (!options.includeAntigravity) console.log("  Add --include-antigravity to include Antigravity models in Codex.")
     console.log("  Uses the local OpenCode gateway credential; requires_openai_auth=false (no Codex/OpenAI account needed).")
-    console.log("  Launch: codex   (plain Codex uses the ATool provider; override with: codex -m <gateway-model-id>)")
+    console.log(`  Launch: codex -p atool-opencode   (override model with: codex -p atool-opencode -m <gateway-model-id>)`)
     console.log(`  Keep the gateway running on ${gatewayBaseUrl(host, port)}.`)
     console.log("  Restore with: node opencode-gateway.mjs --remove-codex")
     return 0

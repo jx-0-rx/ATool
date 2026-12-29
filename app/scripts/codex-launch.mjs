@@ -151,11 +151,12 @@ export function createTurnStore(dir) {
 }
 
 export class CodexAntigravityProxy {
-  constructor({ sendClient, sendServer, models, nativeModels = [], modelsReady, runTurn, store, preferred = {}, ownDefaults = false, inApp = false, onChosen = () => {}, configFile = "" }) {
+  constructor({ sendClient, sendServer, models, nativeFirst = false, modelsReady, runTurn, store, preferred = {}, ownDefaults = false, inApp = false, onChosen = () => {}, configFile = "" }) {
     this.sendClientRaw = sendClient
     this.sendServerRaw = sendServer
     this.setModels(models)
-    this.nativeModels = Array.isArray(nativeModels) ? nativeModels : []
+    // Codex CLI shows its own native models first, then the ATool models.
+    this.nativeFirst = nativeFirst
     // Settles once `setModels()` has the first list, for a session that starts without one.
     this.modelsReady = modelsReady
     this.runTurn = runTurn
@@ -224,9 +225,7 @@ export class CodexAntigravityProxy {
         this.waiting.set(message.id, { kind: "models", first: !params.cursor })
         break
       case "config/read":
-        if (this.preferred.model && (this.inApp || this.models.has(this.preferred.model))) {
-          this.waiting.set(message.id, { kind: "config" })
-        }
+        if (this.inApp && this.preferred.model) this.waiting.set(message.id, { kind: "config" })
         break
       case "thread/start":
       case "thread/resume":
@@ -327,13 +326,8 @@ export class CodexAntigravityProxy {
   openThread(message, params, kept) {
     const requested = params.model ?? (message.method === "thread/start" ? this.preferred.model : undefined)
     const own = this.models.has(requested) ? requested : null
-    const serverParams = this.models.has(params.model)
-      ? { ...params, model: null }
-      : message.method === "thread/start" && !params.model && this.preferred.model && !own
-        ? { ...params, model: this.preferred.model }
-        : params
     this.waiting.set(message.id, { kind: "open", own, effort: this.preferred.effort, isNew: message.method === "thread/start", kept })
-    this.toServer({ ...message, params: serverParams })
+    this.toServer({ ...message, params: this.models.has(params.model) ? { ...params, model: null } : params })
   }
 
   // --- History that Codex does not have ---------------------------------------
@@ -483,29 +477,7 @@ export class CodexAntigravityProxy {
     const isModel = (edit) => /(^|\.)model$/.test(edit.keyPath)
     const isEffort = (edit) => /(^|\.)model_reasoning_effort$/.test(edit.keyPath)
     const chosen = edits.find(isModel)
-    const effort = edits.find(isEffort)
     const own = this.models.has(chosen?.value)
-    // In the Codex app the base config.toml belongs to plain `codex` (the ATool
-    // gateway profile). Keep the app's selected model (native or ATool) in its own
-    // state instead of overwriting the base default, and forward unrelated edits.
-    if (this.inApp) {
-      if (!chosen && !effort) return false
-      if (chosen?.value) {
-        this.preferred = { model: chosen.value, effort: effort?.value ?? "" }
-        this.onChosen(this.preferred)
-      } else if (effort) {
-        this.preferred = { ...this.preferred, effort: effort.value ?? "" }
-        if (this.preferred.model) this.onChosen(this.preferred)
-      }
-      const rest = edits.filter((edit) => !isModel(edit) && !isEffort(edit))
-      if (rest.length > 0) {
-        if (message.method === "config/batchWrite") this.toServer({ ...message, params: { ...params, edits: rest } })
-        else this.toServer({ ...message, params: rest[0] })
-      } else {
-        this.toClient({ id: message.id, result: { status: "ok", version: "atool", filePath: this.configFile, overriddenMetadata: null } })
-      }
-      return true
-    }
     if (chosen && !own && !this.ownDefaults && this.preferred.model) {
       // One of Codex's own models is the default again.
       this.preferred = {}
@@ -513,16 +485,12 @@ export class CodexAntigravityProxy {
     }
     if (!edits.some((edit) => isModel(edit) || isEffort(edit)) || !(this.ownDefaults || own)) return false
     if (chosen?.value) {
-      this.preferred = { model: chosen.value, effort: effort?.value ?? "" }
+      this.preferred = { model: chosen.value, effort: edits.find(isEffort)?.value ?? "" }
       this.onChosen(this.preferred)
     }
     const rest = edits.filter((edit) => !isModel(edit) && !isEffort(edit))
-    if (rest.length > 0) {
-      if (message.method === "config/batchWrite") this.toServer({ ...message, params: { ...params, edits: rest } })
-      else this.toServer({ ...message, params: rest[0] })
-    } else {
-      this.toClient({ id: message.id, result: { status: "ok", version: "atool", filePath: this.configFile, overriddenMetadata: null } })
-    }
+    if (rest.length > 0) this.toServer({ ...message, params: { ...params, edits: rest } })
+    else this.toClient({ id: message.id, result: { status: "ok", version: "atool", filePath: this.configFile, overriddenMetadata: null } })
     return true
   }
 
@@ -578,45 +546,12 @@ export class CodexAntigravityProxy {
       if (!wait.first || !Array.isArray(result.data)) return false
       const template = result.data.find((model) => !model.hidden) ?? result.data[0]
       if (!template) return false
-      // Include hidden/unavailable Codex models from the bundled catalog and caches.
-      const listed = new Set(result.data.map((model) => String(model.model ?? model.id ?? "")))
-      for (const model of this.nativeModels) {
-        if (!model?.id || listed.has(model.id)) continue
-        const efforts = (model.supportedReasoningEfforts || []).filter((effort) => EFFORTS.has(effort))
-        const levels = efforts.length > 0 ? efforts : ["medium"]
-        result.data.push({
-          ...template,
-          id: model.id,
-          model: model.id,
-          upgrade: null,
-          upgradeInfo: null,
-          availabilityNux: null,
-          displayName: model.name || model.id,
-          description: model.description || `Codex model ${model.id}`,
-          modelSpecialty: null,
-          hidden: false,
-          supportedReasoningEfforts: levels.map((effort) => ({
-            reasoningEffort: effort,
-            description: EFFORT_TEXT[effort] ?? effort,
-          })),
-          defaultReasoningEffort: levels.includes(model.defaultReasoningEffort) ? model.defaultReasoningEffort : levels[0],
-          inputModalities: (model.inputModalities || ["text"]).filter((kind) => kind === "text" || kind === "image"),
-          supportsPersonality: false,
-          multiAgentVersion: null,
-          additionalSpeedTiers: [],
-          serviceTiers: [],
-          defaultServiceTier: null,
-          isDefault: false,
-        })
-        listed.add(model.id)
-      }
       const own = [...this.models.values()].map((model) => this.describeModel(model, template))
-      result.data = this.inApp ? [...result.data, ...own] : [...own, ...result.data]
+      result.data = this.inApp || this.nativeFirst ? [...result.data, ...own] : [...own, ...result.data]
       return true
     }
     if (wait.kind === "config") {
-      if (!result.config || !this.preferred.model) return false
-      if (!this.inApp && !this.models.has(this.preferred.model)) return false
+      if (!result.config || !this.models.has(this.preferred.model)) return false
       result.config.model = this.preferred.model
       if (this.preferred.effort) result.config.model_reasoning_effort = this.preferred.effort
       return true

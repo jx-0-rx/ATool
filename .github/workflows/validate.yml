@@ -39,6 +39,7 @@ jobs:
           node --check app/scripts/claude-code-delegate.mjs
           node --check app/scripts/codex-delegate.mjs
           node --check app/scripts/codex-atool.mjs
+          node --check app/scripts/atool-codex.mjs
           node --check app/scripts/codex-runtime.mjs
           node --check app/scripts/codex-harness.mjs
           node --check app/scripts/opencode-harness.mjs
@@ -175,6 +176,7 @@ jobs:
             'app/scripts/claude-code-delegate.mjs',
             'app/scripts/codex-delegate.mjs',
             'app/scripts/codex-atool.mjs',
+            'app/scripts/atool-codex.mjs',
             'app/scripts/codex-runtime.mjs',
             'app/scripts/codex-harness.mjs',
             'app/scripts/opencode-harness.mjs',

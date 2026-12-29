@@ -42,6 +42,8 @@ Connections:
   status [--json]                Show detected apps, connections and what is optional
   doctor                         Run status and the detailed installer checks
   launch <app> [args...]         Launch opencode | antigravity | ide | claude | codex | codex-app | agy
+  codex [codex args...]          Open Codex with its own official models plus OpenCode, Claude Agent and Antigravity
+                                 (plain codex stays native; no config.toml or model catalog is changed)
   connect codex-app              Add Antigravity's and OpenCode's models to the Codex app's menu (Windows)
   disconnect codex-app           Leave the Codex app with its own models
   connect <app> [options]        Add every ATool gateway model to Hermes, OpenClaw or Pi (all = all three)
@@ -52,7 +54,7 @@ Connections:
   refresh [app|all]              Re-read OpenCode models/key and update configured apps (and restart gateway)
   undelegate [app|all]           Remove ATool's delegation MCP server from the apps
   gateway [args...]              Provider, model, gateway and login commands
-  gateway start|stop|status      Start, stop or inspect the background all-provider gateway (used by Codex CLI and gateway-mode apps)
+  gateway start|stop|status      Start, stop or inspect the background all-provider gateway (gateway-mode apps and the opt-in codex -p atool-opencode profile)
   conversations [args...]        List/read/copy/send/sync conversations across the four apps
   models [args...]               Show the models visible in each app (--json supported)
   login <agy|chatgpt>            Sign in to Antigravity CLI or connect a ChatGPT plan
@@ -65,7 +67,7 @@ Examples:
   atool status
   atool update --check
   atool launch claude
-  atool launch codex
+  atool codex
   atool connect codex-app
   atool connect all
   atool connect all --hybrid --delegate
@@ -169,6 +171,10 @@ function conversationsScript() {
 
 function codexAppScript() {
   return path.join(SCRIPTS_DIR, "codex-app.mjs")
+}
+
+function codexBridgeScript() {
+  return path.join(SCRIPTS_DIR, "atool-codex.mjs")
 }
 
 function runGateway(args, env = process.env) {
@@ -692,6 +698,11 @@ export async function main(argv = process.argv.slice(2)) {
     if (command === "status" || command === "info") return status({}, args)
     if (command === "doctor" || command === "check") return commandDoctor(args)
     if (command === "launch" || command === "run") return commandLaunch(args)
+    if (command === "codex") {
+      const script = codexBridgeScript()
+      if (!isFile(script)) return fail("ATool's Codex session bridge was not found. Reinstall ATool with `atool update`.")
+      return runNode(script, args, { env: envWithApps(process.env) }).code
+    }
     if (command === "connect" || command === "disconnect") return commandConnect(command, args)
     if (command === "refresh") return commandRefresh(args)
     if (command === "undelegate") return commandUndelegate(args)

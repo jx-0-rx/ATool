@@ -2,6 +2,18 @@
 
 All notable changes to ATool are documented in this file.
 
+## [0.6.6] - 2026-12-28
+
+### Added
+
+- **`atool codex` opens Codex with its official models plus every ATool model, without changing Codex.** The normal `codex` CLI and the Codex app stay native and official. `atool codex [codex args...]` starts the real `codex app-server` unchanged and attaches Codex's screen over a private socket, so Codex's own models are listed first and their turns go straight to official Codex (GPT-6 Luna and GPT-5.6 Luna in the verified setup). OpenCode's other providers (OpenCode Go/Console including free models, Claude Agent, LM Studio, etc.) are added to `/model` and run in the official `opencode acp`; Antigravity's chat models run in `agy acp`, with Codex's approval prompts, resume, interrupt and history. It does not edit `~/.codex/config.toml`, write a model catalog or open a localhost port, and choosing an ATool model never becomes plain Codex's saved default. The `Codex + ATool` Windows Start menu shortcut now uses this bridge.
+
+### Fixed
+
+- **Codex CLI works natively alongside ATool again.** Default install only writes the opt-in direct profile (`codex -p atool-opencode`, no localhost); plain `codex` keeps its own `~/.codex/config.toml`, provider and account models (GPT-6 Luna and GPT-5.6 Luna in the verified setup). The temporary v0.6.5 base-config patch and a `model_reasoning_effort = "none"` left by the forced catalog are restored automatically from the pre-patch backup by install, `atool gateway --restore-codex-base` and `--remove-codex`, and default install no longer starts a background gateway for Codex. Open Codex CLI sessions must be restarted to leave the old catalog in memory.
+- **No forced or hidden Codex models.** Gateway `codex/*` discovery uses Codex's natural `app-server` model list again (only the models actually available to the account); the bundled catalog/cache merge, hidden/unavailable models (Daybreak Blue/Red, Codex Auto Review, GPT-Reserve) and forced native catalog/`model_provider` overrides were removed from Codex CLI and the Codex app. The Codex app keeps its own native models next to the Antigravity/OpenCode models ATool adds, and selecting an ATool model does not overwrite Codex's own settings.
+- Codex skills metadata (`agents/openai.yaml` -> `/skills` and `$` mentions) remains, while the base `config.toml` stays Codex's own.
+
 ## [0.6.5] - 2026-12-28
 
 ### Added

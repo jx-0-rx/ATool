@@ -16,7 +16,7 @@ import { ANTIGRAVITY_PROVIDER_ID, discoverAntigravityModels, disposeAntigravityA
 import { withOpenCode } from "./antigravity-use.mjs"
 import { isAtoolCodexLauncher, windowsStoreCodexPath } from "./atool-apps.mjs"
 import { CodexAntigravityProxy, createTurnStore } from "./codex-launch.mjs"
-import { codexHomeDir, nativeCodexArgs, readAllCodexCatalogModels, readBundledCodexCatalog, spawnCodexProcess } from "./codex-runtime.mjs"
+import { codexHomeDir, spawnCodexProcess } from "./codex-runtime.mjs"
 import { homeDir, isAlive, readJson, sleep, writeJson } from "./conversations/common.mjs"
 import { disposeOpenCodeAcpRuntime, listOpenCodeModels, runOpenCodeTurn } from "./opencode-acp.mjs"
 
@@ -61,29 +61,11 @@ function antigravityModels() {
   }
 }
 
-// The app's own Codex server must keep the native ChatGPT provider even though
-// plain `codex` now reads the ATool gateway profile from config.toml.
-function nativeAppModel(env, binary) {
-  try {
-    const line = readJson(gatewayStateFile(env), {})?.codexProfile?.baseConfig?.keys?.model
-    if (typeof line === "string") {
-      const match = /^\s*model\s*=\s*(['"])(.*?)\1\s*$/.exec(line)
-      if (match?.[2]?.trim()) return match[2].trim()
-    }
-  } catch {}
-  const bundled = readBundledCodexCatalog(env, binary)
-  const model = bundled.find((item) => item?.slug && item.visibility === "list") || bundled.find((item) => item?.slug)
-  return typeof model?.slug === "string" ? model.slug : ""
-}
-
 async function serve(args, env = process.env) {
   const codex = env.ATOOL_CODEX_REAL
   if (!codex) throw new Error("ATOOL_CODEX_REAL is not set. The Codex app starts this file through ATool's launcher.")
   const proxied = isAppServer(args)
-  const serverArgs = proxied
-    ? [...args, ...nativeCodexArgs(env, { model: nativeAppModel(env, codex), binary: codex })]
-    : args
-  const server = spawnCodexProcess(codex, serverArgs, { env, windowsHide: true, stdio: proxied ? ["pipe", "pipe", "inherit"] : "inherit" })
+  const server = spawnCodexProcess(codex, args, { env, windowsHide: true, stdio: proxied ? ["pipe", "pipe", "inherit"] : "inherit" })
   const ended = new Promise((resolve, reject) => {
     server.on("error", reject)
     server.on("close", (code) => resolve(code ?? 1))
@@ -110,7 +92,6 @@ async function serve(args, env = process.env) {
   const write = (stream, raw) => stream.writable && stream.write(`${raw}\n`)
   proxy = new CodexAntigravityProxy({
     models: [...agy, ...chosenModels(saved.models ?? [], env)],
-    nativeModels: readAllCodexCatalogModels(env, codex),
     inApp: true,
     preferred: saved.preferred ?? {},
     onChosen: (preferred) => save({ preferred }),

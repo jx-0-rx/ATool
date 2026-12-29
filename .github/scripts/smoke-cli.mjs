@@ -462,6 +462,18 @@ test("atool installs, links, updates, rolls back, bootstraps and uninstalls offl
       : touch(path.join(work, "fake-codex"), `#!/bin/sh\nexec "${process.execPath}" "${fakeCodex}" "$@"\n`, 0o755)
     result = await runCli([path.join(target, "scripts", "atool.mjs"), "launch", "codex"], { ...env, ATOOL_CODEX_BIN: wrapper })
     assert.notEqual(result.status, 0, result.output)
+
+    // `atool codex` forwards to the native-first Codex session bridge and preserves its exit code.
+    const bridge = path.join(target, "scripts", "atool-codex.mjs")
+    const originalBridge = fs.readFileSync(bridge)
+    try {
+      fs.writeFileSync(bridge, 'console.log("BRIDGE " + JSON.stringify(process.argv.slice(2))); process.exit(9)\n')
+      result = await runCli([path.join(target, "scripts", "atool.mjs"), "codex", "--", "exec", "hi"], env)
+      assert.equal(result.status, 9, result.output)
+      assert.match(result.stdout, /BRIDGE \["--","exec","hi"\]/)
+    } finally {
+      fs.writeFileSync(bridge, originalBridge)
+    }
   }
 
   // Installed copy can run the detailed diagnostics against its own app files.
@@ -594,6 +606,8 @@ test("--help never runs the command", async () => {
       assert.equal(fs.existsSync(cfg), false, `${command} ${flag} must not write anything`)
     }
   }
+  const rootHelp = await runCli([path.join(repo, "atool.mjs"), "help"], process.env)
+  assert.match(rootHelp.stdout, /codex \[codex args\.\.\.\]/)
 })
 
 try {
