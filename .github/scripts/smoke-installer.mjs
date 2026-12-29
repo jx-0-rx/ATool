@@ -113,6 +113,18 @@ try {
   assert.ok(fs.existsSync(path.join(target, "scripts", "atool-codex.mjs")), "Codex CLI session bridge copied")
   assert.ok(fs.existsSync(path.join(target, "scripts", "opencode-gateway.mjs")), "OpenCode gateway script copied")
   assert.ok(fs.existsSync(path.join(target, "scripts", "opencode-gateway-adapters.mjs")), "OpenCode gateway adapters copied")
+  for (const moduleFile of fs.readdirSync(path.join(ROOT, "app", "scripts", "gateway")).filter((name) => name.endsWith(".mjs"))) {
+    assert.ok(
+      fs.existsSync(path.join(target, "scripts", "gateway", moduleFile)),
+      `OpenCode gateway module ${moduleFile} copied`,
+    )
+  }
+  for (const moduleFile of fs.readdirSync(path.join(ROOT, "app", "scripts", "provider-runtime")).filter((name) => name.endsWith(".mjs"))) {
+    assert.ok(
+      fs.existsSync(path.join(target, "scripts", "provider-runtime", moduleFile)),
+      `provider runtime module ${moduleFile} copied`,
+    )
+  }
   const bridgePlugin = path.join(fakeHome, ".gemini", "config", "plugins", "atool-opencode-bridge")
   assert.ok(fs.existsSync(path.join(bridgePlugin, "plugin.json")), "Antigravity bridge plugin installed in the user plugins root")
   const bridgeSkill = fs.readFileSync(path.join(bridgePlugin, "skills", "opencode-delegate", "SKILL.md"), "utf8")
@@ -283,6 +295,12 @@ assert.ok(claudeMod && fs.existsSync(claudeMod), "Claude Code mod points at the 
   assert.match(check.stdout, /Codex runtime installed/, "check reports the Codex runtime")
   assert.match(check.stdout, /OpenCode Codex provider configured/, "check reports the OpenCode Codex provider")
   assert.match(check.stdout, /Antigravity gateway mode configured/, "check reports active Antigravity gateway config")
+  const installedGatewayHelp = spawnSync(process.execPath, [path.join(target, "scripts", "opencode-gateway.mjs"), "--help"], {
+    encoding: "utf8",
+    windowsHide: true,
+  })
+  assert.equal(installedGatewayHelp.status, 0, installedGatewayHelp.stderr)
+  assert.match(installedGatewayHelp.stdout, /--configure-antigravity/, "installed gateway entry point loads its modules")
   const gatewayHelp = run(["gateway", "--help"])
   assert.match(gatewayHelp.stdout, /--configure-antigravity/, "install.mjs gateway forwards to opencode-gateway.mjs")
   assert.match(gatewayHelp.stdout, /--provider codex/, "gateway help documents --provider codex")

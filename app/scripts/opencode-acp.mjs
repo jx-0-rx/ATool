@@ -4,8 +4,10 @@
 // free models work and nothing listens on a port. The calling app keeps the last word on
 // permissions: unless it allows everything, OpenCode has to ask before it acts.
 
-import { AcpGatewayRuntime, runAcpTurn } from "./antigravity-harness.mjs"
+import path from "node:path"
+import { AcpGatewayRuntime, handleAcpChat, runAcpTurn } from "./antigravity-harness.mjs"
 import { resolveOpenCodeBinary } from "./atool-apps.mjs"
+import { callerDirectory } from "./opencode-harness.mjs"
 import { homeDir, sleep } from "./conversations/common.mjs"
 import { openCodeRequest } from "./conversations/readers.mjs"
 import { spawnPortable } from "./windows-shim.mjs"
@@ -91,6 +93,30 @@ export function runOpenCodeTurn(turn) {
 export function disposeOpenCodeAcpRuntime() {
   runtime?.dispose()
   runtime = undefined
+}
+
+/**
+ * OpenAI Chat Completions handler for `--opencode-acp`: serves OpenCode session
+ * models through official `opencode acp` (delegated harness, no ATool plugin).
+ */
+export async function handleOpenCodeAcpChat({ entry, body, res, sessionId, signal, debug, env = process.env }) {
+  return handleAcpChat({
+    entry,
+    body,
+    res,
+    sessionId,
+    signal,
+    debug,
+    env,
+    runTurn: runOpenCodeTurn,
+    modeFor: (item) => (item?.acpMode === "plan" ? "plan" : "build"),
+    cwdFor: (messages) => {
+      const configured = env.ATOOL_OPENCODE_GATEWAY_WORKDIR?.trim()
+      if (configured && path.isAbsolute(configured)) return configured
+      return callerDirectory(messages) || path.resolve(process.cwd())
+    },
+    label: "opencode-acp",
+  })
 }
 
 // These are already in the app that asks, or run in agy.

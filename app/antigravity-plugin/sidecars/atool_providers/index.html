@@ -200,6 +200,15 @@
         }
         const name = document.createElement("span")
         name.textContent = model.name
+        if (model.harness) {
+          label.title = "Harness: " + model.harness.owner + " (" + model.harness.mode + ")" + (model.harness.toolsPreserved ? " — keeps your tools" : " — uses its own tools")
+          if (!model.harness.toolsPreserved) {
+            const note = document.createElement("span")
+            note.className = "muted"
+            note.textContent = " · " + model.harness.owner + " tools"
+            name.append(note)
+          }
+        }
         label.append(box, name)
         return label
     }

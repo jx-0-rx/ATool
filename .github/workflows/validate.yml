@@ -34,6 +34,10 @@ jobs:
           node --check app/gui/init.js
           node --check app/gui/format.js
           node --check app/gui/render.js
+          node --check app/claude-code-plugin/hooks/models.js
+          node --check app/provider/provider.mjs
+          node --check app/scripts/windows-shim.mjs
+          node --check app/scripts/agy-login.mjs
           node --check app/scripts/opencode-delegate.mjs
           node --check app/scripts/antigravity-delegate.mjs
           node --check app/scripts/claude-code-delegate.mjs
@@ -63,10 +67,17 @@ jobs:
           node --check app/scripts/chatgpt-plan.mjs
           node --check app/scripts/opencode-gateway.mjs
           node --check app/scripts/opencode-gateway-adapters.mjs
+          for file in app/scripts/gateway/*.mjs; do node --check "$file"; done
+          for file in app/scripts/provider-runtime/*.mjs; do node --check "$file"; done
           node --check app/scripts/agent-connectors.mjs
           node --check app/scripts/atool-mcp.mjs
+          node --check .github/scripts/ab-measure.mjs
           node --check app/provider/antigravity-catalog.mjs
           node --check app/scripts/content-parts.mjs
+          node --check .github/scripts/smoke-validate.mjs
+          node --check .github/scripts/smoke-provider-runtime.mjs
+          node --check .github/scripts/smoke-gateway-modules.mjs
+          node --check .github/scripts/smoke-protocol-conformance.mjs
           node --check .github/scripts/smoke-opencode-gateway.mjs
           node --check .github/scripts/smoke-agent-connectors.mjs
           node --check .github/scripts/smoke-chatgpt-plan.mjs
@@ -93,6 +104,18 @@ jobs:
 
       - name: Interactive website smoke test
         run: node .github/scripts/smoke-site.mjs
+
+      - name: Workflow, syntax and CLI coverage audit
+        run: node .github/scripts/smoke-validate.mjs
+
+      - name: Provider runtime contract and descriptors
+        run: node .github/scripts/smoke-provider-runtime.mjs
+
+      - name: Gateway modules integrity check
+        run: node .github/scripts/smoke-gateway-modules.mjs
+
+      - name: Protocol adapters and conformance matrix
+        run: node .github/scripts/smoke-protocol-conformance.mjs
 
       - name: OpenCode gateway smoke test
         run: node .github/scripts/smoke-opencode-gateway.mjs
@@ -207,6 +230,28 @@ jobs:
             'app/scripts/chatgpt-plan.mjs',
             'app/scripts/opencode-gateway.mjs',
             'app/scripts/opencode-gateway-adapters.mjs',
+            'app/scripts/gateway/anthropic.mjs',
+            'app/scripts/gateway/antigravity-direct.mjs',
+            'app/scripts/gateway/antigravity.mjs',
+            'app/scripts/gateway/args.mjs',
+            'app/scripts/gateway/catalog.mjs',
+            'app/scripts/gateway/conformance.mjs',
+            'app/scripts/gateway/constants.mjs',
+            'app/scripts/gateway/descriptors.mjs',
+            'app/scripts/gateway/direct-provider.mjs',
+            'app/scripts/gateway/gemini-inbound.mjs',
+            'app/scripts/gateway/http-util.mjs',
+            'app/scripts/gateway/local-providers.mjs',
+            'app/scripts/gateway/models.mjs',
+            'app/scripts/gateway/persisted-env.mjs',
+            'app/scripts/gateway/providers.mjs',
+            'app/scripts/gateway/responses.mjs',
+            'app/scripts/gateway/responses-upstream.mjs',
+            'app/scripts/gateway/server.mjs',
+            'app/scripts/gateway/state.mjs',
+            'app/scripts/gateway/util.mjs',
+            'app/scripts/provider-runtime/contract.mjs',
+            'app/scripts/provider-runtime/antigravity-direct.mjs',
             'app/scripts/agent-connectors.mjs',
             'app/scripts/content-parts.mjs',
             'app/src/claude-code-delegate.ts',

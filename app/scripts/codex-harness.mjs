@@ -13,7 +13,7 @@
 
 import crypto from "node:crypto"
 import { spawn } from "node:child_process"
-import { resolveCodexBinary, runCodexExecTurn, spawnCodexProcess } from "./codex-runtime.mjs"
+import { resolveCodexBinary, spawnCodexProcess } from "./codex-runtime.mjs"
 import { sendJson, writeChunk } from "./opencode-gateway-adapters.mjs"
 import { attachmentAsText, readParts, requestedSchema, responseFormatNote, textOf, toDataUrl, TOOL_ATTACHMENTS_TEXT } from "./content-parts.mjs"
 
@@ -878,39 +878,17 @@ export async function handleCodexHarnessChat({ entry, body, res, sessionId, sign
           if (signal?.aborted) throw Object.assign(new Error("Request cancelled"), { aborted: true })
         } catch (startError) {
           pool.dropSession(sessionKey, fresh)
-          if (isIsolatedUnsupportedError(startError) && dynamicTools.length === 0) {
-            debug?.("codex-app-server isolated fallback to codex exec", {
-              model: entry.id,
-              reason: startError.message,
-            })
-            const prompt = formatTranscriptHistory(messages).text || baseInstructions
-            const configuredSandbox = String(env.ATOOL_CODEX_GATEWAY_SANDBOX || "read-only").trim()
-            const sandbox = ["read-only", "workspace-write", "danger-full-access"].includes(configuredSandbox)
-              ? configuredSandbox
-              : "read-only"
-            const fallback = await runCodexExecTurn({
-              prompt,
-              model: entry.upstreamId,
-              env,
-              timeoutSec,
-              sandbox,
-              signal,
-            })
-            if (fallback.text) emitDelta({ content: fallback.text })
-            result = {
-              finishReason: "stop",
-              pausedForTools: false,
-              usage: {
-                prompt_tokens: fallback.usage.input,
-                completion_tokens: fallback.usage.output,
-                total_tokens: fallback.usage.total,
-                prompt_tokens_details: { cached_tokens: 0 },
-                completion_tokens_details: { reasoning_tokens: 0 },
-              },
-            }
-          } else {
-            throw startError
+          if (isIsolatedUnsupportedError(startError)) {
+            // Never fall back to `codex exec`: that would run Codex's own prompt,
+            // tools and sandbox instead of the calling harness's model-only request.
+            throw Object.assign(
+              new Error(
+                "This Codex CLI rejected isolatedDynamicTools, so ATool cannot run it as a model-only provider without Codex's own prompt and tools. Update Codex CLI (codex --version) and try again; for an explicit delegated Codex run use codex_delegate.",
+              ),
+              { status: 502, code: "codex_model_only_unsupported" },
+            )
           }
+          throw startError
         }
         if (!result) {
           session = fresh

@@ -11,6 +11,7 @@ import crypto from "node:crypto"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
+import { parseJsonc } from "./gateway/local-providers.mjs"
 
 export const AGENT_APP_IDS = ["hermes", "openclaw", "pi"]
 
@@ -138,6 +139,8 @@ export function connectorModels(catalog, { defaultModel = "", rawIds = false } =
       images,
       tools: entry?.textOnly !== true,
       cost: validCost(meta.cost),
+      ...(isPlainObject(entry?.harness) ? { harness: cloneJson(entry.harness) } : {}),
+      ...(isPlainObject(entry?.capabilities) ? { capabilities: cloneJson(entry.capabilities) } : {}),
     })
   }
   if (models.length === 0) throw new Error("No compatible ATool gateway models were found for this app.")
@@ -221,10 +224,10 @@ function readJsonDocument(file, { missing = {} } = {}) {
   const trailingNewline = /\r?\n$/.test(raw)
   let parsed
   try {
-    parsed = JSON.parse(raw.replace(/^\uFEFF/, ""))
+    parsed = parseJsonc(raw.replace(/^\uFEFF/, ""))
   } catch (error) {
     throw new Error(
-      `Could not parse ${file}: ${error instanceof Error ? error.message : String(error)}. Convert it to standard JSON or edit it manually.`,
+      `Could not parse ${file} as JSON/JSONC: ${error instanceof Error ? error.message : String(error)}.`,
     )
   }
   if (!isPlainObject(parsed)) throw new Error(`${file} must contain a JSON object`)
@@ -252,6 +255,14 @@ function apiKeyReference(tokenEnv, token, style) {
   if (style === "hermes") return tokenEnv
   if (style === "openclaw") return `\${${tokenEnv}}`
   return `\${${tokenEnv}}`
+}
+
+function modelHarnesses(models) {
+  const out = {}
+  for (const model of Array.isArray(models) ? models : []) {
+    if (model?.id && isPlainObject(model.harness)) out[model.id] = cloneJson(model.harness)
+  }
+  return out
 }
 
 function mcpEntry(mcp) {
@@ -360,6 +371,85 @@ function lastBlockContentIndex(lines, block) {
     if (!info.blank && info.indent > 0) return index
   }
   return block.start
+}
+
+function splitFlowEntries(text) {
+  const entries = []
+  let current = ""
+  let quote = ""
+  let escaped = false
+  let depth = 0
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index]
+    if (quote) {
+      current += char
+      if (escaped) escaped = false
+      else if (char === "\\") escaped = true
+      else if (char === quote) quote = ""
+      continue
+    }
+    if (char === '"' || char === "'") {
+      quote = char
+      current += char
+      continue
+    }
+    if (char === "{" || char === "[") depth += 1
+    else if (char === "}" || char === "]") depth -= 1
+    if (char === "," && depth === 0) {
+      entries.push(current.trim())
+      current = ""
+      continue
+    }
+    current += char
+  }
+  if (current.trim()) entries.push(current.trim())
+  return entries
+}
+
+function unquoteYamlKey(raw) {
+  const value = String(raw || "").trim()
+  if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
+    return value.slice(1, -1)
+  }
+  return value
+}
+
+/**
+ * Expands a simple top-level YAML flow mapping (`model: { provider: "x", default: "y" }`)
+ * into block form so existing block editors can update/restore it safely. Complex
+ * nested flow maps are left alone and refused later by normalizeTopLine.
+ */
+function expandSimpleFlowMapping(lines, key, file) {
+  const block = findTopBlock(lines, key)
+  if (!block) return lines
+  const line = lines[block.start]
+  const colon = line.indexOf(":")
+  const after = line.slice(colon + 1)
+  const withoutComment = after.replace(/\s+#.*$/, "").trim()
+  if (!withoutComment.startsWith("{") || !withoutComment.endsWith("}")) {
+    if (withoutComment === "") return lines
+    if (withoutComment === "{}" || withoutComment === "[]") {
+      lines[block.start] = `${key}:`
+      return lines
+    }
+    return lines
+  }
+  const inner = withoutComment.slice(1, -1).trim()
+  if (!inner) {
+    lines[block.start] = `${key}:`
+    return lines
+  }
+  const entries = []
+  for (const entry of splitFlowEntries(inner)) {
+    const match = /^((?:"[^"]*"|'[^']*'|[A-Za-z0-9_.-]+))\s*:\s*([\s\S]+)$/.exec(entry)
+    if (!match) return lines
+    const value = match[2].trim()
+    if (!value || value.startsWith("{") || value.startsWith("[")) return lines
+    entries.push([unquoteYamlKey(match[1]), value])
+  }
+  if (entries.length === 0) return lines
+  lines.splice(block.start, 1, `${key}:`, ...entries.map(([entryKey, value]) => `  ${entryKey}: ${value}`))
+  return lines
 }
 
 function normalizeTopLine(lines, block, key, file) {
@@ -558,7 +648,11 @@ export function configureHermes({
   const currentText = exists ? fs.readFileSync(file, "utf8") : ""
   const prior = isPlainObject(previousInfo?.snapshot) ? previousInfo.snapshot : null
   const doc = parseYamlDoc(currentText)
+  expandSimpleFlowMapping(doc.lines, "model", file)
+  expandSimpleFlowMapping(doc.lines, "providers", file)
   const originalDoc = parseYamlDoc(currentText)
+  expandSimpleFlowMapping(originalDoc.lines, "model", file)
+  expandSimpleFlowMapping(originalDoc.lines, "providers", file)
   let snapshot
   if (prior) {
     snapshot = { ...prior, previousAtoolGatewayBlock: prior.previousAtoolGatewayBlock ?? null }
@@ -626,6 +720,7 @@ export function configureHermes({
     backup: snapshot.backup || undefined,
     model: defaultModel,
     models: models.map((model) => model.id),
+    harnesses: modelHarnesses(models),
     snapshot: { ...snapshot, appliedAt: new Date().toISOString() },
   }
 }
@@ -637,6 +732,8 @@ export function removeHermes({ previousInfo, env = process.env }) {
   if (!snapshot) throw new Error(`No saved ATool Hermes config snapshot was found in the gateway state for ${file}.`)
   const currentText = fs.readFileSync(file, "utf8")
   const doc = parseYamlDoc(currentText)
+  expandSimpleFlowMapping(doc.lines, "model", file)
+  expandSimpleFlowMapping(doc.lines, "providers", file)
   const before = doc.lines.join("\n")
   replaceChildBlock(doc.lines, "providers", "atool", Array.isArray(snapshot.previousAtoolBlock) ? snapshot.previousAtoolBlock : null, { file })
   replaceChildBlock(
@@ -669,6 +766,8 @@ export function removeHermesDelegation({ previousInfo, env = process.env }) {
   const snapshot = isPlainObject(previousInfo?.snapshot) ? previousInfo.snapshot : null
   if (!fs.existsSync(file) || !snapshot || !isPlainObject(snapshot.mcp)) return { changed: false, file, snapshot }
   const doc = parseYamlDoc(fs.readFileSync(file, "utf8"))
+  expandSimpleFlowMapping(doc.lines, "model", file)
+  expandSimpleFlowMapping(doc.lines, "providers", file)
   const before = doc.lines.join("\n")
   const nextSnapshot = { ...snapshot }
   applyHermesDelegation(doc.lines, nextSnapshot, null, file)
@@ -829,6 +928,7 @@ export function configureOpenClaw({
     model: defaultModel,
     modelRef: ref,
     models: models.map((model) => model.id),
+    harnesses: modelHarnesses(models),
     snapshot: { ...snapshot, appliedAt: new Date().toISOString() },
   }
 }
@@ -1135,6 +1235,7 @@ export function configurePi({
     backup: snapshot.backups?.models || snapshot.backups?.settings || delegation.backup || undefined,
     model: defaultModel,
     models: models.map((model) => model.id),
+    harnesses: modelHarnesses(models),
     snapshot: { ...snapshot, appliedAt: new Date().toISOString() },
   }
 }

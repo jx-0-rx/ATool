@@ -18,6 +18,7 @@ export const MODELS = {
   chatText: "lmstudio/text",
   anthropic: "anthropic/claude-lab",
   gemini: "google/gemini-lab",
+  responses: "responses/resp-lab",
   opencode: "claude-agent/opus",
   codex: "codex/gpt-lab",
   antigravity: "antigravity/gemini-lab",
@@ -166,7 +167,7 @@ process.on("message", async (message) => {
 process.channel?.unref()
 `
 
-export async function startLab({ gatewayArgs = [] } = {}) {
+export async function startLab({ gatewayArgs = [], env: envOverrides = {} } = {}) {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), "atool-lab-"))
   const home = path.join(work, "home")
   fs.mkdirSync(home)
@@ -200,6 +201,7 @@ export async function startLab({ gatewayArgs = [] } = {}) {
         provider("lmstudio", compatible, { apiKey: "", baseURL: `${base}/chat/v1` }),
         provider("anthropic", "@opencode/ai/providers/anthropic", { baseURL: `${base}/anthropic` }, "anthropic"),
         provider("google", "@opencode/ai/providers/google", { baseURL: `${base}/google/v1beta` }, "google"),
+        provider("responses", "@opencode/ai/providers/openai/responses", { baseURL: `${base}/responses/v1` }),
         provider("claude-agent", "aisdk:@opencode/claude-agent", {}),
       ] })
     }
@@ -210,6 +212,7 @@ export async function startLab({ gatewayArgs = [] } = {}) {
         model("lmstudio", "text", compatible, ["text"], `${base}/chat/v1`),
         model("anthropic", "claude-lab", "@opencode/ai/providers/anthropic", ["text", "image", "pdf"]),
         model("google", "gemini-lab", "@opencode/ai/providers/google", ["text", "image", "pdf", "audio", "video"]),
+        model("responses", "resp-lab", "@opencode/ai/providers/openai/responses", ["text", "image", "pdf", "audio"], `${base}/responses/v1`),
         model("claude-agent", "opus", "aisdk:@opencode/claude-agent", ["text", "image", "pdf"]),
       ] })
     }
@@ -289,6 +292,9 @@ export async function startLab({ gatewayArgs = [] } = {}) {
       return res.end('{"choices":[')
     }
     if (mode === "error") return json(res, 429, { error: { type: "rate_limit_error", message: "lab rate limit" } })
+    if (raw.includes("LAB_NATIVE_GEMINI_REJECT") && body.safetySettings !== undefined) {
+      return json(res, 400, { error: { code: 400, message: "lab native Gemini rejected", status: "INVALID_ARGUMENT" } })
+    }
     const sse = (payload, event) => `${event ? `event: ${event}\n` : ""}data: ${JSON.stringify(payload)}\n\n`
     const start = () => res.writeHead(200, { "content-type": "text/event-stream" })
 
@@ -328,12 +334,13 @@ export async function startLab({ gatewayArgs = [] } = {}) {
       const reason = { length: "max_tokens", filter: "refusal", tools: "tool_use" }[mode] || "end_turn"
       const thought = { type: "thinking", thinking: "LAB_THOUGHT", signature: "LAB_SIGNATURE" }
       const tool = { type: "tool_use", id: "toolu_1", name: "read_file", input: { path: "a" } }
+      const native = raw.includes("LAB_NATIVE_ANTHROPIC") ? { nativePassthrough: "yes" } : {}
       if (!stream) {
-        return json(res, 200, { id: "m", type: "message", role: "assistant", content: [thought, mode === "tools" ? tool : { type: "text", text: "LAB_OK" }], stop_reason: reason, usage })
+        return json(res, 200, { id: "m", type: "message", role: "assistant", ...native, content: [thought, mode === "tools" ? tool : { type: "text", text: "LAB_OK" }], stop_reason: reason, usage })
       }
       start()
       const send = (payload) => res.write(sse(payload, payload.type))
-      send({ type: "message_start", message: { id: "m", usage: { ...usage, output_tokens: 0 } } })
+      send({ type: "message_start", message: { id: "m", ...native, usage: { ...usage, output_tokens: 0 } } })
       if (mode === "firehose") {
         await pump(res, sse({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "x".repeat(16384) } }), 48 * 1024 * 1024)
       }
@@ -357,28 +364,85 @@ export async function startLab({ gatewayArgs = [] } = {}) {
       return res.end()
     }
 
+    if (kind === "responses") {
+      const usage = { input_tokens: 11, output_tokens: 5, total_tokens: 16, input_tokens_details: { cached_tokens: 3 }, output_tokens_details: { reasoning_tokens: 2 } }
+      const status = mode === "length" ? "incomplete" : "completed"
+      const incomplete = mode === "length" ? { incomplete_details: { reason: "max_output_tokens" } } : mode === "filter" ? { incomplete_details: { reason: "content_filter" } } : {}
+      const native = raw.includes("LAB_NATIVE_RESPONSES") ? { nativePassthrough: "yes" } : {}
+      const baseResponse = { id: "resp_lab", object: "response", model: body.model, status, ...incomplete, ...native, usage }
+      const sse = (type, payload) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...payload })}\n\n`)
+      if (body.metadata?.lab === "LAB_NATIVE_RESPONSES_REJECT") {
+        return json(res, 400, { error: { type: "invalid_request_error", message: "lab native Responses rejected" } })
+      }
+      if (!stream) {
+        if (mode === "error") return json(res, 429, { error: { type: "rate_limit_error", message: "lab rate limit" } })
+        const output = []
+        if (mode === "tools") {
+          output.push({ id: "fc_lab", type: "function_call", status: "completed", call_id: "call_lab", name: "read_file", arguments: '{"path":"a"}' })
+        } else {
+          output.push({ id: "rs_lab", type: "reasoning", summary: [{ type: "summary_text", text: "RESP_THOUGHT" }] })
+          output.push({ id: "msg_lab", type: "message", role: "assistant", status: "completed", content: [{ type: "output_text", text: mode === "length" ? "RESP_PARTIAL" : "RESP_OK", annotations: [] }] })
+        }
+        return json(res, 200, { ...baseResponse, output })
+      }
+      start()
+      if (mode === "truncated") {
+        sse("response.output_text.delta", { item_id: "msg_lab", output_index: 0, content_index: 0, delta: "RESP_PARTIAL" })
+        return res.end()
+      }
+      if (mode === "error") {
+        sse("response.failed", { response: { ...baseResponse, status: "failed", error: { message: "lab responses failure", code: "server_error" }, output: [] } })
+        return res.end()
+      }
+      sse("response.created", { response: { ...baseResponse, status: "in_progress", output: [] } })
+      if (mode === "tools") {
+        sse("response.output_item.added", { output_index: 0, item: { id: "fc_lab", type: "function_call", status: "in_progress", call_id: "call_lab", name: "read_file", arguments: "" } })
+        sse("response.function_call_arguments.delta", { item_id: "fc_lab", output_index: 0, delta: '{"path":"a"}' })
+        sse("response.function_call_arguments.done", { item_id: "fc_lab", output_index: 0, name: "read_file", arguments: '{"path":"a"}' })
+        sse("response.output_item.done", { output_index: 0, item: { id: "fc_lab", type: "function_call", status: "completed", call_id: "call_lab", name: "read_file", arguments: '{"path":"a"}' } })
+      } else {
+        sse("response.output_item.added", { output_index: 0, item: { id: "rs_lab", type: "reasoning", summary: [] } })
+        sse("response.reasoning_summary_text.delta", { item_id: "rs_lab", output_index: 0, summary_index: 0, delta: "RESP_THOUGHT" })
+        sse("response.output_item.done", { output_index: 0, item: { id: "rs_lab", type: "reasoning", summary: [{ type: "summary_text", text: "RESP_THOUGHT" }] } })
+        sse("response.output_item.added", { output_index: 1, item: { id: "msg_lab", type: "message", role: "assistant", status: "in_progress", content: [] } })
+        sse("response.output_text.delta", { item_id: "msg_lab", output_index: 1, content_index: 0, delta: mode === "length" ? "RESP_PARTIAL" : "RESP_OK" })
+        sse("response.output_item.done", { output_index: 1, item: { id: "msg_lab", type: "message", role: "assistant", status: "completed", content: [{ type: "output_text", text: mode === "length" ? "RESP_PARTIAL" : "RESP_OK", annotations: [] }] } })
+      }
+      sse(`response.${status === "incomplete" ? "incomplete" : "completed"}`, { response: { ...baseResponse } })
+      return res.end()
+    }
+
     const usageMetadata = { promptTokenCount: 11, cachedContentTokenCount: 3, candidatesTokenCount: 3, thoughtsTokenCount: 2, totalTokenCount: 16 }
     const finishReason = { length: "MAX_TOKENS", filter: "SAFETY" }[mode] || "STOP"
     const parts = [{ text: "LAB_THOUGHT", thought: true }]
+    const native = raw.includes("LAB_NATIVE_GEMINI") ? { nativePassthrough: "yes" } : {}
     if (mode === "tools") parts.push({ functionCall: { name: "read_file", args: { path: "a" } }, thoughtSignature: "LAB_SIGNATURE" })
     else if (mode === "picture") parts.push({ inlineData: { mimeType: "image/png", data: "TEFCX1BJQ1RVUkU=" } })
     else parts.push({ text: "LAB_OK" })
-    const blocked = { promptFeedback: { blockReason: "PROHIBITED_CONTENT" }, usageMetadata }
-    if (!stream) return json(res, 200, mode === "blocked" ? blocked : { candidates: [{ content: { role: "model", parts }, finishReason }], usageMetadata })
+    const blocked = { promptFeedback: { blockReason: "PROHIBITED_CONTENT" }, usageMetadata, ...native }
+    if (!stream) return json(res, 200, mode === "blocked" ? blocked : { candidates: [{ content: { role: "model", parts }, finishReason }], usageMetadata, ...native })
     start()
     if (mode === "blocked") return res.end(sse(blocked))
     if (mode === "firehose") await pump(res, sse({ candidates: [{ content: { parts: [{ text: "x".repeat(16384) }] } }] }), 48 * 1024 * 1024)
     if (mode === "garbage") res.write("data: {nope\n\ndata: null\n\ndata: {\"candidates\":[null]}\n\n")
-    res.write(sse({ candidates: [{ content: { role: "model", parts } }] }))
+    res.write(sse({ candidates: [{ content: { role: "model", parts } }], ...native }))
     if (mode === "truncated") return res.end()
     if (mode === "reset") return setTimeout(() => req.socket.destroy(), 30)
-    res.write(sse({ candidates: [{ content: { role: "model", parts: [] }, finishReason }], usageMetadata }))
+    res.write(sse({ candidates: [{ content: { role: "model", parts: [] }, finishReason }], usageMetadata, ...native }))
     res.end()
   }
 
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, "http://127.0.0.1")
-    const kind = url.pathname.startsWith("/chat/") ? "chat" : url.pathname.startsWith("/anthropic/") ? "anthropic" : url.pathname.startsWith("/google/") ? "gemini" : ""
+    const kind = url.pathname.startsWith("/chat/")
+      ? "chat"
+      : url.pathname.startsWith("/anthropic/")
+        ? "anthropic"
+        : url.pathname.startsWith("/google/")
+          ? "gemini"
+          : url.pathname.startsWith("/responses/")
+            ? "responses"
+            : ""
     res.on("error", () => {})
     Promise.resolve(kind ? upstream(req, res, kind) : service(req, res, url)).catch((error) => {
       console.error("lab backend error", error)
@@ -429,6 +493,7 @@ export async function startLab({ gatewayArgs = [] } = {}) {
     ATOOL_CHATGPT_CREDENTIALS: path.join(work, "no-chatgpt.json"),
     LAB_CODEX_LOG: files.codexLog,
     LAB_AGY_LOG: files.agyLog,
+    ...envOverrides,
   }
   const gateway = spawn(
     process.execPath,

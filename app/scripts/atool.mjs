@@ -47,9 +47,11 @@ Connections:
   connect codex-app              Add Antigravity's and OpenCode's models to the Codex app's menu (Windows)
   disconnect codex-app           Leave the Codex app with its own models
   connect <app> [options]        Add every ATool gateway model to Hermes, OpenClaw or Pi (all = all three)
-                                 Add --direct to use OpenCode Go/Console over HTTPS with no localhost
+                                 Add --direct to use any compatible provider over HTTPS with no localhost
+                                 (default opencode-go; pick another with --provider ID)
                                  Add --hybrid for direct models + gateway harness models together
                                  Add --delegate to install ATool's delegation tools (MCP)
+                                 Use --mcp-roots DIRS to allow extra MCP delegation folders
   disconnect <app>               Remove ATool from those apps and restore their previous configuration
   refresh [app|all]              Re-read OpenCode models/key and update configured apps (and restart gateway)
   undelegate [app|all]           Remove ATool's delegation MCP server from the apps
@@ -231,43 +233,60 @@ export function buildStatus({ env = process.env, configDir: configDirOption } = 
   const transportState = readJson(path.join(configDir, "antigravity-transport.json"))
   const transport = transportState?.transport || "acp"
 
+  const connectorStatus = (stateKey) => {
+    const info = gatewayState[stateKey] && typeof gatewayState[stateKey] === "object" ? gatewayState[stateKey] : null
+    const files = info
+      ? Array.isArray(info.files) && info.files.length > 0
+        ? info.files.map(String)
+        : info.file
+          ? [String(info.file)]
+          : []
+      : []
+    const file = info?.file || files[0] || ""
+    const mode = !info ? "none" : info.hybrid ? "hybrid" : info.direct ? "direct" : "gateway"
+    const harnesses = info?.harnesses && typeof info.harnesses === "object" && !Array.isArray(info.harnesses) ? info.harnesses : {}
+    const harnessEntries = Object.entries(harnesses).filter(([, value]) => value && typeof value === "object")
+    const harnessOwners = [
+      ...new Set(harnessEntries.map(([, value]) => String(value.owner || "")).filter(Boolean)),
+    ]
+    const delegatedModels = harnessEntries
+      .filter(([, value]) => value.owner !== "host" || value.toolsPreserved === false)
+      .map(([modelId]) => modelId)
+    return {
+      configured: Boolean(info),
+      configPresent: Boolean(file && isFile(file)),
+      mode,
+      direct: Boolean(info?.direct),
+      hybrid: Boolean(info?.hybrid),
+      delegated: Boolean(info?.delegated),
+      gatewayModels: Array.isArray(info?.gateway?.models) ? info.gateway.models.length : 0,
+      provider: typeof info?.provider === "string" ? info.provider : "",
+      apiKeyEnv: typeof info?.apiKeyEnv === "string" ? info.apiKeyEnv : "",
+      files,
+      file,
+      model: info?.model || "",
+      models: Array.isArray(info?.models) ? info.models.length : 0,
+      harnesses,
+      harnessOwners,
+      delegatedModels,
+    }
+  }
   const connectors = {
-    hermes: {
-      configured: Boolean(gatewayState.hermesProvider && typeof gatewayState.hermesProvider === "object"),
-      direct: Boolean(gatewayState.hermesProvider?.direct),
-      hybrid: Boolean(gatewayState.hermesProvider?.hybrid),
-      delegated: Boolean(gatewayState.hermesProvider?.delegated),
-      gatewayModels: Array.isArray(gatewayState.hermesProvider?.gateway?.models)
-        ? gatewayState.hermesProvider.gateway.models.length
-        : 0,
-      file: gatewayState.hermesProvider?.file || "",
-      model: gatewayState.hermesProvider?.model || "",
-      models: Array.isArray(gatewayState.hermesProvider?.models) ? gatewayState.hermesProvider.models.length : 0,
-    },
-    openclaw: {
-      configured: Boolean(gatewayState.openclawProvider && typeof gatewayState.openclawProvider === "object"),
-      direct: Boolean(gatewayState.openclawProvider?.direct),
-      hybrid: Boolean(gatewayState.openclawProvider?.hybrid),
-      delegated: Boolean(gatewayState.openclawProvider?.delegated),
-      gatewayModels: Array.isArray(gatewayState.openclawProvider?.gateway?.models)
-        ? gatewayState.openclawProvider.gateway.models.length
-        : 0,
-      file: gatewayState.openclawProvider?.file || "",
-      model: gatewayState.openclawProvider?.model || "",
-      models: Array.isArray(gatewayState.openclawProvider?.models) ? gatewayState.openclawProvider.models.length : 0,
-    },
-    pi: {
-      configured: Boolean(gatewayState.piProvider && typeof gatewayState.piProvider === "object"),
-      direct: Boolean(gatewayState.piProvider?.direct),
-      hybrid: Boolean(gatewayState.piProvider?.hybrid),
-      delegated: Boolean(gatewayState.piProvider?.delegated),
-      gatewayModels: Array.isArray(gatewayState.piProvider?.gateway?.models)
-        ? gatewayState.piProvider.gateway.models.length
-        : 0,
-      file: gatewayState.piProvider?.file || "",
-      model: gatewayState.piProvider?.model || "",
-      models: Array.isArray(gatewayState.piProvider?.models) ? gatewayState.piProvider.models.length : 0,
-    },
+    hermes: connectorStatus("hermesProvider"),
+    openclaw: connectorStatus("openclawProvider"),
+    pi: connectorStatus("piProvider"),
+  }
+
+  const antigravityModelOnly = env.ATOOL_ANTIGRAVITY_MODEL_ONLY === "1"
+  const harness = {
+    antigravityInOpenCode:
+      transport === "direct"
+        ? { owner: "host", mode: "direct-native", promptPreserved: true, toolsPreserved: true, permissions: "host" }
+        : { owner: "antigravity", mode: "delegated-harness", promptPreserved: false, toolsPreserved: false, permissions: "provider-mode" },
+    antigravityInGateway: antigravityModelOnly
+      ? { owner: "host", mode: "model-only-bridge", promptPreserved: true, toolsPreserved: true, permissions: "host" }
+      : { owner: "antigravity", mode: "delegated-harness", promptPreserved: false, toolsPreserved: false, permissions: "provider-mode" },
+    gatewayModels: { owner: "host", mode: "gateway-proxy", promptPreserved: true, toolsPreserved: true, permissions: "host" },
   }
 
   const capabilities = {
@@ -307,7 +326,9 @@ export function buildStatus({ env = process.env, configDir: configDirOption } = 
       mode: gatewayState.mode || "",
       antigravityGateway: Boolean(antigravityConfig?.gateway?.enabled),
       antigravityModels: Array.isArray(antigravityConfig?.models?.list) ? antigravityConfig.models.list.length : 0,
+      antigravityModelOnly,
     },
+    harness,
     connectors,
     capabilities,
   }
@@ -366,11 +387,21 @@ function printStatus(status) {
             : info.direct
               ? `direct, ${info.models} models`
               : `gateway, ${info.models} models`
-          return `${name} yes (${mode}${info.delegated ? " + delegation" : ""})`
+          const harnessNote = info.harnessOwners?.length
+            ? ` [harness: ${info.harnessOwners.join(", ")}${info.delegatedModels?.length ? " (delegated tools)" : " (host tools preserved)"}]`
+            : ""
+          return `${name} yes (${mode}${info.delegated ? " + delegation" : ""}${info.configPresent === false ? ", config missing" : ""})${harnessNote}`
         })
         .join(" · ")
     }${connectedAgents.length === 0 ? " (use: atool connect hermes|openclaw|pi|all)" : ""}`,
   )
+  const harness = status.harness
+  if (harness) {
+    const ownerLabel = (info) => (info.owner === "host" ? "host tools preserved" : `${info.owner} (delegated tools)`)
+    console.log(
+      `  Harness ownership: Antigravity in OpenCode -> ${ownerLabel(harness.antigravityInOpenCode)} · gateway antigravity/* -> ${ownerLabel(harness.antigravityInGateway)} · other gateway models -> ${ownerLabel(harness.gatewayModels)}`,
+    )
+  }
   console.log(`  ${mark(bridges.antigravity && bridges.claude && bridges.codex)} Bridge plugins: Antigravity ${bridges.antigravity ? "yes" : "no"} · Claude Code ${bridges.claude ? "yes" : "no"} · Codex ${bridges.codex ? "yes" : "no"}`)
   console.log(`  ${mark(conversations.links > 0)} Conversations: ${conversations.links} linked, ${conversations.synced} syncing${conversations.syncAll ? " (Sync all ON)" : ""}`)
   console.log("")

@@ -71,6 +71,7 @@ const ACCEPTS = {
   chatText: [],
   anthropic: ["image", "pdf"],
   gemini: ["image", "pdf", "audio"],
+  responses: ["image", "pdf"],
   opencode: ["image", "pdf"],
   codex: ["image"],
   antigravity: ["image", "pdf", "audio"],
@@ -117,11 +118,19 @@ test("attachments reach every backend in its own format or as a visible note", a
           const noted = file.note && received.some((text) => file.note.test(text))
           // Compatible providers get Chat Completions requests as the caller wrote them.
           const verbatim = route === "chat" && backend.startsWith("chat")
+          // Matching native protocols forward the request untouched (data URLs keep text files encoded).
+          const nativeProtocol = (route === "responses" && backend === "responses") || (route === "messages" && backend === "anthropic")
           if (kind === "text") {
-            if (!received.some((text) => text.includes(FILES.text.text))) problems.push(`${where}: text lost`)
+            if (
+              !received.some(
+                (text) => text.includes(FILES.text.text) || (nativeProtocol && text.includes(textUrl)),
+              )
+            ) {
+              problems.push(`${where}: text lost`)
+            }
           } else if (kind === "link") {
             if (!received.some((text) => text.includes(FILES.link.url))) problems.push(`${where}: link lost`)
-          } else if (verbatim || ACCEPTS[backend].includes(kind) || (backend === "opencode" && route === "chat")) {
+          } else if (nativeProtocol || verbatim || ACCEPTS[backend].includes(kind) || (backend === "opencode" && route === "chat")) {
             if (!native) problems.push(`${where}: not delivered`)
           } else if (!noted) problems.push(`${where}: lost without a note`)
         }

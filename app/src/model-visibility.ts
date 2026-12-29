@@ -4,12 +4,29 @@ import { fileURLToPath } from "node:url"
 
 export type VisibilityApp = "antigravity" | "claude" | "codex"
 
+export interface VisibleHarness {
+  readonly owner: string
+  readonly mode: string
+  readonly promptPreserved?: boolean
+  readonly toolsPreserved?: boolean
+  readonly permissions?: string
+  readonly reason?: string
+}
+
 export interface VisibleProvider {
   readonly id: string
   readonly name: string
   /** Runs in another harness and only returns text, without the calling app's tools. */
   readonly textOnly: boolean
-  readonly models: readonly { readonly id: string; readonly name: string }[]
+  /** Harness owners used by this provider (host vs antigravity/opencode/codex/claude-code). */
+  readonly harnessOwners?: readonly string[]
+  readonly harnessModes?: readonly string[]
+  readonly models: readonly {
+    readonly id: string
+    readonly name: string
+    readonly protocol?: string
+    readonly harness?: VisibleHarness
+  }[]
 }
 
 export interface VisibilityCatalog {

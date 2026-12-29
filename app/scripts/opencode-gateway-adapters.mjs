@@ -70,7 +70,7 @@ function setHeader(headers, name, value) {
   headers[name] = value
 }
 
-function applyAuthHeaders(headers, descriptor) {
+export function applyAuthHeaders(headers, descriptor) {
   const apiKey = typeof descriptor.apiKey === "string" ? descriptor.apiKey : ""
   if (!apiKey) return headers
   if (descriptor.protocol === "anthropic-messages") {
@@ -115,13 +115,13 @@ function anthropicMessagesUrl(baseURL) {
   return `${base}/v1/messages`
 }
 
-function geminiBaseUrl(baseURL) {
+export function geminiBaseUrl(baseURL) {
   let base = String(baseURL || "https://generativelanguage.googleapis.com/v1beta").replace(/\/+$/, "")
   if (!/\/(v1beta|v1alpha|v1)$/i.test(base)) base = `${base}/v1beta`
   return base
 }
 
-function geminiModelPath(model) {
+export function geminiModelPath(model) {
   return String(model || "")
     .replace(/^models\//, "")
     .split("/")
@@ -629,7 +629,7 @@ export function buildGeminiRequest(descriptor, body) {
 }
 
 // OpenCode Go requires a session ID on every route.
-function withOpenCodeSession(descriptor, request, sessionId) {
+export function withOpenCodeSession(descriptor, request, sessionId) {
   const openCode = descriptor.providerId === "opencode-go" || descriptor.providerId === "opencode"
   if (openCode && !getHeader(request.headers, "x-opencode-session")) {
     setHeader(request.headers, "x-opencode-session", sessionId)
@@ -1018,7 +1018,8 @@ async function relayGeminiStream(upstream, answer, res) {
 
 /**
  * Copies an upstream answer as it is, without letting a broken one look finished.
- * `requiredEnd` is the event that closes a complete stream in that format.
+ * `requiredEnd` is the event (or list of accepted events) that closes a complete
+ * stream in that format.
  */
 export async function relayRawResponse({ upstream, res, stream, controller, debug, errorFrame, requiredEnd = "" }) {
   res.writeHead(upstream.status, {
@@ -1029,15 +1030,19 @@ export async function relayRawResponse({ upstream, res, stream, controller, debu
     res.end()
     return
   }
+  const endings = (Array.isArray(requiredEnd) ? requiredEnd : [requiredEnd])
+    .map((value) => String(value || ""))
+    .filter(Boolean)
+  const tailLength = Math.max(0, ...endings.map((value) => value.length))
   let tail = ""
-  let complete = !stream || !requiredEnd
+  let complete = !stream || endings.length === 0
   try {
     for await (const value of upstream.body) {
       if (res.writableEnded || res.destroyed) return
       if (!complete) {
         const text = tail + Buffer.from(value).toString("latin1")
-        complete = text.includes(requiredEnd)
-        tail = text.slice(-requiredEnd.length)
+        complete = endings.some((ending) => text.includes(ending))
+        tail = tailLength > 0 ? text.slice(-tailLength) : ""
       }
       res.write(value)
       await drained(res)

@@ -279,7 +279,8 @@ async function adoptRecent(state) {
   const { conversations } = await listConversations({ limit: 20 })
   for (const conversation of conversations) {
     const key = `${conversation.harness}:${conversation.id}`
-    if (conversation.updatedAt < state.syncAllSince || conversation.place === "cli" || looked.get(key) === conversation.updatedAt || findLink(readLinks(), conversation)) continue
+    // Filesystem mtimes can trail Date.now() by a fraction of a millisecond on Windows.
+    if (conversation.updatedAt + 1 < state.syncAllSince || conversation.place === "cli" || looked.get(key) === conversation.updatedAt || findLink(readLinks(), conversation)) continue
     looked.set(key, conversation.updatedAt)
     const { turns } = await readConversation(conversation)
     if (turns.at(-1)?.done) await startSync(conversation).catch(() => {})

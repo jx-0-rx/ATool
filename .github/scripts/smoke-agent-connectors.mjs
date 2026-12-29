@@ -206,7 +206,13 @@ try {
   assert.match(hermesWritten, /"codex\/gpt-lab":/)
   assert.match(hermesWritten, /supports_vision: true|supports_reasoning: true/)
   assert.ok(fs.readdirSync(path.dirname(hermesFile)).some((name) => name.startsWith("config.yaml.atool-") && name.endsWith(".bak")))
-  assert.deepEqual(JSON.parse(fs.readFileSync(lab.files.state, "utf8")).hermesProvider.model, "lmstudio/omni")
+  const hermesState = JSON.parse(fs.readFileSync(lab.files.state, "utf8")).hermesProvider
+  assert.equal(hermesState.model, "lmstudio/omni")
+  assert.equal(hermesState.harnesses["lmstudio/omni"].owner, "host")
+  assert.equal(hermesState.harnesses["lmstudio/omni"].mode, "gateway-proxy")
+  assert.equal(hermesState.harnesses["lmstudio/omni"].toolsPreserved, true)
+  assert.equal(hermesState.harnesses["antigravity/gemini-lab"].owner, "antigravity")
+  assert.equal(hermesState.harnesses["antigravity/gemini-lab"].toolsPreserved, false)
 
   // The generated provider values must work against the running gateway.
   const atoolBlock = hermesWritten.slice(hermesWritten.indexOf("  atool:\n"))
@@ -267,6 +273,9 @@ try {
   assert.equal(omni.compat.supportsUsageInStreaming, true)
   assert.equal(openclawWritten.agents.defaults.model.primary, "atool/lmstudio/omni")
   assert.equal(openclawWritten.agents.defaults.model.fallback, "other/bar")
+  const openclawState = JSON.parse(fs.readFileSync(lab.files.state, "utf8")).openclawProvider
+  assert.equal(openclawState.harnesses["antigravity/gemini-lab"].owner, "antigravity")
+  assert.equal(openclawState.harnesses["lmstudio/omni"].owner, "host")
   assert.ok(fs.readdirSync(path.dirname(openclawFile)).some((name) => name.endsWith(".bak")))
   result = await runGateway(["--configure-openclaw", "--agent-model", "lmstudio/omni"], env)
   assert.equal(result.status, 0)
@@ -285,6 +294,10 @@ try {
   assert.equal(piSettingsWritten.defaultProvider, "atool")
   assert.equal(piSettingsWritten.defaultModel, "lmstudio/omni")
   assert.equal(piSettingsWritten.theme, "dark")
+  const piStateHarn = JSON.parse(fs.readFileSync(lab.files.state, "utf8")).piProvider
+  assert.equal(piStateHarn.harnesses["antigravity/gemini-lab"].owner, "antigravity")
+  assert.equal(piStateHarn.harnesses["antigravity/gemini-lab"].promptPreserved, false)
+  assert.equal(piStateHarn.harnesses["lmstudio/omni"].owner, "host")
   assert.equal(piModelsWritten.providers.other.baseUrl, "http://127.0.0.1:9999/v1")
   const piProvider = piModelsWritten.providers.atool
   assert.equal(piProvider.baseUrl, gatewayBase)
@@ -418,6 +431,16 @@ try {
   assert.deepEqual(directOmni.compat.supportedReasoningEfforts, ["low", "high", "max"])
   assert.equal(JSON.parse(fs.readFileSync(openclawFile, "utf8")).agents.defaults.model.primary, "atool/deepseek-v4.1-flash")
 
+  result = await runGateway(["--refresh-openclaw"], directEnv)
+  assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`)
+  assert.match(result.stdout, /OpenClaw: up to date/)
+  directModels[0].name = "DeepSeek V4.1 Flash Updated"
+  result = await runGateway(["--refresh-openclaw"], directEnv)
+  assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`)
+  assert.match(result.stdout, /OpenClaw: updated/)
+  assert.match(fs.readFileSync(openclawFile, "utf8"), /DeepSeek V4\.1 Flash Updated/)
+  directModels[0].name = "DeepSeek V4.1 Flash 1214"
+
   result = await runGateway(["--direct-pi"], directEnv)
   assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`)
   assert.match(result.stdout, /default=deepseek-v4\.1-flash/)
@@ -535,6 +558,319 @@ try {
   assert.equal(fs.readFileSync(piSettings, "utf8"), piSettingsOriginal)
   assert.equal(fs.readFileSync(piMcp, "utf8"), piMcpOriginal)
 
+  // ---- generic OpenAI-compatible provider (not OpenCode Go/Console) direct mode ----
+  const genericHermesFile = path.join(lab.work, "generic-direct-hermes", "config.yaml")
+  const genericDirectEnv = {
+    ...env,
+    ATOOL_HERMES_CONFIG: genericHermesFile,
+    ATOOL_DIRECT_NO_USER_ENV: "1",
+  }
+  result = await runGateway(["--direct-hermes", "--provider", "lmstudio", "--agent-model", "omni"], genericDirectEnv)
+  assert.equal(result.status, 0, `generic direct-hermes failed:\n${result.stdout}\n${result.stderr}`)
+  assert.match(result.stdout, /configured directly for lmstudio/)
+  assert.match(result.stdout, /ATOOL_LMSTUDIO_API_KEY/)
+  const genericHermes = fs.readFileSync(genericHermesFile, "utf8")
+  assert.ok(genericHermes.includes("/chat/v1"), "generic direct endpoint keeps the provider's OpenAI-compatible base URL")
+  assert.match(genericHermes, /key_env: "ATOOL_LMSTUDIO_API_KEY"/)
+  assert.match(genericHermes, /default_model: "omni"/)
+  result = await runGateway(["--remove-hermes"], genericDirectEnv)
+  assert.equal(result.status, 0, result.stderr)
+  assert.equal(fs.existsSync(genericHermesFile), false, "generic direct connector removes its fresh config on disconnect")
+  const wrongGenericPi = await runGateway(["--direct-pi", "--provider", "anthropic"], {
+    ...env,
+    ATOOL_DIRECT_NO_USER_ENV: "1",
+  })
+  assert.equal(wrongGenericPi.status, 1)
+  assert.match(wrongGenericPi.stderr, /cannot be used directly by Pi|local gateway/)
+
+  // ---- generic provider + local config fallback with OpenCode service closed ----
+  const fallbackConfig = path.join(lab.work, "fallback-opencode.json")
+  const fallbackState = path.join(lab.work, "fallback-state.json")
+  const fallbackHermes = path.join(lab.work, "fallback-hermes", "config.yaml")
+  const fallbackOpenclaw = path.join(lab.work, "fallback-openclaw", "openclaw.json")
+  const fallbackPiDir = path.join(lab.work, "fallback-pi")
+  fs.writeFileSync(
+    fallbackConfig,
+    JSON.stringify(
+      {
+        providers: {
+          acme: {
+            name: "Acme Local",
+            package: "@opencode/ai/providers/openai-compatible",
+            env: ["ACME_API_KEY"],
+            settings: { baseURL: directBase, apiKey: "{env:ACME_API_KEY}" },
+            headers: { "X-Acme": "local" },
+            models: {
+              coder: {
+                modelID: "acme-coder",
+                name: "Acme Coder",
+                limit: { context: 100000, output: 8000 },
+                capabilities: {
+                  tools: true,
+                  input: ["text", "image"],
+                  output: ["text"],
+                  reasoning: { supported: true, effort: ["low", "high"] },
+                },
+              },
+            },
+          },
+        },
+      },
+      null,
+      2,
+    ),
+    "utf8",
+  )
+  const fallbackEnv = {
+    ...env,
+    ATOOL_HERMES_CONFIG: fallbackHermes,
+    ATOOL_OPENCLAW_CONFIG: fallbackOpenclaw,
+    ATOOL_PI_AGENT_DIR: fallbackPiDir,
+    ATOOL_OPENCODE_SERVICE_FILE: path.join(lab.work, "missing-opencode-service.json"),
+    ATOOL_OPENCODE_CONFIG: fallbackConfig,
+    ATOOL_OPENCODE_GATEWAY_CATALOG: path.join(lab.work, "missing-catalog.json"),
+    ATOOL_OPENCODE_GATEWAY_STATE: fallbackState,
+    ATOOL_ANTIGRAVITY_CONFIG: path.join(lab.work, "fallback-antigravity.json"),
+    ATOOL_DIRECT_NO_USER_ENV: "1",
+  }
+  result = await runGateway(["--configure-hermes", "--agent-model", "acme/coder"], fallbackEnv)
+  assert.equal(result.status, 0, `local-config gateway connect failed:\n${result.stdout}\n${result.stderr}`)
+  assert.match(result.stdout, /Hermes Agent configured for the ATool gateway/)
+  assert.match(fs.readFileSync(fallbackHermes, "utf8"), /"acme\/coder"/)
+
+  result = await runGateway(["--direct-hermes", "--provider", "acme"], fallbackEnv)
+  assert.equal(result.status, 0, `generic direct-hermes failed:\n${result.stdout}\n${result.stderr}`)
+  assert.match(result.stdout, /configured directly for Acme Local \(acme\)/)
+  assert.match(result.stdout, /default=acme-coder/)
+  const fallbackHermesText = fs.readFileSync(fallbackHermes, "utf8")
+  assert.ok(fallbackHermesText.includes(`api: "${directBase}"`))
+  assert.match(fallbackHermesText, /key_env: "ATOOL_ACME_API_KEY"/)
+  assert.match(fallbackHermesText, /default_model: "acme-coder"/)
+  assert.match(fallbackHermesText, /"acme-coder":/)
+  assert.doesNotMatch(fallbackHermesText.slice(fallbackHermesText.indexOf("  atool:\n")), /"acme\/coder":/)
+
+  result = await runGateway(["--direct-openclaw", "--provider", "acme"], fallbackEnv)
+  assert.equal(result.status, 0, `generic direct-openclaw failed:\n${result.stdout}\n${result.stderr}`)
+  const fallbackOpenclawConfig = JSON.parse(fs.readFileSync(fallbackOpenclaw, "utf8"))
+  assert.equal(fallbackOpenclawConfig.models.providers.atool.baseUrl, directBase)
+  assert.equal(fallbackOpenclawConfig.models.providers.atool.apiKey, "${ATOOL_ACME_API_KEY}")
+  assert.equal(fallbackOpenclawConfig.models.providers.atool.headers["X-Acme"], "local")
+  assert.deepEqual(fallbackOpenclawConfig.models.providers.atool.models.map((model) => model.id), ["acme-coder"])
+  assert.equal(fallbackOpenclawConfig.agents.defaults.model.primary, "atool/acme-coder")
+
+  result = await runGateway(["--direct-pi", "--provider", "acme"], fallbackEnv)
+  assert.equal(result.status, 0, `generic direct-pi failed:\n${result.stdout}\n${result.stderr}`)
+  const fallbackPiModels = JSON.parse(fs.readFileSync(path.join(fallbackPiDir, "models.json"), "utf8"))
+  assert.equal(fallbackPiModels.providers.atool.baseUrl, directBase)
+  assert.equal(fallbackPiModels.providers.atool.apiKey, "${ATOOL_ACME_API_KEY}")
+  assert.deepEqual(fallbackPiModels.providers.atool.models.map((model) => model.id), ["acme-coder"])
+  assert.equal(JSON.parse(fs.readFileSync(path.join(fallbackPiDir, "settings.json"), "utf8")).defaultModel, "acme-coder")
+
+  const fallbackStatus = await runCli(["status", "--json"], fallbackEnv)
+  assert.equal(fallbackStatus.status, 0, fallbackStatus.stderr)
+  const fallbackStatusJson = JSON.parse(fallbackStatus.stdout)
+  for (const app of ["hermes", "openclaw", "pi"]) {
+    const info = fallbackStatusJson.connectors[app]
+    assert.equal(info.configured, true, `${app} status configured`)
+    assert.equal(info.configPresent, true, `${app} status sees its config file`)
+    assert.equal(info.mode, "direct")
+    assert.equal(info.provider, "acme")
+    assert.equal(info.apiKeyEnv, "ATOOL_ACME_API_KEY")
+    assert.equal(info.models, 1)
+    assert.deepEqual(info.harnessOwners, ["host"])
+    assert.deepEqual(info.delegatedModels, [])
+    assert.equal(info.harnesses["acme-coder"].owner, "host")
+    assert.equal(info.harnesses["acme-coder"].mode, "direct-native")
+    assert.equal(info.harnesses["acme-coder"].toolsPreserved, true)
+  }
+  const fallbackStatusText = await runCli(["status"], fallbackEnv)
+  assert.equal(fallbackStatusText.status, 0, fallbackStatusText.stderr)
+  assert.match(fallbackStatusText.stdout, /Hermes yes \(direct, 1 models\) \[harness: host \(host tools preserved\)\]/)
+  assert.match(fallbackStatusText.stdout, /OpenClaw yes \(direct, 1 models\)/)
+  assert.match(fallbackStatusText.stdout, /Pi yes \(direct, 1 models\)/)
+  const fallbackDoctor = await runGateway(["--doctor", "--json"], fallbackEnv)
+  assert.equal(fallbackDoctor.status, 0, fallbackDoctor.stderr)
+  const fallbackDoctorJson = JSON.parse(fallbackDoctor.stdout)
+  assert.equal(fallbackDoctorJson.agentConnectors.hermes.mode, "direct")
+  assert.equal(fallbackDoctorJson.agentConnectors.hermes.provider, "acme")
+  assert.deepEqual(fallbackDoctorJson.agentConnectors.hermes.harnessOwners, ["host"])
+  assert.equal(fallbackDoctorJson.agentConnectors.hermes.harnesses["acme-coder"].mode, "direct-native")
+  assert.equal(fallbackDoctorJson.agentConnectors.openclaw.model, "acme-coder")
+  assert.equal(fallbackDoctorJson.agentConnectors.openclaw.apiKeyEnv, "ATOOL_ACME_API_KEY")
+  assert.equal(fallbackDoctorJson.agentConnectors.pi.models, 1)
+  assert.equal(fallbackDoctorJson.agentConnectors.pi.delegated, false)
+  const fallbackDoctorText = await runGateway(["--doctor"], fallbackEnv)
+  assert.equal(fallbackDoctorText.status, 0, fallbackDoctorText.stderr)
+  assert.match(fallbackDoctorText.stdout, /Agent connectors:\n {2}hermes: mode=direct provider=acme model=acme-coder/)
+  assert.match(fallbackDoctorText.stdout, /harnessOwners=host/)
+
+  // CLI all-app flow: connect all --direct --delegate, refresh all, undelegate all, disconnect all.
+  const cliAllState = path.join(lab.work, "cli-all-state.json")
+  const cliAllEnv = {
+    ...fallbackEnv,
+    ATOOL_OPENCODE_GATEWAY_STATE: cliAllState,
+    ATOOL_HERMES_CONFIG: path.join(lab.work, "cli-all-hermes", "config.yaml"),
+    ATOOL_OPENCLAW_CONFIG: path.join(lab.work, "cli-all-openclaw", "openclaw.json"),
+    ATOOL_PI_AGENT_DIR: path.join(lab.work, "cli-all-pi"),
+  }
+  result = await runCli(
+    ["connect", "all", "--direct", "--provider", "acme", "--agent-model", "acme-coder", "--delegate"],
+    cliAllEnv,
+  )
+  assert.equal(result.status, 0, `connect all --direct failed:\n${result.stdout}\n${result.stderr}`)
+  assert.match(result.stdout, /Hermes Agent configured directly for Acme Local/)
+  assert.match(result.stdout, /OpenClaw configured directly for Acme Local/)
+  assert.match(result.stdout, /Pi configured directly for Acme Local/)
+  const cliAllStateJson = JSON.parse(fs.readFileSync(cliAllState, "utf8"))
+  assert.equal(cliAllStateJson.hermesProvider.direct, true)
+  assert.equal(cliAllStateJson.openclawProvider.direct, true)
+  assert.equal(cliAllStateJson.piProvider.direct, true)
+  assert.equal(cliAllStateJson.hermesProvider.delegated, true)
+  assert.equal(cliAllStateJson.openclawProvider.delegated, true)
+  assert.equal(cliAllStateJson.piProvider.delegated, true)
+  assert.match(fs.readFileSync(cliAllEnv.ATOOL_HERMES_CONFIG, "utf8"), /atool-mcp\.mjs/)
+  assert.equal(
+    JSON.parse(fs.readFileSync(cliAllEnv.ATOOL_OPENCLAW_CONFIG, "utf8")).mcp.servers.atool.env.ATOOL_MCP_CLIENT,
+    "openclaw",
+  )
+  assert.equal(
+    JSON.parse(fs.readFileSync(path.join(cliAllEnv.ATOOL_PI_AGENT_DIR, "mcp.json"), "utf8")).mcpServers.atool.env
+      .ATOOL_MCP_CLIENT,
+    "pi",
+  )
+  result = await runCli(["refresh", "all"], cliAllEnv)
+  assert.equal(result.status, 0, `refresh all failed:\n${result.stdout}\n${result.stderr}`)
+  assert.match(result.stdout, /Hermes Agent: up to date/)
+  assert.match(result.stdout, /OpenClaw: up to date/)
+  assert.match(result.stdout, /Pi: up to date/)
+  result = await runCli(["undelegate", "all"], cliAllEnv)
+  assert.equal(result.status, 0, `undelegate all failed:\n${result.stdout}\n${result.stderr}`)
+  assert.doesNotMatch(fs.readFileSync(cliAllEnv.ATOOL_HERMES_CONFIG, "utf8"), /atool-mcp\.mjs/)
+  assert.equal(JSON.parse(fs.readFileSync(cliAllEnv.ATOOL_OPENCLAW_CONFIG, "utf8")).mcp?.servers?.atool?.command, undefined)
+  const cliAllPiMcp = path.join(cliAllEnv.ATOOL_PI_AGENT_DIR, "mcp.json")
+  assert.ok(
+    !fs.existsSync(cliAllPiMcp) || !JSON.parse(fs.readFileSync(cliAllPiMcp, "utf8")).mcpServers?.atool,
+    "undelegate all removes ATool's MCP entry from Pi (and deletes a file ATool created)",
+  )
+  // If the user deletes a configured file, status flags it instead of pretending it is active.
+  fs.rmSync(cliAllEnv.ATOOL_OPENCLAW_CONFIG)
+  const missingConfigStatus = await runCli(["status", "--json"], cliAllEnv)
+  assert.equal(JSON.parse(missingConfigStatus.stdout).connectors.openclaw.configPresent, false)
+  result = await runCli(["disconnect", "all"], cliAllEnv)
+  assert.equal(result.status, 0, `disconnect all failed:\n${result.stdout}\n${result.stderr}`)
+  assert.equal(fs.existsSync(cliAllEnv.ATOOL_HERMES_CONFIG), false)
+  assert.equal(fs.existsSync(cliAllEnv.ATOOL_PI_AGENT_DIR + path.sep + "models.json"), false)
+  const cliAllStateAfter = JSON.parse(fs.readFileSync(cliAllState, "utf8"))
+  assert.equal(cliAllStateAfter.hermesProvider, undefined)
+  assert.equal(cliAllStateAfter.openclawProvider, undefined)
+  assert.equal(cliAllStateAfter.piProvider, undefined)
+  for (const flag of ["--remove-hermes", "--remove-openclaw", "--remove-pi"]) {
+    result = await runGateway([flag], fallbackEnv)
+    assert.equal(result.status, 0, result.stderr)
+  }
+
+  // ---- tolerant config formats (OpenClaw JSONC/JSON5, Hermes flow mapping) ----
+  {
+    const jsoncOpenclaw = path.join(lab.work, "jsonc-openclaw", "openclaw.json")
+    fs.mkdirSync(path.dirname(jsoncOpenclaw), { recursive: true })
+    const originalSemantic = {
+      keep: true,
+      models: { providers: { other: { baseUrl: "http://127.0.0.1:9999/v1", api: "openai-completions" } } },
+      agents: { defaults: { model: { primary: "other/foo" } } },
+    }
+    fs.writeFileSync(
+      jsoncOpenclaw,
+      `{
+  // OpenClaw config with comments, single quotes and unquoted keys
+  keep: true,
+  models: {
+    providers: {
+      other: { baseUrl: 'http://127.0.0.1:9999/v1', api: 'openai-completions', },
+    },
+  },
+  agents: { defaults: { model: { primary: 'other/foo' } } },
+}
+`,
+      "utf8",
+    )
+    const jsoncEnv = {
+      ...directEnv,
+      ATOOL_OPENCLAW_CONFIG: jsoncOpenclaw,
+      ATOOL_OPENCODE_GATEWAY_STATE: path.join(lab.work, "jsonc-openclaw-state.json"),
+    }
+    result = await runGateway(["--direct-openclaw", "--agent-model", "deepseek-v4.1-flash"], jsoncEnv)
+    assert.equal(result.status, 0, `JSONC OpenClaw config failed:\n${result.stdout}\n${result.stderr}`)
+    const jsoncWritten = JSON.parse(fs.readFileSync(jsoncOpenclaw, "utf8"))
+    assert.equal(jsoncWritten.keep, true)
+    assert.equal(jsoncWritten.models.providers.atool.baseUrl, directBase)
+    assert.equal(jsoncWritten.agents.defaults.model.primary, "atool/deepseek-v4.1-flash")
+    result = await runGateway(["--remove-openclaw"], jsoncEnv)
+    assert.equal(result.status, 0, result.stderr)
+    assert.deepEqual(JSON.parse(fs.readFileSync(jsoncOpenclaw, "utf8")), originalSemantic, "JSONC config semantic content restored")
+
+    const flowHermes = path.join(lab.work, "flow-hermes", "config.yaml")
+    fs.mkdirSync(path.dirname(flowHermes), { recursive: true })
+    fs.writeFileSync(
+      flowHermes,
+      'model: { provider: "auto", default: "old-model" }\nproviders: {}\nterminal:\n  backend: local\n',
+      "utf8",
+    )
+    const flowEnv = {
+      ...directEnv,
+      ATOOL_HERMES_CONFIG: flowHermes,
+      ATOOL_OPENCODE_GATEWAY_STATE: path.join(lab.work, "flow-hermes-state.json"),
+    }
+    result = await runGateway(["--direct-hermes", "--agent-model", "deepseek-v4.1-flash"], flowEnv)
+    assert.equal(result.status, 0, `flow-map Hermes config failed:\n${result.stdout}\n${result.stderr}`)
+    const flowWritten = fs.readFileSync(flowHermes, "utf8")
+    assert.match(flowWritten, /^model:\n {2}provider: "custom:atool"\n {2}default: "deepseek-v4\.1-flash"$/m)
+    assert.match(flowWritten, /^providers:\n {2}atool:/m)
+    assert.match(flowWritten, /^ {2}backend: local$/m)
+    result = await runGateway(["--remove-hermes"], flowEnv)
+    assert.equal(result.status, 0, result.stderr)
+    const flowRestored = fs.readFileSync(flowHermes, "utf8")
+    assert.match(flowRestored, /^ {2}provider: "auto"$/m)
+    assert.match(flowRestored, /^ {2}default: "old-model"$/m)
+    assert.match(flowRestored, /^ {2}backend: local$/m)
+    assert.doesNotMatch(flowRestored, /custom:atool/)
+  }
+
+  // ---- MCP delegation roots option ----
+  {
+    const roots = [path.join(lab.work, "mcp-root-a"), path.join(lab.work, "mcp-root-b")].join(path.delimiter)
+    const rootsHermes = path.join(lab.work, "roots-hermes", "config.yaml")
+    const rootsState = path.join(lab.work, "roots-state.json")
+    const rootsEnv = {
+      ...directEnv,
+      ATOOL_HERMES_CONFIG: rootsHermes,
+      ATOOL_OPENCODE_GATEWAY_STATE: rootsState,
+    }
+    result = await runCli(
+      ["connect", "hermes", "--direct", "--delegate", "--mcp-roots", roots],
+      rootsEnv,
+    )
+    assert.equal(result.status, 0, `--mcp-roots via CLI failed:\n${result.stdout}\n${result.stderr}`)
+    const rootsText = fs.readFileSync(rootsHermes, "utf8")
+    assert.ok(rootsText.includes(`"ATOOL_MCP_ROOTS": ${JSON.stringify(roots)}`), rootsText)
+    result = await runCli(["disconnect", "hermes"], rootsEnv)
+    assert.equal(result.status, 0, result.stderr)
+    assert.equal(fs.existsSync(rootsHermes), false)
+
+    const rootsPiDir = path.join(lab.work, "roots-pi")
+    result = await runGateway(
+      ["--direct-pi", "--delegate", "--mcp-roots", roots],
+      {
+        ...directEnv,
+        ATOOL_PI_AGENT_DIR: rootsPiDir,
+        ATOOL_OPENCODE_GATEWAY_STATE: path.join(lab.work, "roots-pi-state.json"),
+      },
+    )
+    assert.equal(result.status, 0, `--mcp-roots via gateway failed:\n${result.stdout}\n${result.stderr}`)
+    const rootsPiMcp = JSON.parse(fs.readFileSync(path.join(rootsPiDir, "mcp.json"), "utf8"))
+    assert.equal(rootsPiMcp.mcpServers.atool.env.ATOOL_MCP_ROOTS, roots)
+    assert.equal(rootsPiMcp.mcpServers.atool.env.ATOOL_MCP_CLIENT, "pi")
+  }
+
   // ---- delegation: ATool MCP server in Hermes, OpenClaw, Pi ----
   const mcpScript = path.join(ROOT, "app", "scripts", "atool-mcp.mjs")
   result = await runGateway(["--direct-hermes", "--agent-model", "deepseek-v4.1-flash", "--delegate"], directEnv)
@@ -556,6 +892,17 @@ try {
   assert.ok(afterUndelegateHermes.includes("  other-mcp:"))
   assert.ok(afterUndelegateHermes.includes('  atool:\n    name: "ATool"'))
   assert.equal(JSON.parse(fs.readFileSync(lab.files.state, "utf8")).hermesProvider.delegated, false)
+  // --no-delegate removes the delegation MCP server while keeping the provider.
+  result = await runGateway(["--direct-hermes", "--agent-model", "deepseek-v4.1-flash", "--delegate"], directEnv)
+  assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`)
+  assert.ok(fs.readFileSync(hermesFile, "utf8").includes("atool-mcp.mjs"))
+  result = await runGateway(["--direct-hermes", "--agent-model", "deepseek-v4.1-flash", "--no-delegate"], directEnv)
+  assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`)
+  const noDelegateHermes = fs.readFileSync(hermesFile, "utf8")
+  assert.equal(noDelegateHermes.includes("atool-mcp.mjs"), false)
+  assert.ok(noDelegateHermes.includes("  other-mcp:"))
+  assert.ok(noDelegateHermes.includes('  atool:\n    name: "ATool"'))
+  assert.equal(JSON.parse(fs.readFileSync(lab.files.state, "utf8")).hermesProvider.delegated, false)
   // Direct remove restores the original config when delegation is still installed.
   result = await runGateway(["--direct-hermes", "--agent-model", "deepseek-v4.1-flash", "--delegate"], directEnv)
   assert.equal(result.status, 0, result.stderr)
@@ -572,6 +919,14 @@ try {
   assert.equal(delegatedOpenclaw.mcp.servers.atool.timeout, 900)
   assert.ok(delegatedOpenclaw.mcp.servers["other-mcp"])
   assert.equal(JSON.parse(fs.readFileSync(lab.files.state, "utf8")).openclawProvider.delegated, true)
+  result = await runGateway(["--undelegate-openclaw"], directEnv)
+  assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`)
+  assert.match(result.stdout, /Removed ATool delegation MCP server from OpenClaw/)
+  const undelegatedOpenclaw = JSON.parse(fs.readFileSync(openclawFile, "utf8"))
+  assert.equal(undelegatedOpenclaw.mcp.servers.atool, undefined)
+  assert.ok(undelegatedOpenclaw.mcp.servers["other-mcp"])
+  assert.ok(undelegatedOpenclaw.models.providers.atool)
+  assert.equal(JSON.parse(fs.readFileSync(lab.files.state, "utf8")).openclawProvider.delegated, false)
   result = await runGateway(["--remove-openclaw"], directEnv)
   assert.equal(result.status, 0, result.stderr)
   assert.equal(fs.readFileSync(openclawFile, "utf8"), openclawOriginal)

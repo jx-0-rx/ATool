@@ -3963,7 +3963,11 @@ export default Plugin.define({
                 ...providers.map((provider) => ({
                   title: `${provider.name}: ${provider.models.filter((model) => selected.has(model.id)).length} of ${provider.models.length}`,
                   value: `provider:${provider.id}`,
-                  description: provider.textOnly ? `Text only: cannot use ${name}'s tools.` : `Uses ${name}'s own tools.`,
+                  description: provider.textOnly
+                    ? `Text only: cannot use ${name}'s tools.`
+                    : (provider.harnessOwners || []).some((owner) => owner !== "host")
+                      ? `Some models run with ${provider.harnessOwners.filter((owner) => owner !== "host").join(", ")} tools (delegated harness).`
+                      : `Uses ${name}'s own tools and keeps its system prompt.`,
                 })),
               ],
             })

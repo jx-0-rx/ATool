@@ -1963,6 +1963,7 @@ function check(options) {
 
   const openCodeGatewayScript = path.join(target, "scripts", "opencode-gateway.mjs")
   const openCodeGatewayAdapters = path.join(target, "scripts", "opencode-gateway-adapters.mjs")
+  const openCodeGatewayModules = path.join(target, "scripts", "gateway", "server.mjs")
   const codexRuntimeScript = path.join(target, "scripts", "codex-runtime.mjs")
   const codexHarnessScript = path.join(target, "scripts", "codex-harness.mjs")
   const openCodeHarnessScript = path.join(target, "scripts", "opencode-harness.mjs")
@@ -1970,6 +1971,7 @@ function check(options) {
   if (
     fs.existsSync(openCodeGatewayScript) &&
     fs.existsSync(openCodeGatewayAdapters) &&
+    fs.existsSync(openCodeGatewayModules) &&
     fs.existsSync(path.join(target, "scripts", "content-parts.mjs")) &&
     fs.existsSync(openCodeHarnessScript) &&
     fs.existsSync(antigravityHarnessScript)

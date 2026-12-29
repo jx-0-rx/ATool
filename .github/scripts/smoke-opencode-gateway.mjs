@@ -28,6 +28,7 @@ const claudeSessions = new Map()
 let claudeSessionCounter = 0
 const claudeEvents = new Set()
 let pluginLoadsAfter = 2
+let rpcCallCount = 0
 // The gateway deletes its session just after the answer ends.
 async function sessionsDeleted(message) {
   for (let i = 0; i < 100 && claudeSessions.size > 0; i++) await new Promise((resolve) => setTimeout(resolve, 50))
@@ -338,6 +339,10 @@ const mockServer = http.createServer(async (req, res) => {
       json(res, 200, { data: catalogConfigDocs() })
       return
     }
+    if (url.pathname === "/api/agent" && req.method === "GET") {
+      json(res, 200, { data: [{ id: "build", permissions: [{ action: "*", resource: "*", effect: "allow" }] }] })
+      return
+    }
     if (url.pathname === "/api/session" && req.method === "POST") {
       const body = JSON.parse(await readBody(req))
       const id = `ses_claude_mock_${++claudeSessionCounter}`
@@ -386,6 +391,10 @@ const mockServer = http.createServer(async (req, res) => {
         })
         return
       }
+      if (parts[1] === "session" && !tail && method === "PATCH") {
+        json(res, 200, { data: { id } })
+        return
+      }
       if (parts[1] === "session" && !tail && method === "DELETE") {
         claudeSessions.delete(id)
         res.writeHead(204)
@@ -394,6 +403,7 @@ const mockServer = http.createServer(async (req, res) => {
       }
     }
     if (url.pathname.startsWith("/api/rpc/antigravity-local/")) {
+      rpcCallCount += 1
       const { input } = JSON.parse(await readBody(req))
       // OpenCode loads the plugin a moment after it sees a folder for the first time.
       if (pluginLoadsAfter-- > 0) return json(res, 400, { _tag: "RpcError", type: "rpc.unavailable", message: "RPC is unavailable: antigravity-local" })
@@ -847,6 +857,10 @@ if (args[0] === "app-server") {
     if (msg.method === "thread/start") {
       const p = msg.params || {}
       log({ mode: "app-server-thread", isolated: p.isolatedDynamicTools, model: p.model, tools: (p.dynamicTools || []).map((t) => t.name), base: p.baseInstructions })
+      if (process.env.FAKE_CODEX_REJECT_ISOLATED === "1") {
+        write({ jsonrpc: "2.0", id: msg.id, error: { code: -32600, message: "isolatedDynamicTools is not supported by this Codex build" } })
+        return
+      }
       if (p.isolatedDynamicTools !== true || !Array.isArray(p.environments) || p.environments.length !== 0) {
         write({ jsonrpc: "2.0", id: msg.id, error: { code: -32600, message: "isolated dynamic tools require explicit isolation" } })
         return
@@ -1200,6 +1214,27 @@ process.exit(1)
     "model filters preserve requested order",
   )
 
+  const allExcludeFilter = await runGateway([
+    "--provider",
+    "all",
+    "--exclude-providers",
+    "lmstudio,anthropic",
+    "--list-models",
+  ])
+  assert.equal(allExcludeFilter.status, 0, `all --exclude-providers failed: ${allExcludeFilter.stderr}`)
+  assert.match(allExcludeFilter.stdout, /acme\/coder/)
+  assert.match(allExcludeFilter.stdout, /opencode-go\/deepseek-v4\.1-flash/)
+  assert.doesNotMatch(allExcludeFilter.stdout, /lmstudio\/local-model/)
+  assert.doesNotMatch(allExcludeFilter.stdout, /anthropic\/claude-test/)
+
+  const limitedListing = await runGateway(["--provider", "all", "--max-models", "2", "--list-models"])
+  assert.equal(limitedListing.status, 0, `all --max-models failed: ${limitedListing.stderr}`)
+  const limitedRows = limitedListing.stdout
+    .split(/\r?\n/)
+    .filter((line) => line.includes("\t") && !line.startsWith("Providers:"))
+  assert.equal(limitedRows.length, 2, "--max-models limits the exposed catalog")
+  assert.match(limitedListing.stdout, /raise --max-models to include them/)
+
   const singleGeneric = await runGateway(["--provider", "lmstudio", "--list-models"])
   assert.equal(singleGeneric.status, 0, `single generic provider failed: ${singleGeneric.stderr}`)
   assert.match(singleGeneric.stdout, /lmstudio\/local-model/)
@@ -1243,6 +1278,20 @@ process.exit(1)
     [...allState.providers].sort(),
     ["acme", "anthropic", "claude-agent", "google", "lmstudio", "opencode-go"],
   )
+  // ATOOL_OPENCODE_GATEWAY_DEFAULT_MODEL selects the preferred default model.
+  const defaultConfigFile = path.join(work, "default-model-config.json")
+  fs.writeFileSync(defaultConfigFile, `${JSON.stringify(originalConfig, null, 2)}\n`, "utf8")
+  const defaultConfigure = await runGateway(
+    ["--provider", "all", "--configure-only", "--port", String(configuredPort)],
+    gatewayEnv({
+      ATOOL_ANTIGRAVITY_CONFIG: defaultConfigFile,
+      ATOOL_OPENCODE_GATEWAY_STATE: path.join(work, "default-model-state.json"),
+      ATOOL_OPENCODE_GATEWAY_DEFAULT_MODEL: "lmstudio/local-model",
+    }),
+  )
+  assert.equal(defaultConfigure.status, 0, `default model env configure failed: ${defaultConfigure.stderr}`)
+  assert.equal(JSON.parse(fs.readFileSync(defaultConfigFile, "utf8")).models.defaultModelId, "lmstudio/local-model")
+
   const allRemoved = await runGateway(["--remove-antigravity-config"], allConfigureEnv)
   assert.equal(allRemoved.status, 0, `all remove config failed: ${allRemoved.stderr}`)
 
@@ -1300,6 +1349,7 @@ process.exit(1)
   assert.deepEqual(toggleState.disabledProviders, [])
   const statusAfterEnable = await runGateway(["--providers-status"], toggleEnv)
   assert.match(statusAfterEnable.stdout, /\[enabled\] LM Studio \(lmstudio\): 1 compatible model/)
+  assert.match(statusAfterEnable.stdout, /harness=host/, "providers-status reports harness ownership")
 
   // Run --provider all on an ephemeral port and exercise every adapter.
   const allServerEnv = gatewayEnv({
@@ -1336,6 +1386,9 @@ process.exit(1)
       [...healthBody.providers].sort(),
       ["acme", "anthropic", "claude-agent", "google", "lmstudio", "opencode-go"],
     )
+    assert.ok(healthBody.harnessOwners.includes("host"), "authenticated health reports harness owners")
+    assert.ok(healthBody.connectionModes.includes("gateway-proxy"))
+    assert.ok(healthBody.connectionModes.includes("model-only-bridge"))
     const modelsResponse = await fetch(`${baseUrl}/v1/models`, {
       headers: { Authorization: authHeaders.Authorization },
     })
@@ -1355,7 +1408,16 @@ process.exit(1)
     )
     assert.equal(modelsBody.has_more, false)
     assert.equal(modelsBody.first_id, "opencode-go/deepseek-v4.1-flash")
-    assert.equal(modelsBody.data.find((model) => model.id === "claude-agent/opus").display_name, "Claude Agent · Claude Opus 5.6")
+    const claudeAgentModel = modelsBody.data.find((model) => model.id === "claude-agent/opus")
+    assert.equal(claudeAgentModel.display_name, "Claude Agent · Claude Opus 5.6")
+    assert.equal(claudeAgentModel.atool_harness.owner, "host")
+    assert.equal(claudeAgentModel.atool_harness.mode, "model-only-bridge")
+    assert.equal(claudeAgentModel.atool_harness.toolsPreserved, true)
+    assert.equal(claudeAgentModel.atool_capabilities.tools, true)
+    const lmstudioModel = modelsBody.data.find((model) => model.id === "lmstudio/local-model")
+    assert.equal(lmstudioModel.atool_harness.owner, "host")
+    assert.equal(lmstudioModel.atool_harness.mode, "gateway-proxy")
+    assert.equal(lmstudioModel.atool_capabilities.images, true)
 
     const claudeAgentResponse = await fetch(`${baseUrl}/v1/chat/completions`, {
       method: "POST",
@@ -1943,6 +2005,19 @@ process.exit(1)
   assert.equal(directReport.antigravity.mode, "direct-remote")
   assert.equal(directReport.antigravity.sessionHeader, true)
   assert.equal(directReport.directions["OpenCode models in Antigravity"].direct, true)
+  assert.equal(directReport.directions["OpenCode models in Antigravity"].harness.owner, "host")
+  assert.equal(directReport.directions["OpenCode models in Antigravity"].harness.mode, "direct-native")
+  assert.equal(directReport.directions["OpenCode models in Antigravity"].harness.toolsPreserved, true)
+  assert.equal(directReport.harness["antigravity-acp"].owner, "antigravity")
+  assert.equal(directReport.harness["antigravity-acp"].toolsPreserved, false)
+  assert.equal(directReport.harness["antigravity-model-only"].owner, "host")
+  assert.equal(directReport.harness["antigravity-model-only"].toolsPreserved, true)
+  assert.equal(directReport.harness["codex-app-server-bridge"].toolsPreserved, true)
+  assert.equal(directReport.harness["opencode-acp-and-delegation"].owner, "opencode")
+  const directDoctorText = await runGateway(["--doctor"], directDoctorEnv)
+  assert.equal(directDoctorText.status, 0)
+  assert.match(directDoctorText.stdout, /Harness ownership by connection type:/)
+  assert.match(directDoctorText.stdout, /harness=host mode=direct-native/)
   const directRemoved = await runGateway(["--remove-antigravity-config"], directDoctorEnv)
   assert.equal(directRemoved.status, 0, `direct remove failed: ${directRemoved.stderr}`)
   const directAfterRemove = JSON.parse(fs.readFileSync(directConfigFile, "utf8"))
@@ -1967,11 +2042,74 @@ process.exit(1)
   assert.deepEqual(await directRun("--models", "opencode-go/big-pickle,deepseek-v4.1-flash"), ["big-pickle", "deepseek-v4.1-flash"])
   assert.equal((await runGateway(["--remove-antigravity-config"], directEnv)).status, 0)
   assert.deepEqual(await directRun(), ["big-pickle", "deepseek-v4.1-flash"], "the direct selection survives switching to Google and back")
+
+  // Phase 2: generic OpenCode providers with public compatible endpoints work directly too.
+  const acmeConfigFile = path.join(work, "acme-direct-config.json")
+  const acmeStateFile = path.join(work, "acme-direct-state.json")
+  fs.writeFileSync(acmeConfigFile, `${JSON.stringify({ keep: "acme" }, null, 2)}\n`, "utf8")
+  const acmeDirectEnv = gatewayEnv({
+    ATOOL_ANTIGRAVITY_CONFIG: acmeConfigFile,
+    ATOOL_OPENCODE_GATEWAY_STATE: acmeStateFile,
+    ATOOL_DIRECT_NO_USER_ENV: "1",
+    ACME_API_KEY: "acme-secret",
+  })
+  const acmeDirect = await runGateway(["--direct-antigravity", "--provider", "acme"], acmeDirectEnv)
+  assert.equal(acmeDirect.status, 0, `generic direct-antigravity failed: ${acmeDirect.stderr}`)
+  assert.match(acmeDirect.stdout, /Acme \(acme\)/)
+  const acmeWritten = JSON.parse(fs.readFileSync(acmeConfigFile, "utf8"))
+  assert.equal(acmeWritten.gateway.url, `${mockBase}/acme`)
+  assert.equal(acmeWritten.gateway.apiKey, "acme-secret")
+  assert.equal(acmeWritten.gateway.wireProtocol, "openai")
+  assert.equal(acmeWritten.gateway.customHeaders["X-Acme"], "yes", "custom provider headers are preserved")
+  assert.deepEqual(acmeWritten.models.list.map((model) => model.modelId), ["coder"])
+  assert.equal(acmeWritten.models.defaultModelId, "coder")
+  assert.equal((await runGateway(["--remove-antigravity-config"], acmeDirectEnv)).status, 0)
+  assert.equal(JSON.parse(fs.readFileSync(acmeConfigFile, "utf8")).keep, "acme")
+
+  const genericClaudeSettings = path.join(work, "generic-claude-settings.json")
+  fs.writeFileSync(genericClaudeSettings, `${JSON.stringify({ theme: "dark" }, null, 2)}\n`, "utf8")
+  const genericClaudeEnv = gatewayEnv({
+    ATOOL_CLAUDE_SETTINGS: genericClaudeSettings,
+    ATOOL_OPENCODE_GATEWAY_STATE: path.join(work, "generic-claude-state.json"),
+    ATOOL_DIRECT_NO_USER_ENV: "1",
+    ACME_API_KEY: "acme-secret",
+  })
+  const genericClaude = await runGateway(["--direct-claude", "--provider", "anthropic"], genericClaudeEnv)
+  assert.equal(genericClaude.status, 0, `generic direct-claude failed: ${genericClaude.stderr}`)
+  assert.match(genericClaude.stdout, /Anthropic \(anthropic\)/)
+  const genericClaudeWritten = JSON.parse(fs.readFileSync(genericClaudeSettings, "utf8"))
+  assert.equal(genericClaudeWritten.env.ANTHROPIC_BASE_URL, `${mockBase}/anthropic`)
+  assert.equal(genericClaudeWritten.env.ANTHROPIC_AUTH_TOKEN, "anthropic-secret")
+  assert.equal(genericClaudeWritten.env.ANTHROPIC_MODEL, "claude-test")
+  assert.equal((await runGateway(["--remove-direct-claude"], genericClaudeEnv)).status, 0)
+  assert.deepEqual(JSON.parse(fs.readFileSync(genericClaudeSettings, "utf8")), { theme: "dark" })
+  const wrongClaudeProtocol = await runGateway(["--direct-claude", "--provider", "acme"], genericClaudeEnv)
+  assert.equal(wrongClaudeProtocol.status, 1)
+  assert.match(wrongClaudeProtocol.stderr, /Anthropic Messages|Anthropic-compatible endpoint/)
+  const wrongAgyProtocol = await runGateway(["--direct-antigravity", "--provider", "anthropic"], {
+    ...acmeDirectEnv,
+    ATOOL_ANTIGRAVITY_CONFIG: path.join(work, "wrong-agy-protocol-config.json"),
+  })
+  assert.equal(wrongAgyProtocol.status, 1)
+  assert.match(wrongAgyProtocol.stderr, /cannot be used directly by Antigravity|local gateway/)
+  const wrongCodexProtocol = await runGateway(["--direct-codex", "--provider", "acme"], gatewayEnv({
+    CODEX_HOME: path.join(work, "wrong-codex-home"),
+    ATOOL_OPENCODE_GATEWAY_STATE: path.join(work, "wrong-codex-state.json"),
+    ACME_API_KEY: "acme-secret",
+  }))
+  assert.equal(wrongCodexProtocol.status, 1)
+  assert.match(wrongCodexProtocol.stderr, /Responses endpoint|local gateway/)
+
   const directModels = JSON.parse((await runGateway(["--direct-models", "--json"], directEnv)).stdout)
   assert.equal(directModels.limit, 32)
   const directGo = directModels.providers.find((provider) => provider.id === "opencode-go")
   assert.equal(directGo.models.length, 4)
   assert.deepEqual([...directGo.selection].sort(), ["big-pickle", "deepseek-v4.1-flash"])
+  const directAcme = directModels.providers.find((provider) => provider.id === "acme")
+  assert.equal(directAcme.direct, true, "direct-models lists configured generic providers")
+  assert.equal(directAcme.protocol, "openai-chat")
+  assert.equal(directAcme.endpoint, `${mockBase}/acme`)
+  assert.deepEqual(directAcme.models.map((model) => model.id), ["coder"])
   assert.equal((await directRun("--models", "all")).length, 4, "all resets the direct selection")
   assert.equal((await directRun()).length, 4)
   // A direct config ATool wrote for another provider is replaced; a foreign one is not.
@@ -2023,6 +2161,9 @@ process.exit(1)
   assert.equal(claudeReport.claudeCode.mode, "direct-remote")
   assert.equal(claudeReport.claudeCode.sessionHeader, true)
   assert.equal(claudeReport.directions["OpenCode models in Claude Code"].direct, true)
+  assert.equal(claudeReport.directions["OpenCode models in Claude Code"].harness.owner, "host")
+  assert.equal(claudeReport.directions["OpenCode models in Claude Code"].harness.mode, "direct-native")
+  assert.equal(claudeReport.directions["OpenCode models in Claude Code"].harness.toolsPreserved, true)
   const claudeRemoved = await runGateway(["--remove-direct-claude"], claudeDirectEnv)
   assert.equal(claudeRemoved.status, 0, `--remove-direct-claude failed: ${claudeRemoved.stderr}`)
   const claudeRestored = JSON.parse(fs.readFileSync(claudeSettingsFile, "utf8"))
@@ -2197,7 +2338,17 @@ req.end(JSON.stringify({ model: env.ANTHROPIC_MODEL, max_tokens: 16, messages: [
   assert.deepEqual(visibility.apps.codex.selection, ["google/*", "acme/coder"])
   assert.equal(visibility.apps.antigravity.selection, null, "other apps keep their own selection")
   assert.equal(visibility.apps.antigravity.limit, 32)
-  assert.equal(visibility.providers.find((provider) => provider.id === "claude-agent").textOnly, false)
+  const visibleClaude = visibility.providers.find((provider) => provider.id === "claude-agent")
+  assert.equal(visibleClaude.textOnly, false)
+  assert.deepEqual(visibleClaude.harnessOwners, ["host"])
+  assert.ok(visibleClaude.harnessModes.includes("model-only-bridge"))
+  const visibleClaudeModel = visibleClaude.models.find((model) => model.id === "claude-agent/opus")
+  assert.equal(visibleClaudeModel.harness.owner, "host")
+  assert.equal(visibleClaudeModel.harness.toolsPreserved, true)
+  assert.equal(visibleClaudeModel.capabilities.tools, true)
+  const visibleGo = visibility.providers.find((provider) => provider.id === "opencode-go")
+  assert.deepEqual(visibleGo.harnessOwners, ["host"])
+  assert.equal(visibleGo.models[0].harness.mode, "gateway-proxy")
   assert.equal(visibility.providers.find((provider) => provider.id === "acme").textOnly, false)
   const unknownSelection = await runGateway(["--app", "claude", "--select", "nope/x"], codexEnv)
   assert.equal(unknownSelection.status, 1)
@@ -2515,6 +2666,51 @@ req.end(JSON.stringify({ model: env.ANTHROPIC_MODEL, max_tokens: 16, messages: [
     await stopChild(codexServer)
   }
 
+  // Strict model-only: older Codex builds without isolated dynamic tools must fail
+  // clearly and never silently run Codex's own prompt/tools through `codex exec`.
+  const codexStrictStateFile = path.join(work, "codex-strict-state.json")
+  const codexStrictServer = spawn(
+    process.execPath,
+    [GATEWAY, "--provider", "codex", "--port", "0", "--host", "127.0.0.1"],
+    {
+      cwd: ROOT,
+      env: codexTestEnv({
+        FAKE_CODEX_REJECT_ISOLATED: "1",
+        ATOOL_OPENCODE_GATEWAY_STATE: codexStrictStateFile,
+        ATOOL_ANTIGRAVITY_CONFIG: path.join(work, "codex-strict-unused-config.json"),
+      }),
+      windowsHide: true,
+      stdio: ["ignore", "pipe", "pipe"],
+    },
+  )
+  try {
+    const started = await waitForOutput(codexStrictServer, /listening on (http:\/\/127\.0\.0\.1:(\d+))/)
+    const strictToken = JSON.parse(fs.readFileSync(codexStrictStateFile, "utf8")).token
+    const execBefore = readCodexLog().filter((entry) => entry.mode === "exec").length
+    const strictRes = await fetch(`${started.match[1]}/v1/chat/completions`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${strictToken}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: "codex/gpt-6-luna",
+        messages: [{ role: "user", content: "hello strict codex" }],
+        stream: false,
+      }),
+    })
+    assert.equal(strictRes.status, 502)
+    const strictBody = await strictRes.json()
+    assert.equal(strictBody.error.type, "upstream_error")
+    assert.match(strictBody.error.message, /isolatedDynamicTools/)
+    assert.match(strictBody.error.message, /model-only/)
+    assert.match(strictBody.error.message, /codex_delegate/)
+    assert.equal(
+      readCodexLog().filter((entry) => entry.mode === "exec").length,
+      execBefore,
+      "strict model-only never falls back to codex exec",
+    )
+  } finally {
+    await stopChild(codexStrictServer)
+  }
+
   // --configure-opencode-codex / --remove-opencode-codex: add, backup, restore.
   const openCodeConfigFile = path.join(work, "opencode-config.json")
   const openCodeStateFile = path.join(work, "opencode-codex-state.json")
@@ -2808,6 +3004,64 @@ rl.on("line", (line) => {
     const allWithAgy = await runGateway(["--provider", "all", "--include-antigravity", "--list-models"], agyAcpEnv)
     assert.equal(allWithAgy.status, 0, `--provider all --include-antigravity failed: ${allWithAgy.stderr}`)
     assert.match(allWithAgy.stdout, /antigravity\/gemini-4-neon/)
+    const agyVisibility = JSON.parse((await runGateway(["--visible-models", "--json"], agyAcpEnv)).stdout)
+    const agyProvider = agyVisibility.providers.find((provider) => provider.id === "antigravity")
+    assert.deepEqual(agyProvider.harnessOwners, ["antigravity"])
+    assert.equal(agyProvider.models[0].protocol, "antigravity-acp")
+    assert.equal(agyProvider.models[0].harness.mode, "delegated-harness")
+    assert.equal(agyProvider.models[0].harness.toolsPreserved, false)
+    assert.equal(agyProvider.models[0].harness.promptPreserved, false)
+
+    // --sync-antigravity-catalog discovers models through `agy acp` and writes the shared catalog.
+    const syncCatalogFile = path.join(work, "antigravity-sync-catalog.json")
+    const syncFakeScript = path.join(work, "fake-agy-sync.mjs")
+    fs.writeFileSync(
+      syncFakeScript,
+      `import readline from "node:readline"
+const write = (message) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\\n")
+readline.createInterface({ input: process.stdin }).on("line", (line) => {
+  const trimmed = line.trim()
+  if (!trimmed) return
+  const msg = JSON.parse(trimmed)
+  if (msg.id === undefined) return
+  if (msg.method === "initialize") return write({ id: msg.id, result: { protocolVersion: 1, agentCapabilities: {}, authMethods: [{ id: "oauth-personal" }] } })
+  if (msg.method === "authenticate") return write({ id: msg.id, result: { _meta: { antigravity: { tier: { name: "Smoke" } } } } })
+  if (msg.method === "session/new") return write({ id: msg.id, result: { sessionId: "sync-ses-1", configOptions: [{ id: "model", type: "select", currentValue: "gemini-sync-lab", options: [{ value: "gemini-sync-lab", name: "Gemini Sync Lab" }] }] } })
+  return write({ id: msg.id, result: {} })
+})
+`,
+      "utf8",
+    )
+    const syncBinary = path.join(work, process.platform === "win32" ? "fake-agy-sync.cmd" : "fake-agy-sync")
+    if (process.platform === "win32") {
+      fs.writeFileSync(syncBinary, `@echo off\r\n"${process.execPath}" "${syncFakeScript}" %*\r\n`, "utf8")
+    } else {
+      fs.writeFileSync(syncBinary, `#!/bin/sh\nexec "${process.execPath}" "${syncFakeScript}" "$@"\n`, "utf8")
+      fs.chmodSync(syncBinary, 0o755)
+    }
+    const syncEnv = gatewayEnv({
+      ATOOL_ANTIGRAVITY_MODEL_CATALOG: syncCatalogFile,
+      ATOOL_ANTIGRAVITY_ACP_BIN: syncBinary,
+      AGY_BIN: syncBinary,
+      ATOOL_ANTIGRAVITY_GOOGLE_DIR: path.join(work, "sync-google-dir"),
+      ATOOL_ANTIGRAVITY_CONFIG: path.join(work, "sync-empty-config.json"),
+      ATOOL_OPENCODE_GATEWAY_STATE: path.join(work, "sync-empty-state.json"),
+      ANTIGRAVITY_DISABLE_MODEL_METADATA: "1",
+    })
+    const syncedCatalog = await runGateway(["--sync-antigravity-catalog"], syncEnv)
+    assert.equal(syncedCatalog.status, 0, `--sync-antigravity-catalog failed: ${syncedCatalog.stderr}`)
+    assert.match(syncedCatalog.stdout, /Synced 1 Antigravity model\(s\)/)
+    const syncedFile = JSON.parse(fs.readFileSync(syncCatalogFile, "utf8"))
+    assert.ok(
+      JSON.stringify(syncedFile).includes("gemini-sync-lab"),
+      "synced catalog contains the model discovered through agy acp",
+    )
+    const syncMissing = await runGateway(
+      ["--sync-antigravity-catalog"],
+      { ...syncEnv, ATOOL_ANTIGRAVITY_ACP_BIN: path.join(work, "no-agy-binary"), AGY_BIN: path.join(work, "no-agy-binary") },
+    )
+    assert.equal(syncMissing.status, 1)
+    assert.match(syncMissing.stderr, /Antigravity CLI \(agy\) is not installed/)
 
     // A gateway started by hand lists antigravity/* in Antigravity only when asked to.
     const agySelfConfig = await runGateway(
@@ -2824,13 +3078,20 @@ rl.on("line", (line) => {
 
     const agyAcpServer = spawn(
       process.execPath,
-      [GATEWAY, "--provider", "antigravity", "--port", "0", "--host", "127.0.0.1"],
+      [GATEWAY, "--provider", "antigravity", "--antigravity-acp-mode", "plan", "--port", "0", "--host", "127.0.0.1"],
       { cwd: ROOT, env: agyAcpEnv, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] },
     )
     try {
       const started = await waitForOutput(agyAcpServer, /listening on (http:\/\/127\.0\.0\.1:(\d+))/)
       const acpBaseUrl = started.match[1]
       const acpToken = JSON.parse(fs.readFileSync(agyAcpStateFile, "utf8")).token
+      const acpModelsRes = await fetch(`${acpBaseUrl}/v1/models`, { headers: { Authorization: `Bearer ${acpToken}` } })
+      assert.equal(acpModelsRes.status, 200)
+      const acpModelsBody = await acpModelsRes.json()
+      assert.equal(acpModelsBody.data[0].atool_harness.owner, "antigravity")
+      assert.equal(acpModelsBody.data[0].atool_harness.mode, "delegated-harness")
+      assert.equal(acpModelsBody.data[0].atool_harness.promptPreserved, false)
+      assert.equal(acpModelsBody.data[0].atool_harness.toolsPreserved, false)
 
       // Claude Code /v1/messages over Antigravity ACP (strips <system-reminder>, applies effort=max -> xhigh).
       const ccAcpRes = await fetch(`${acpBaseUrl}/v1/messages`, {
@@ -2883,8 +3144,736 @@ rl.on("line", (line) => {
         acpMsgs.some((m) => m.method === "session/set_config_option" && m.params?.configId === "thought_level" && m.params?.value === "xhigh"),
         "ACP thought_level xhigh configured from effort/reasoning",
       )
+      assert.ok(
+        acpMsgs.some((m) => m.method === "session/set_mode" && m.params?.modeId === "plan"),
+        "--antigravity-acp-mode plan switches the agy ACP session to plan mode",
+      )
     } finally {
       await stopChild(agyAcpServer)
+    }
+  }
+
+  // Phase 1: Antigravity model-only (Cloud Code) keeps the calling harness prompt and tools.
+  {
+    const directCatalogFile = path.join(work, "antigravity-direct-catalog.json")
+    fs.writeFileSync(
+      directCatalogFile,
+      JSON.stringify({
+        version: 1,
+        models: [
+          {
+            id: "gemini-4-neon",
+            name: "Gemini Neon",
+            family: "gemini-4-neon",
+            protocolFamily: "gemini",
+            variants: ["low", "medium", "high", "xhigh"],
+            defaultVariant: "medium",
+            context: 1048576,
+            output: 65536,
+            inputModalities: ["text", "image", "pdf"],
+            supportsThinking: true,
+          },
+        ],
+      }),
+      "utf8",
+    )
+    const directRequests = []
+    const directServer = http.createServer(async (req, res) => {
+      let raw = ""
+      for await (const chunk of req) raw += chunk
+      let payload = {}
+      try {
+        payload = JSON.parse(raw)
+      } catch {}
+      directRequests.push({ headers: req.headers, body: payload, raw })
+      const request = payload?.request || {}
+      const contentsText = JSON.stringify(request.contents || [])
+      if (request?.systemInstruction?.parts?.[0]?.text?.includes("DIRECT_ERROR")) {
+        res.writeHead(400, { "content-type": "application/json" })
+        res.end(JSON.stringify({ error: { message: "request too large" } }))
+        return
+      }
+      res.writeHead(200, { "content-type": "text/event-stream; charset=utf-8" })
+      const send = (value) => res.write(`data: ${JSON.stringify(value)}\n\n`)
+      if (contentsText.includes("DIRECT_TOOL_ROUNDTRIP") && !contentsText.includes("functionResponse")) {
+        send({
+          candidates: [
+            {
+              content: {
+                role: "model",
+                parts: [
+                  { text: "DIRECT_THOUGHT", thought: true, thoughtSignature: "SIG_DIRECT" },
+                  { functionCall: { id: "call_direct_1", name: "read_file", args: { path: "a.txt" } } },
+                ],
+              },
+              finishReason: "STOP",
+            },
+          ],
+          usageMetadata: {
+            promptTokenCount: 21,
+            candidatesTokenCount: 8,
+            thoughtsTokenCount: 2,
+            totalTokenCount: 31,
+            cachedContentTokenCount: 4,
+          },
+        })
+      } else if (contentsText.includes("functionResponse")) {
+        send({
+          candidates: [{ content: { role: "model", parts: [{ text: "DIRECT_TOOL_DONE" }] }, finishReason: "STOP" }],
+          usageMetadata: {
+            promptTokenCount: 30,
+            candidatesTokenCount: 5,
+            totalTokenCount: 35,
+            cachedContentTokenCount: 10,
+          },
+        })
+      } else {
+        send({
+          candidates: [
+            {
+              content: {
+                role: "model",
+                parts: [
+                  { text: "DIRECT_THOUGHT", thought: true, thoughtSignature: "SIG_DIRECT" },
+                  { text: "DIRECT_OK" },
+                ],
+              },
+              finishReason: "STOP",
+            },
+          ],
+          usageMetadata: {
+            promptTokenCount: 11,
+            candidatesTokenCount: 5,
+            thoughtsTokenCount: 2,
+            totalTokenCount: 18,
+            cachedContentTokenCount: 3,
+          },
+        })
+      }
+      res.end()
+    })
+    await new Promise((resolve) => directServer.listen(0, "127.0.0.1", resolve))
+    const directUrl = `http://127.0.0.1:${directServer.address().port}/v1internal:streamGenerateContent?alt=sse`
+    const agyMarkerFile = path.join(work, "direct-agy-marker.log")
+    const fakeAgyForDirect = makeFakeBinary(
+      "fake-agy-direct",
+      (() => {
+        const script = path.join(work, "fake-agy-direct.mjs")
+        fs.writeFileSync(
+          script,
+          `import fs from "node:fs"
+fs.appendFileSync(${JSON.stringify(agyMarkerFile)}, JSON.stringify(process.argv.slice(2)) + "\\n")
+if (process.argv.includes("--version")) {
+  console.log("agy version 1.6.2")
+  process.exit(0)
+}
+process.exit(1)
+`,
+          "utf8",
+        )
+        return script
+      })(),
+    )
+    const directStateFile = path.join(work, "antigravity-direct-state.json")
+    const directEnv = gatewayEnv({
+      ATOOL_ANTIGRAVITY_MODEL_CATALOG: directCatalogFile,
+      ATOOL_ANTIGRAVITY_ACP_BIN: fakeAgyForDirect,
+      AGY_BIN: fakeAgyForDirect,
+      ATOOL_OPENCODE_GATEWAY_STATE: directStateFile,
+      ATOOL_ANTIGRAVITY_CONFIG: path.join(work, "direct-antigravity-config.json"),
+      ANTIGRAVITY_DIRECT_ENDPOINT: directUrl,
+      ANTIGRAVITY_ACCESS_TOKEN: "direct-test-token",
+      ANTIGRAVITY_PROVIDER_STATS_FILE: path.join(work, "direct-provider-stats.json"),
+    })
+    try {
+      const directListing = await runGateway(
+        ["--provider", "antigravity", "--antigravity-model-only", "--list-models"],
+        directEnv,
+      )
+      assert.equal(directListing.status, 0, `model-only list failed: ${directListing.stderr}`)
+      assert.match(directListing.stdout, /Antigravity \(model-only\)/)
+      assert.match(directListing.stdout, /antigravity-direct/)
+      assert.match(directListing.stdout, /antigravity\/gemini-4-neon/)
+      const directAllListing = await runGateway(
+        ["--provider", "all", "--include-antigravity", "--antigravity-model-only", "--list-models"],
+        directEnv,
+      )
+      assert.equal(directAllListing.status, 0, `model-only all list failed: ${directAllListing.stderr}`)
+      assert.match(directAllListing.stdout, /Antigravity \(model-only\)/)
+      const directVisibility = JSON.parse(
+        (await runGateway(["--antigravity-model-only", "--visible-models", "--json"], directEnv)).stdout,
+      )
+      const directProvider = directVisibility.providers.find((provider) => provider.id === "antigravity")
+      assert.deepEqual(directProvider.harnessOwners, ["host"])
+      assert.equal(directProvider.models[0].protocol, "antigravity-direct")
+      assert.equal(directProvider.models[0].harness.mode, "model-only-bridge")
+      assert.equal(directProvider.models[0].harness.toolsPreserved, true)
+
+      const directServerProcess = spawn(
+        process.execPath,
+        [GATEWAY, "--provider", "antigravity", "--antigravity-model-only", "--port", "0", "--host", "127.0.0.1"],
+        { cwd: ROOT, env: directEnv, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] },
+      )
+      try {
+        const started = await waitForOutput(directServerProcess, /listening on (http:\/\/127\.0\.0\.1:(\d+))/)
+        const directBase = started.match[1]
+        const directToken = JSON.parse(fs.readFileSync(directStateFile, "utf8")).token
+        const authHeaders = { Authorization: `Bearer ${directToken}`, "Content-Type": "application/json" }
+        const directModelsRes = await fetch(`${directBase}/v1/models`, { headers: { Authorization: authHeaders.Authorization } })
+        assert.equal(directModelsRes.status, 200)
+        const directModelsBody = await directModelsRes.json()
+        assert.equal(directModelsBody.data[0].atool_harness.owner, "host")
+        assert.equal(directModelsBody.data[0].atool_harness.mode, "model-only-bridge")
+        assert.equal(directModelsBody.data[0].atool_harness.toolsPreserved, true)
+        const directHealthRes = await fetch(`${directBase}/health`, { headers: { Authorization: authHeaders.Authorization } })
+        const directHealthBody = await directHealthRes.json()
+        assert.deepEqual(directHealthBody.harnessOwners, ["host"])
+        assert.ok(directHealthBody.connectionModes.includes("model-only-bridge"))
+
+        // Chat completions: host system prompt + tools reach Cloud Code; reasoning/usage return.
+        const chatRes = await fetch(`${directBase}/v1/chat/completions`, {
+          method: "POST",
+          headers: authHeaders,
+          body: JSON.stringify({
+            model: "antigravity/gemini-4-neon",
+            messages: [
+              { role: "system", content: "HOST_SYSTEM_PROMPT_DIRECT" },
+              { role: "developer", content: "HOST_DEVELOPER_DIRECT" },
+              {
+                role: "user",
+                content: [
+                  { type: "text", text: "hello direct model-only" },
+                  { type: "image_url", image_url: { url: "data:image/png;base64,iVBORw0KGgo=" } },
+                ],
+              },
+            ],
+            tools: [
+              {
+                type: "function",
+                function: {
+                  name: "read_file",
+                  description: "Read a host file",
+                  parameters: { type: "object", properties: { path: { type: "string" } }, required: ["path"] },
+                },
+              },
+            ],
+            tool_choice: "auto",
+            stream: false,
+          }),
+        })
+        assert.equal(chatRes.status, 200)
+        const chatBody = await chatRes.json()
+        assert.equal(chatBody.choices[0].message.content, "DIRECT_OK")
+        assert.equal(chatBody.choices[0].message.reasoning_content, "DIRECT_THOUGHT")
+        assert.equal(chatBody.usage.prompt_tokens, 11)
+        assert.equal(chatBody.usage.completion_tokens, 7)
+        assert.equal(chatBody.usage.total_tokens, 18)
+        assert.equal(chatBody.usage.prompt_tokens_details.cached_tokens, 3)
+        assert.equal(chatBody.usage.completion_tokens_details.reasoning_tokens, 2)
+        const directCall = directRequests.at(-1)
+        assert.equal(directCall.headers.authorization, "Bearer direct-test-token")
+        assert.match(directCall.body.request.systemInstruction.parts[0].text, /HOST_SYSTEM_PROMPT_DIRECT/)
+        assert.match(directCall.body.request.systemInstruction.parts[0].text, /HOST_DEVELOPER_DIRECT/)
+        assert.equal(directCall.body.request.tools[0].functionDeclarations[0].name, "read_file")
+        assert.match(JSON.stringify(directCall.body.request.contents), /hello direct model-only/)
+        assert.match(JSON.stringify(directCall.body.request.contents), /"inlineData":\{"mimeType":"image\/png","data":"iVBORw0KGgo="\}/)
+        assert.ok(directCall.body.request.tools[0].functionDeclarations[0].parameters?.properties?.path)
+
+        // Streaming chat completions still streams SSE and usage.
+        const streamRes = await fetch(`${directBase}/v1/chat/completions`, {
+          method: "POST",
+          headers: authHeaders,
+          body: JSON.stringify({
+            model: "antigravity/gemini-4-neon",
+            messages: [{ role: "user", content: "hello direct stream" }],
+            stream: true,
+          }),
+        })
+        assert.equal(streamRes.status, 200)
+        assert.match(streamRes.headers.get("content-type") || "", /text\/event-stream/)
+        const streamText = await streamRes.text()
+        assert.match(streamText, /DIRECT_OK/)
+        assert.match(streamText, /"reasoning_content":"DIRECT_THOUGHT"/)
+        assert.match(streamText, /"usage":\{"prompt_tokens":11/)
+        assert.match(streamText, /data: \[DONE\]/)
+
+        // Tool call round-trip: Cloud Code returns functionCall; host result comes back.
+        const toolStep1 = await fetch(`${directBase}/v1/chat/completions`, {
+          method: "POST",
+          headers: authHeaders,
+          body: JSON.stringify({
+            model: "antigravity/gemini-4-neon",
+            messages: [
+              { role: "system", content: "HOST_TOOL_SYSTEM" },
+              { role: "user", content: "DIRECT_TOOL_ROUNDTRIP" },
+            ],
+            tools: [
+              {
+                type: "function",
+                function: {
+                  name: "read_file",
+                  description: "Read a host file",
+                  parameters: { type: "object", properties: { path: { type: "string" } }, required: ["path"] },
+                },
+              },
+            ],
+            stream: false,
+          }),
+        })
+        assert.equal(toolStep1.status, 200)
+        const toolBody1 = await toolStep1.json()
+        assert.equal(toolBody1.choices[0].finish_reason, "tool_calls")
+        const toolCall = toolBody1.choices[0].message.tool_calls[0]
+        assert.equal(toolCall.id, "call_direct_1")
+        assert.equal(toolCall.function.name, "read_file")
+        assert.equal(toolCall.function.arguments, '{"path":"a.txt"}')
+        const toolStep2 = await fetch(`${directBase}/v1/chat/completions`, {
+          method: "POST",
+          headers: authHeaders,
+          body: JSON.stringify({
+            model: "antigravity/gemini-4-neon",
+            messages: [
+              { role: "system", content: "HOST_TOOL_SYSTEM" },
+              { role: "user", content: "DIRECT_TOOL_ROUNDTRIP" },
+              { role: "assistant", content: null, tool_calls: [toolCall] },
+              { role: "tool", tool_call_id: "call_direct_1", content: "file body direct" },
+            ],
+            tools: [
+              {
+                type: "function",
+                function: {
+                  name: "read_file",
+                  description: "Read a host file",
+                  parameters: { type: "object", properties: { path: { type: "string" } }, required: ["path"] },
+                },
+              },
+            ],
+            stream: false,
+          }),
+        })
+        assert.equal(toolStep2.status, 200)
+        const toolBody2 = await toolStep2.json()
+        assert.equal(toolBody2.choices[0].finish_reason, "stop")
+        assert.equal(toolBody2.choices[0].message.content, "DIRECT_TOOL_DONE")
+        const toolRequest2 = JSON.stringify(directRequests.at(-1).body.request.contents)
+        assert.match(toolRequest2, /functionResponse/)
+        assert.match(toolRequest2, /"name":"read_file"/)
+        assert.match(toolRequest2, /file body direct/)
+
+        // Claude Code /v1/messages keeps Claude Code system prompt and tools.
+        const claudeRes = await fetch(`${directBase}/v1/messages`, {
+          method: "POST",
+          headers: {
+            "x-api-key": directToken,
+            "anthropic-version": "2023-06-01",
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            model: "antigravity/gemini-4-neon",
+            max_tokens: 256,
+            system: "CLAUDE_DIRECT_SYSTEM",
+            messages: [{ role: "user", content: [{ type: "text", text: "hello Claude direct" }] }],
+            tools: [
+              {
+                name: "claude_read",
+                description: "Claude tool",
+                input_schema: { type: "object", properties: { path: { type: "string" } }, required: ["path"] },
+              },
+            ],
+          }),
+        })
+        assert.equal(claudeRes.status, 200)
+        const claudeJson = await claudeRes.json()
+        assert.equal(claudeJson.content[0].text, "DIRECT_OK")
+        const claudeCall = directRequests.at(-1).body.request
+        assert.match(claudeCall.systemInstruction.parts[0].text, /CLAUDE_DIRECT_SYSTEM/)
+        assert.equal(claudeCall.tools[0].functionDeclarations[0].name, "claude_read")
+
+        // Codex /v1/responses keeps Codex instructions and tools.
+        const codexRes = await fetch(`${directBase}/v1/responses`, {
+          method: "POST",
+          headers: authHeaders,
+          body: JSON.stringify({
+            model: "antigravity/gemini-4-neon",
+            instructions: "CODEX_DIRECT_SYSTEM",
+            input: [{ type: "message", role: "user", content: [{ type: "input_text", text: "hello Codex direct" }] }],
+            tools: [
+              {
+                type: "function",
+                name: "codex_read",
+                description: "Codex tool",
+                parameters: { type: "object", properties: { path: { type: "string" } }, required: ["path"] },
+              },
+            ],
+          }),
+        })
+        assert.equal(codexRes.status, 200)
+        const codexJson = await codexRes.json()
+        assert.equal(codexJson.output[0].content[0].text, "DIRECT_OK")
+        const codexCall = directRequests.at(-1).body.request
+        assert.match(codexCall.systemInstruction.parts[0].text, /CODEX_DIRECT_SYSTEM/)
+        assert.equal(codexCall.tools[0].functionDeclarations[0].name, "codex_read")
+
+        // Typed payload-too-large failure maps to 413 instead of a fake finish.
+        const errorRes = await fetch(`${directBase}/v1/chat/completions`, {
+          method: "POST",
+          headers: authHeaders,
+          body: JSON.stringify({
+            model: "antigravity/gemini-4-neon",
+            messages: [{ role: "system", content: "DIRECT_ERROR" }, { role: "user", content: "fail" }],
+            stream: false,
+          }),
+        })
+        assert.equal(errorRes.status, 413)
+        const errorJson = await errorRes.json()
+        assert.equal(errorJson.error.type, "request_too_large")
+
+        // The model-only transport never starts agy acp; only version probing may run.
+        const marker = fs.existsSync(agyMarkerFile) ? fs.readFileSync(agyMarkerFile, "utf8") : ""
+        assert.equal(/"acp"/.test(marker), false, "antigravity-direct does not spawn agy acp")
+      } finally {
+        await stopChild(directServerProcess)
+      }
+    } finally {
+      await new Promise((resolve) => directServer.close(resolve))
+    }
+  }
+
+  // Phase 4: local provider sources without the OpenCode service, metadata-only
+  // catalog snapshot fallback, and official `opencode acp` transport (no plugin).
+  {
+    const startServer = async (args, env, stateFile) => {
+      const child = spawn(process.execPath, [GATEWAY, ...args], {
+        cwd: ROOT,
+        env,
+        windowsHide: true,
+        stdio: ["ignore", "pipe", "pipe"],
+      })
+      const started = await waitForOutput(child, /listening on (http:\/\/127\.0\.0\.1:(\d+))/)
+      const token = JSON.parse(fs.readFileSync(stateFile, "utf8")).token
+      return { child, baseUrl: started.match[1], token }
+    }
+
+    // A. Local opencode.jsonc providers work with no service descriptor at all.
+    const localConfigFile = path.join(work, "local-fallback-opencode.jsonc")
+    fs.writeFileSync(
+      localConfigFile,
+      `{
+  // Local provider config parsed without the OpenCode service
+  "providers": {
+    "acme": {
+      "name": "Acme Local",
+      "package": "@opencode/ai/providers/openai-compatible",
+      "env": ["ACME_API_KEY"],
+      "settings": { "baseURL": "${mockBase}/acme/v1", "apiKey": "{env:ACME_API_KEY}" },
+      "headers": { "X-Acme": "yes" },
+      "body": { "metadata": { "source": "acme-test" } },
+      "models": {
+        "coder": {
+          "modelID": "upstream-coder",
+          "name": "Acme Coder",
+          "limit": { "context": 50000, "output": 4000 },
+          "capabilities": { "tools": true, "input": ["text"], "output": ["text"] },
+        },
+      },
+    },
+    "remote": {
+      "name": "Remote Missing Key",
+      "package": "@opencode/ai/providers/openai-compatible",
+      "env": ["REMOTE_API_KEY"],
+      "settings": { "baseURL": "https://api.remote.invalid/v1" },
+      "models": {
+        "r1": { "name": "Remote One" },
+      },
+    },
+  },
+}
+`,
+      "utf8",
+    )
+    const localEnv = gatewayEnv({
+      ATOOL_OPENCODE_SERVICE_FILE: path.join(work, "missing-service.json"),
+      ATOOL_OPENCODE_CONFIG: localConfigFile,
+      ATOOL_OPENCODE_GATEWAY_STATE: path.join(work, "local-fallback-state.json"),
+      ATOOL_OPENCODE_GATEWAY_CATALOG: path.join(work, "local-fallback-catalog.json"),
+      ATOOL_ANTIGRAVITY_CONFIG: path.join(work, "local-fallback-antigravity.json"),
+      ATOOL_DIRECT_NO_USER_ENV: "1",
+    })
+    const localListing = await runGateway(["--provider", "acme", "--list-models"], localEnv)
+    assert.equal(localListing.status, 0, `local-config list failed: ${localListing.stderr}`)
+    assert.match(localListing.stdout, /acme\/coder/)
+    assert.match(localListing.stdout, /openai-chat/)
+    const localAllListing = await runGateway(["--provider", "all", "--list-models"], localEnv)
+    assert.equal(localAllListing.status, 0, `local-config all list failed: ${localAllListing.stderr}`)
+    assert.match(localAllListing.stdout, /acme\/coder/)
+    assert.match(
+      localAllListing.stdout,
+      /Skipped remote: missing credentials \(set REMOTE_API_KEY or connect the provider in OpenCode\)/,
+      "missing credential diagnostics name the env variable",
+    )
+    const localDirectModels = JSON.parse((await runGateway(["--direct-models", "--json"], localEnv)).stdout)
+    const localAcmeDirect = localDirectModels.providers.find((provider) => provider.id === "acme")
+    assert.equal(localAcmeDirect.direct, true, "generic provider direct mode works from local config")
+    assert.equal(localAcmeDirect.endpoint, `${mockBase}/acme`)
+    assert.deepEqual(localAcmeDirect.models.map((model) => model.id), ["coder"])
+    const localDoctor = await runGateway(["--doctor", "--json"], localEnv)
+    assert.equal(localDoctor.status, 0, `doctor without service failed: ${localDoctor.stderr}`)
+    const localDoctorReport = JSON.parse(localDoctor.stdout)
+    assert.equal(localDoctorReport.openCode.available, false)
+    assert.match(localDoctorReport.openCode.error, /Could not read the local OpenCode service descriptor/)
+    assert.equal(localDoctorReport.localCatalog.source, "local-config")
+    assert.equal(localDoctorReport.localCatalog.configExists, true)
+    assert.equal(localDoctorReport.localCatalog.configFile, localConfigFile)
+    assert.equal(localDoctorReport.localCatalog.configProviders, 2)
+    assert.equal(localDoctorReport.localCatalog.configModels, 2)
+    assert.equal(localDoctorReport.localCatalog.configError, undefined)
+    assert.equal(localDoctorReport.localCatalog.snapshotValid, false)
+
+    // Invalid local config is reported clearly in commands and doctor.
+    const badLocalConfig = path.join(work, "bad-opencode.jsonc")
+    fs.writeFileSync(badLocalConfig, "{ providers: { acme: { settings: { baseURL: } } }\n", "utf8")
+    const badLocalEnv = {
+      ...localEnv,
+      ATOOL_OPENCODE_CONFIG: badLocalConfig,
+      ATOOL_OPENCODE_GATEWAY_STATE: path.join(work, "bad-local-state.json"),
+      ATOOL_OPENCODE_GATEWAY_CATALOG: path.join(work, "missing-bad-catalog.json"),
+    }
+    const badLocalList = await runGateway(["--provider", "all", "--list-models"], badLocalEnv)
+    assert.equal(badLocalList.status, 1)
+    assert.match(badLocalList.stderr, /Could not parse .*bad-opencode\.jsonc/)
+    const badLocalDoctor = JSON.parse((await runGateway(["--doctor", "--json"], badLocalEnv)).stdout)
+    assert.match(badLocalDoctor.localCatalog.configError, /Could not parse/)
+
+    const localDirectAgyConfig = path.join(work, "local-direct-antigravity.json")
+    fs.writeFileSync(localDirectAgyConfig, `${JSON.stringify({ keep: true }, null, 2)}\n`, "utf8")
+    const localDirectEnv = {
+      ...localEnv,
+      ATOOL_OPENCODE_GATEWAY_STATE: path.join(work, "local-direct-state.json"),
+      ATOOL_ANTIGRAVITY_CONFIG: localDirectAgyConfig,
+    }
+    const localDirectAgy = await runGateway(["--direct-antigravity", "--provider", "acme"], localDirectEnv)
+    assert.equal(localDirectAgy.status, 0, `local direct-antigravity failed: ${localDirectAgy.stderr}`)
+    const localDirectAgyWritten = JSON.parse(fs.readFileSync(localDirectAgyConfig, "utf8"))
+    assert.equal(localDirectAgyWritten.gateway.url, `${mockBase}/acme`)
+    assert.equal(localDirectAgyWritten.gateway.customHeaders["X-Acme"], "yes")
+    assert.deepEqual(localDirectAgyWritten.models.list.map((model) => model.modelId), ["coder"])
+    assert.equal((await runGateway(["--remove-antigravity-config"], localDirectEnv)).status, 0)
+    assert.equal(JSON.parse(fs.readFileSync(localDirectAgyConfig, "utf8")).keep, true)
+
+    const localServerState = path.join(work, "local-server-state.json")
+    const localServerEnv = { ...localEnv, ATOOL_OPENCODE_GATEWAY_STATE: localServerState }
+    const localServer = await startServer(["--provider", "acme", "--port", "0", "--host", "127.0.0.1"], localServerEnv, localServerState)
+    try {
+      const localChat = await fetch(`${localServer.baseUrl}/v1/chat/completions`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${localServer.token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ model: "acme/coder", messages: [{ role: "user", content: "hello local" }], stream: false }),
+      })
+      assert.equal(localChat.status, 200)
+      assert.equal((await localChat.json()).choices[0].message.content, "ACME_OK")
+      const localUpstream = adapterRequests.filter((entry) => entry.kind === "acme").at(-1)
+      assert.equal(localUpstream.body.model, "upstream-coder", "local modelID is sent upstream")
+      assert.equal(localUpstream.headers["x-acme"], "yes")
+
+      // Hot reload: editing opencode.jsonc (JSON5-style syntax) updates the running gateway.
+      fs.writeFileSync(
+        localConfigFile,
+        `{
+  // Updated live without restarting the gateway
+  providers: {
+    acme: {
+      name: 'Acme Local',
+      package: '@opencode/ai/providers/openai-compatible',
+      env: ['ACME_API_KEY'],
+      settings: { baseURL: '${mockBase}/acme/v1', apiKey: '{env:ACME_API_KEY}' },
+      headers: { 'X-Acme': 'yes' },
+      body: { metadata: { source: 'acme-test' } },
+      models: {
+        coder: { modelID: 'upstream-coder', name: 'Acme Coder', limit: { context: 50000, output: 4000 } },
+        coder2: { modelID: 'upstream-coder', name: 'Acme Coder 2', limit: { context: 60000, output: 5000 } },
+      },
+    },
+  },
+}
+`,
+        "utf8",
+      )
+      const hotChat = await fetch(`${localServer.baseUrl}/v1/chat/completions`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${localServer.token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ model: "acme/coder2", messages: [{ role: "user", content: "hello hot reload" }], stream: false }),
+      })
+      assert.equal(hotChat.status, 200, await hotChat.clone().text())
+      assert.equal((await hotChat.json()).choices[0].message.content, "ACME_OK")
+      const hotModels = await fetch(`${localServer.baseUrl}/v1/models`, {
+        headers: { Authorization: `Bearer ${localServer.token}` },
+      })
+      const hotModelIds = (await hotModels.json()).data.map((model) => model.id)
+      assert.ok(hotModelIds.includes("acme/coder2"), "hot reloaded local config model is visible")
+      assert.equal(hotModelIds.includes("acme/coder"), true)
+    } finally {
+      await stopChild(localServer.child)
+    }
+
+    // B. A metadata-only snapshot lets the gateway restart with OpenCode closed.
+    const snapshotFile = path.join(work, "service-catalog-snapshot.json")
+    const snapshotState = path.join(work, "snapshot-warm-state.json")
+    const snapshotWarmEnv = gatewayEnv({
+      ATOOL_OPENCODE_GATEWAY_STATE: snapshotState,
+      ATOOL_OPENCODE_GATEWAY_CATALOG: snapshotFile,
+    })
+    const snapshotWarm = await runGateway(["--provider", "all", "--list-models"], snapshotWarmEnv)
+    assert.equal(snapshotWarm.status, 0, `snapshot warm list failed: ${snapshotWarm.stderr}`)
+    assert.equal(fs.existsSync(snapshotFile), true, "service discovery writes a catalog snapshot")
+    const snapshotText = fs.readFileSync(snapshotFile, "utf8")
+    for (const secret of [upstreamToken, "anthropic-secret", "google-secret", "acme-secret", servicePassword]) {
+      assert.equal(snapshotText.includes(secret), false, `catalog snapshot never stores secret ${secret.slice(0, 6)}...`)
+    }
+    const snapshotFallbackState = path.join(work, "snapshot-fallback-state.json")
+    const snapshotFallbackEnv = gatewayEnv({
+      ATOOL_OPENCODE_SERVICE_FILE: path.join(work, "missing-snapshot-service.json"),
+      ATOOL_OPENCODE_CONFIG: path.join(work, "missing-opencode-config.json"),
+      ATOOL_OPENCODE_GATEWAY_STATE: snapshotFallbackState,
+      ATOOL_OPENCODE_GATEWAY_CATALOG: snapshotFile,
+      ATOOL_ANTIGRAVITY_CONFIG: path.join(work, "snapshot-fallback-antigravity.json"),
+      ATOOL_DIRECT_NO_USER_ENV: "1",
+      OPENCODE_GO_API_KEY: upstreamToken,
+    })
+    const snapshotList = await runGateway(["--provider", "all", "--list-models"], snapshotFallbackEnv)
+    assert.equal(snapshotList.status, 0, `snapshot fallback list failed: ${snapshotList.stderr}`)
+    assert.match(snapshotList.stdout, /opencode-go\/deepseek-v4\.1-flash/)
+    assert.match(snapshotList.stdout, /lmstudio\/local-model/)
+    assert.match(snapshotList.stdout, /acme\/coder/)
+    const snapshotServer = await startServer(
+      ["--provider", "all", "--port", "0", "--host", "127.0.0.1"],
+      snapshotFallbackEnv,
+      snapshotFallbackState,
+    )
+    try {
+      const snapshotChat = await fetch(`${snapshotServer.baseUrl}/v1/chat/completions`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${snapshotServer.token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ model: "acme/coder", messages: [{ role: "user", content: "hello snapshot" }], stream: false }),
+      })
+      assert.equal(snapshotChat.status, 200)
+      assert.equal((await snapshotChat.json()).choices[0].message.content, "ACME_OK")
+      const snapshotGo = await fetch(`${snapshotServer.baseUrl}/v1/chat/completions`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${snapshotServer.token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: "opencode-go/deepseek-v4.1-flash",
+          messages: [{ role: "user", content: "hello snapshot go" }],
+          stream: false,
+        }),
+      })
+      assert.equal(snapshotGo.status, 200)
+      assert.equal((await snapshotGo.json()).choices[0].message.content, "NONSTREAM_OK")
+    } finally {
+      await stopChild(snapshotServer.child)
+    }
+    // Stale snapshots are reported by doctor without blocking startup.
+    const staleSnapshot = JSON.parse(fs.readFileSync(snapshotFile, "utf8"))
+    staleSnapshot.updatedAt = "2020-01-01T00:00:00.000Z"
+    fs.writeFileSync(snapshotFile, `${JSON.stringify(staleSnapshot, null, 2)}\n`, "utf8")
+    const staleDoctor = JSON.parse((await runGateway(["--doctor", "--json"], snapshotFallbackEnv)).stdout)
+    assert.equal(staleDoctor.localCatalog.source, "catalog-snapshot")
+    assert.equal(staleDoctor.localCatalog.snapshotValid, true)
+    assert.equal(staleDoctor.localCatalog.snapshotStale, true)
+    const staleDoctorText = await runGateway(["--doctor"], snapshotFallbackEnv)
+    assert.equal(staleDoctorText.status, 0, staleDoctorText.stderr)
+    assert.match(staleDoctorText.stdout, /Local catalog:/)
+    assert.match(staleDoctorText.stdout, /snapshot=.*valid=yes.*\(stale\)/)
+
+    // C. --opencode-acp serves session models through official OpenCode ACP (no ATool plugin RPC).
+    const fakeAcpLog = path.join(work, "fake-opencode-acp-log.jsonl")
+    const fakeAcpScript = path.join(work, "fake-opencode-acp.mjs")
+    fs.writeFileSync(
+      fakeAcpScript,
+      `import fs from "node:fs"
+import readline from "node:readline"
+const log = ${JSON.stringify(fakeAcpLog)}
+const write = (message) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\\n")
+let seq = 0
+readline.createInterface({ input: process.stdin }).on("line", (line) => {
+  const trimmed = line.trim()
+  if (!trimmed) return
+  let msg
+  try { msg = JSON.parse(trimmed) } catch { return }
+  fs.appendFileSync(log, trimmed + "\\n")
+  if (msg.id === undefined) return
+  if (msg.method === "initialize") return write({ id: msg.id, result: { protocolVersion: 1, agentCapabilities: { promptCapabilities: { embeddedContext: true } } } })
+  if (msg.method === "session/new") return write({ id: msg.id, result: { sessionId: "oc_acp_session_" + (++seq), configOptions: [{ id: "mode", type: "select", currentValue: "build", options: [{ value: "build" }, { value: "plan" }] }] } })
+  if (msg.method === "session/set_config_option" || msg.method === "session/set_mode" || msg.method === "session/close") return write({ id: msg.id, result: {} })
+  if (msg.method === "session/prompt") {
+    const sid = msg.params.sessionId
+    const promptText = (msg.params.prompt || []).map((block) => block.text || "").join("|")
+    write({ jsonrpc: "2.0", method: "session/update", params: { sessionId: sid, update: { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "OC_THOUGHT" } } } })
+    write({ jsonrpc: "2.0", method: "session/update", params: { sessionId: sid, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "OPENCODE_ACP_OK:" + promptText } } } })
+    return write({ id: msg.id, result: { stopReason: "end_turn", usage: { inputTokens: 12, outputTokens: 4, totalTokens: 16 } } })
+  }
+  write({ id: msg.id, result: {} })
+})
+`,
+      "utf8",
+    )
+    const fakeOpenCodeAcpBinary = makeFakeBinary("fake-opencode-acp", fakeAcpScript)
+    const acpState = path.join(work, "opencode-acp-state.json")
+    const acpEnv = gatewayEnv({
+      ATOOL_OPENCODE_BIN: fakeOpenCodeAcpBinary,
+      ATOOL_OPENCODE_GATEWAY_STATE: acpState,
+      FAKE_OPENCODE_ACP_LOG: fakeAcpLog,
+    })
+    const acpList = await runGateway(["--provider", "claude-agent", "--opencode-acp", "--list-models"], acpEnv)
+    assert.equal(acpList.status, 0, `opencode-acp list failed: ${acpList.stderr}`)
+    assert.match(acpList.stdout, /claude-agent\/opus/)
+    assert.match(acpList.stdout, /Claude Agent \(claude-agent, 1\/1 models, opencode-acp\)/)
+    const acpVisibility = JSON.parse(
+      (await runGateway(["--opencode-acp", "--visible-models", "--json"], acpEnv)).stdout,
+    )
+    const acpProvider = acpVisibility.providers.find((provider) => provider.id === "claude-agent")
+    assert.deepEqual(acpProvider.harnessOwners, ["opencode"])
+    assert.equal(acpProvider.models[0].protocol, "opencode-acp")
+    assert.equal(acpProvider.models[0].harness.mode, "delegated-harness")
+    assert.equal(acpProvider.models[0].harness.promptPreserved, false)
+    assert.equal(acpProvider.models[0].harness.toolsPreserved, false)
+
+    const acpServerState = path.join(work, "opencode-acp-server-state.json")
+    const acpServerEnv = { ...acpEnv, ATOOL_OPENCODE_GATEWAY_STATE: acpServerState }
+    const acpServer = await startServer(
+      ["--provider", "claude-agent", "--opencode-acp", "--port", "0", "--host", "127.0.0.1"],
+      acpServerEnv,
+      acpServerState,
+    )
+    try {
+      const rpcBeforeAcp = rpcCallCount
+      const acpChat = await fetch(`${acpServer.baseUrl}/v1/chat/completions`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${acpServer.token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: "claude-agent/opus",
+          messages: [{ role: "user", content: "hello from opencode acp" }],
+          stream: false,
+        }),
+      })
+      assert.equal(acpChat.status, 200)
+      const acpChatBody = await acpChat.json()
+      assert.equal(acpChatBody.choices[0].message.reasoning_content, "OC_THOUGHT")
+      assert.match(acpChatBody.choices[0].message.content, /^OPENCODE_ACP_OK:/)
+      assert.match(acpChatBody.choices[0].message.content, /hello from opencode acp/)
+      assert.equal(acpChatBody.usage.prompt_tokens, 12)
+      assert.equal(acpChatBody.usage.completion_tokens, 4)
+      assert.equal(rpcCallCount, rpcBeforeAcp, "OpenCode ACP does not call the ATool plugin RPC")
+      const acpLogLines = fs.readFileSync(fakeAcpLog, "utf8").trim().split(/\r?\n/).map((line) => JSON.parse(line))
+      assert.ok(
+        acpLogLines.some((message) => message.method === "session/set_config_option" && message.params?.configId === "model" && message.params?.value === "claude-agent/opus"),
+        "ACP selects the full OpenCode provider/model id",
+      )
+      assert.ok(
+        acpLogLines.some((message) => message.method === "session/prompt" && JSON.stringify(message.params).includes("hello from opencode acp")),
+        "ACP forwards the user message",
+      )
+    } finally {
+      await stopChild(acpServer.child)
     }
   }
 

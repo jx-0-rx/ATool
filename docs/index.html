@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>ATool — OpenCode, Claude Code, Codex and Antigravity share models and conversations · v0.6</title>
-  <meta name="description" content="ATool v0.6.5 connects OpenCode V2, Google Antigravity, Claude Code and Codex, plus Hermes Agent, OpenClaw and Pi: shared models and conversations, direct HTTPS without localhost or hybrid gateway for the agent apps, MCP delegation, /use in Claude and Antigravity, /atool-* commands, desktop apps and direct GitHub Releases installers. Explore the Visual Lab Beta with the official OpenCode UI and the real ATool plugin, guided walkthroughs, TUI simulator, delegation chain and install configurator.">
+  <meta name="description" content="ATool v0.6.7 connects OpenCode V2, Google Antigravity, Claude Code and Codex, plus Hermes Agent, OpenClaw and Pi: shared models and conversations, direct HTTPS without localhost or hybrid gateway for the agent apps, MCP delegation, /use in Claude and Antigravity, /atool-* commands, desktop apps and direct GitHub Releases installers. Explore the Visual Lab Beta with the official OpenCode UI and the real ATool plugin, guided walkthroughs, TUI simulator, delegation chain and install configurator.">
   <meta name="theme-color" content="#070d19">
-  <meta property="og:title" content="ATool v0.6.5 — OpenCode, Claude Code, Codex and Antigravity: one shared history">
+  <meta property="og:title" content="ATool v0.6.7 — OpenCode, Claude Code, Codex and Antigravity: one shared history">
   <meta property="og:description" content="Four coding agents share models and conversations, with /use in Claude and Antigravity, the Codex app menu, the ATool Providers panel and a one-time intro with a ★ Star ATool shortcut. Node.js 18+ is the only hard requirement; agy is optional. Try the Visual Lab Beta and build your install command.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://jx-0-rx.github.io/ATool/">
@@ -23,7 +23,7 @@
     <a class="brand" href="#top" aria-label="ATool home">
       <img src="atool.svg" width="28" height="28" alt="">
       ATool
-      <span class="brand-ver">v0.6.5</span>
+      <span class="brand-ver">v0.6.7</span>
     </a>
     <nav class="nav-links" aria-label="Main navigation">
       <a href="#demo">Beta demo</a>
@@ -47,13 +47,13 @@
 
   <section class="hero" aria-label="Introduction">
     <div>
-      <div class="eyebrow"><span class="dot"></span> v0.6.5 · four apps · /use in Claude &amp; Antigravity · agy optional</div>
+      <div class="eyebrow"><span class="dot"></span> v0.6.7 · four apps · /use in Claude &amp; Antigravity · agy optional</div>
       <h1>Four coding agents. <span class="grad">One shared history.</span> Try it in your browser.</h1>
-      <p class="lead">ATool v0.6.5 connects <strong>OpenCode V2, Google Antigravity, Claude Code and Codex</strong>, plus <strong>Hermes Agent, OpenClaw and Pi</strong>: the four core apps share models and conversations and can use each other's models, while the three agent apps use OpenCode Go directly over HTTPS with no localhost, or the gateway for harness models, and delegate through MCP without a port — <code>/use</code> in Claude Code, the Claude app, Remote Control and Antigravity chat, the model menu in the Claude and Codex apps, and the ATool Providers panel. It works on Windows, Linux and macOS, in desktop apps and CLIs, with <strong>ACP</strong> (<code>agy acp</code>) as the default. Node.js 18+ is the only hard requirement; <code>agy</code> is optional. A local server opens only for the modes that need one. This site is your playground — the <strong>Visual Lab Beta</strong> runs the <strong>official OpenCode V2 web UI</strong> with the <strong>real ATool desktop plugin</strong> in desktop and phone layouts on one in-browser mock backend: no install, no server, no credentials, and no preloaded chats or quota data. Explore the ATool panel, guided walkthroughs, the 5-hop delegation chain and an install configurator.</p>
+      <p class="lead">ATool v0.6.7 connects <strong>OpenCode V2, Google Antigravity, Claude Code and Codex</strong>, plus <strong>Hermes Agent, OpenClaw and Pi</strong>: the four core apps share models and conversations and can use each other's models, while the three agent apps use OpenCode Go directly over HTTPS with no localhost, or the gateway for harness models, and delegate through MCP without a port — <code>/use</code> in Claude Code, the Claude app, Remote Control and Antigravity chat, the model menu in the Claude and Codex apps, and the ATool Providers panel. It works on Windows, Linux and macOS, in desktop apps and CLIs, with <strong>ACP</strong> (<code>agy acp</code>) as the default. Node.js 18+ is the only hard requirement; <code>agy</code> is optional. A local server opens only for the modes that need one. This site is your playground — the <strong>Visual Lab Beta</strong> runs the <strong>official OpenCode V2 web UI</strong> with the <strong>real ATool desktop plugin</strong> in desktop and phone layouts on one in-browser mock backend: no install, no server, no credentials, and no preloaded chats or quota data. Explore the ATool panel, guided walkthroughs, the 5-hop delegation chain and an install configurator.</p>
       <div class="actions">
         <a class="btn primary" href="#demo">▶ Open the Visual Lab Beta</a>
         <a class="btn" href="#install">Install locally</a>
-        <a class="btn ghost" href="https://github.com/jx-0-rx/ATool/releases/latest" target="_blank" rel="noreferrer">Download v0.6.5</a>
+        <a class="btn ghost" href="https://github.com/jx-0-rx/ATool/releases/latest" target="_blank" rel="noreferrer">Download v0.6.7</a>
       </div>
       <div class="pills" aria-label="Project facts">
         <span class="pill"><strong>OpenCode</strong> V2 · 2.6.x</span>
@@ -74,7 +74,7 @@
         <button type="button" role="tab" aria-selected="false" class="mode-tab" data-action="hero-mode" data-mode="official">Official Gemini API</button>
       </div>
       <div class="mode-detail" id="hero-mode-detail" role="tabpanel">
-        <div class="badge-row"><span class="badge success">v0.6.5</span></div>
+        <div class="badge-row"><span class="badge success">v0.6.7</span></div>
         <h3>OpenCode, Antigravity, Claude Code and Codex</h3>
         <p>ATool is the local hub for all four apps: shared models and conversations, <code>/use</code> in Claude Code, the Claude app, Remote Control and Antigravity chat, the Codex app menu on Windows, the ATool Providers panel (All providers) and a shared intro with a Star ATool shortcut.</p>
         <a href="#architecture">See the architecture</a>
@@ -86,9 +86,9 @@
   <section class="section" id="feature-map" aria-label="Interactive features on this site">
     <div class="feature-grid">
       <article class="card">
-        <div class="card-kicker">New · v0.6.5 · Hermes Agent, OpenClaw &amp; Pi</div>
-        <h3>Every ATool model in three more agents</h3>
-        <p>Hermes Agent, OpenClaw and Pi get native provider configs: direct OpenCode Go over HTTPS with no localhost, optional hybrid gateway mode for Claude Agent, Codex and Antigravity models, API keys kept in user environment variables, auto-refresh, and stdio MCP delegation to OpenCode, Claude Code, Antigravity and Codex. <code>/use</code>, the Claude and Codex app model menus, the ATool Providers panel and the once-ever intro with a ★ Star ATool shortcut stay in the four core apps.</p>
+        <div class="card-kicker">New · v0.6.7 · Gateway, protocols &amp; connectors</div>
+        <h3>Native passthrough, live local catalog and tolerant connectors</h3>
+        <p>The gateway is now modular with native Anthropic, OpenAI Responses and Gemini passthrough plus a 4×4 conformance matrix; local JSONC/JSON5 configs and catalog snapshots hot-reload while the OpenCode service is closed; Hermes Agent, OpenClaw and Pi accept tolerant configs, carry per-model harness metadata and support <code>--mcp-roots</code>; Codex stays strictly model-only without a silent <code>codex exec</code> fallback. <code>/use</code>, the Claude and Codex app model menus, the ATool Providers panel and the once-ever intro with a ★ Star ATool shortcut stay in the four core apps.</p>
       </article>
       <article class="card">
         <div class="card-kicker">01 · Visual Lab · Beta</div>
@@ -483,7 +483,7 @@
         <p>Windows, Linux and macOS. Node.js 18+ required, no administrator rights. Choose your options and copy a ready-to-run command. The configurator generates the exact command for your selection; nothing is executed on this page.</p>
       </div>
       <div class="badge-row">
-        <span class="badge accent">v0.6.5</span>
+        <span class="badge accent">v0.6.7</span>
         <span class="badge">No admin required</span>
       </div>
     </div>
@@ -660,7 +660,7 @@ atool doctor</pre>
           <a class="doc-card" href="llms.txt"><span class="doc-tag">TXT</span><h3>llms.txt</h3><p>Machine-readable install and feature guide for AI agents.</p></a>
           <a class="doc-card" href="agent-install.md"><span class="doc-tag">MD</span><h3>Agent install guide</h3><p>Step-by-step install and verification instructions for coding agents.</p></a>
           <a class="doc-card" href="https://github.com/jx-0-rx/ATool/blob/main/README.md" target="_blank" rel="noreferrer"><span class="doc-tag">README</span><h3>Full reference</h3><p>Every command, RPC, feature and compatibility note.</p></a>
-          <a class="doc-card" href="https://github.com/jx-0-rx/ATool/blob/main/CHANGELOG.md" target="_blank" rel="noreferrer"><span class="doc-tag">CHANGELOG</span><h3>Release history</h3><p>What changed in v0.6.5 and earlier releases.</p></a>
+          <a class="doc-card" href="https://github.com/jx-0-rx/ATool/blob/main/CHANGELOG.md" target="_blank" rel="noreferrer"><span class="doc-tag">CHANGELOG</span><h3>Release history</h3><p>What changed in v0.6.7 and earlier releases.</p></a>
           <a class="doc-card" href="icons-preview.html"><span class="doc-tag">ICONS</span><h3>Icon preview</h3><p>Monochrome 24×24 provider marks (Antigravity, Gemini, Claude, OpenAI) with copyable SVG.</p></a>
           <a class="doc-card" href="https://github.com/jx-0-rx/ATool/blob/main/AGENTS.md" target="_blank" rel="noreferrer"><span class="doc-tag">AGENTS</span><h3>Agent guide</h3><p>Repository rules and install notes for AI coding agents.</p></a>
         </div>
@@ -826,7 +826,7 @@ atool doctor</pre>
 
 <footer class="site-footer">
   <div class="wrap foot-row">
-    <span>ATool v0.6.5 · MIT License · unofficial community project · not affiliated with Google or OpenCode</span>
+    <span>ATool v0.6.7 · MIT License · unofficial community project · not affiliated with Google or OpenCode</span>
     <span class="foot-links">
       <a href="https://github.com/jx-0-rx/ATool" target="_blank" rel="noreferrer">GitHub</a>
       <a href="https://github.com/jx-0-rx/ATool/releases" target="_blank" rel="noreferrer">Releases</a>

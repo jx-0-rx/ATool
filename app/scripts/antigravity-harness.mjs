@@ -833,10 +833,21 @@ function conversationKey(sessionId, messages) {
 
 /**
  * Handle an OpenAI `/v1/chat/completions` request (including translated Claude
- * Code `/v1/messages` and Codex `/v1/responses`) via the official `agy acp`
- * Agent Client Protocol stdio runtime.
+ * Code `/v1/messages` and Codex `/v1/responses`) through any ACP stdio runtime.
  */
-export async function handleAntigravityAcpChat({ entry, body, res, sessionId, signal, debug, env = process.env }) {
+export async function handleAcpChat({
+  entry,
+  body,
+  res,
+  sessionId,
+  signal,
+  debug,
+  env = process.env,
+  runTurn,
+  modeFor,
+  cwdFor,
+  label = "acp",
+}) {
   const messages = Array.isArray(body?.messages) ? body.messages : []
   if (messages.length === 0) {
     sendJson(res, 400, { error: { message: "At least one message is required", type: "invalid_request_error" } })
@@ -877,12 +888,14 @@ export async function handleAntigravityAcpChat({ entry, body, res, sessionId, si
   keepAlive.unref?.()
 
   try {
-    const result = await runAntigravityTurn({
+    const result = await runTurn({
       entry,
       messages,
-      cwd: callerDirectory(messages) || extractWorkingDirFromMessages(messages, process.cwd()),
+      cwd: cwdFor
+        ? cwdFor(messages)
+        : callerDirectory(messages) || extractWorkingDirFromMessages(messages, process.cwd()),
       sessionKey: conversationKey(sessionId, messages),
-      mode: resolveAntigravityAcpMode(entry?.acpMode, env),
+      mode: modeFor(entry, env),
       effort: body?.reasoning_effort,
       signal,
       env,
@@ -928,7 +941,7 @@ export async function handleAntigravityAcpChat({ entry, body, res, sessionId, si
   } catch (error) {
     if (signal?.aborted || res.writableEnded || res.destroyed) return
     const text = error instanceof Error ? error.message : String(error)
-    debug?.("antigravity-acp error", { model: entry.id, message: text })
+    debug?.(`${label} error`, { model: entry.id, message: text })
     if (streaming && res.headersSent) {
       writeChunk(res, { error: { message: text, type: "upstream_error" } })
       writeChunk(res, "[DONE]")
@@ -939,4 +952,24 @@ export async function handleAntigravityAcpChat({ entry, body, res, sessionId, si
   } finally {
     clearInterval(keepAlive)
   }
+}
+
+/**
+ * Handle an OpenAI `/v1/chat/completions` request (including translated Claude
+ * Code `/v1/messages` and Codex `/v1/responses`) via the official `agy acp`
+ * Agent Client Protocol stdio runtime.
+ */
+export async function handleAntigravityAcpChat({ entry, body, res, sessionId, signal, debug, env = process.env }) {
+  return handleAcpChat({
+    entry,
+    body,
+    res,
+    sessionId,
+    signal,
+    debug,
+    env,
+    runTurn: runAntigravityTurn,
+    modeFor: (item, runtimeEnv) => resolveAntigravityAcpMode(item?.acpMode, runtimeEnv),
+    label: "antigravity-acp",
+  })
 }
