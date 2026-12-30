@@ -116,8 +116,15 @@ function simEnv({ pathValue, shell = "/bin/zsh", extra = {} }) {
   }
 }
 const nodeDir = path.dirname(process.execPath)
-function runSim(args, env) {
-  return spawnSync(process.execPath, ["--require", PRELOAD, ...args], {
+// The notify check imports TypeScript sources directly (like the other TS
+// smoke tests, which CI runs under Node 24). Node < 22.6 cannot strip types,
+// so that single check is skipped there instead of failing; Node 22.6-23.x
+// needs the explicit flag, Node >= 24 strips types by default.
+const [nodeMajor, nodeMinor] = process.versions.node.split(".").map(Number)
+const canStripTypes = nodeMajor > 22 || (nodeMajor === 22 && nodeMinor >= 6)
+const stripTypesArgs = canStripTypes && nodeMajor < 24 ? ["--experimental-strip-types"] : []
+function runSim(args, env, nodeArgs = []) {
+  return spawnSync(process.execPath, ["--require", PRELOAD, ...nodeArgs, ...args], {
     cwd: ROOT,
     env,
     encoding: "utf8",
@@ -207,23 +214,25 @@ try {
       record("darwin-sim: secret passed via env, not sh argv", log.includes('"envValue":"string"'), log.trim().split("\n")[0] || "")
     }
     // 6. desktop-notify darwin branch with fake osascript.
-    {
+    if (!canStripTypes) {
+      skip("darwin-sim: desktop notification via osascript", `Node ${process.versions.node} cannot import .ts sources; run under Node >= 22.6 (CI uses Node 24)`)
+    } else {
       const child = path.join(stateDir, "notify-test.mjs")
       fs.writeFileSync(
         child,
         `import { showDesktopNotification } from ${JSON.stringify(path.join(ROOT, "app", "src", "desktop-notify.ts"))};
          console.log('NOTIFY', showDesktopNotification('-rf title','hello message'));\n`,
       )
-      delete process.env.ATOOL_DISABLE_DESKTOP_NOTIFY
       const env = simEnv({ pathValue: `${localBin}:${minimalPath}` })
-      const r = runSim([child], env)
+      const r = runSim([child], env, stripTypesArgs)
       let log = ""
       const logFile = path.join(stateDir, "osascript.log")
       for (let attempt = 0; attempt < 20 && !log; attempt += 1) {
         if (fs.existsSync(logFile)) log = fs.readFileSync(logFile, "utf8")
         if (!log) spawnSync(process.execPath, ["-e", "setTimeout(()=>{},100)"])
       }
-      record("darwin-sim: desktop notification via osascript", r.status === 0 && r.stdout.includes("NOTIFY true") && log.includes("display notification"), log.trim())
+      const detail = log.trim() || `${r.status} ${(r.stderr || "").trim().slice(0, 200)}`
+      record("darwin-sim: desktop notification via osascript", r.status === 0 && r.stdout.includes("NOTIFY true") && log.includes("display notification"), detail)
     }
     // 7. Bun resolution for Codex launch under simulated darwin.
     {

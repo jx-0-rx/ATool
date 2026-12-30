@@ -395,11 +395,14 @@ jobs:
           if (Test-Path (Join-Path $cfg "antigravity-local")) { throw "uninstall failed" }
           if (Test-Path (Join-Path $cfg "node_modules\opencode-antigravity-local")) { throw "Desktop GUI link not removed" }
 
-      # The test imports the TypeScript plugin sources directly.
+      # The tests below import the TypeScript plugin sources directly.
       - name: Set up Node.js with TypeScript support
         uses: actions/setup-node@v4
         with:
           node-version: 24
+
+      - name: Platform simulator (simulated macOS on every host)
+        run: node .github/scripts/smoke-platform-sim.mjs
 
       - name: Antigravity models in OpenCode smoke test
         run: node .github/scripts/smoke-antigravity-models.mjs
