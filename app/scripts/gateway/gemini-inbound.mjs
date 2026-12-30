@@ -15,7 +15,7 @@ import {
 } from "../opencode-gateway-adapters.mjs"
 import { attachmentAsText, drained, readPart, textOf, toolCallKey } from "../content-parts.mjs"
 import { clientAbortSignal, fetchOwnChatRoute, upstreamFailure } from "./anthropic.mjs"
-import { sendJson, sessionIdFor } from "./http-util.mjs"
+import { armFetchTimeout, sendJson, sessionIdFor } from "./http-util.mjs"
 import { debug, isObject } from "./util.mjs"
 
 const GEMINI_STATUS = {
@@ -23,6 +23,7 @@ const GEMINI_STATUS = {
   401: "UNAUTHENTICATED",
   403: "PERMISSION_DENIED",
   404: "NOT_FOUND",
+  402: "FAILED_PRECONDITION",
   413: "INVALID_ARGUMENT",
   429: "RESOURCE_EXHAUSTED",
   500: "INTERNAL",
@@ -226,14 +227,20 @@ export function buildOpenAIFromGemini(body, entry) {
   }
   if (request.stream) request.stream_options = { include_usage: true }
   const config = isObject(body?.generationConfig) ? body.generationConfig : {}
-  if (Number.isFinite(Number(config.temperature))) request.temperature = Number(config.temperature)
-  if (Number.isFinite(Number(config.topP))) request.top_p = Number(config.topP)
-  if (Number.isFinite(Number(config.topK)) && entry?.protocol !== "openai-chat") request.top_k = Number(config.topK)
-  if (Number.isFinite(Number(config.maxOutputTokens)) && Number(config.maxOutputTokens) > 0) {
-    request.max_tokens = Math.round(Number(config.maxOutputTokens))
+  const temperature = finiteNumber(config.temperature)
+  if (temperature !== undefined) request.temperature = temperature
+  const topP = finiteNumber(config.topP)
+  if (topP !== undefined) request.top_p = topP
+  const topK = finiteNumber(config.topK)
+  if (topK !== undefined && entry?.protocol !== "openai-chat") request.top_k = topK
+  const maxOutputTokens = finiteNumber(config.maxOutputTokens)
+  if (maxOutputTokens !== undefined && maxOutputTokens > 0) {
+    request.max_tokens = Math.round(maxOutputTokens)
   }
-  if (Number.isFinite(Number(config.presencePenalty))) request.presence_penalty = Number(config.presencePenalty)
-  if (Number.isFinite(Number(config.frequencyPenalty))) request.frequency_penalty = Number(config.frequencyPenalty)
+  const presencePenalty = finiteNumber(config.presencePenalty)
+  if (presencePenalty !== undefined) request.presence_penalty = presencePenalty
+  const frequencyPenalty = finiteNumber(config.frequencyPenalty)
+  if (frequencyPenalty !== undefined) request.frequency_penalty = frequencyPenalty
   if (Array.isArray(config.stopSequences) && config.stopSequences.length > 0) {
     request.stop = config.stopSequences.map(String).filter(Boolean)
   }
@@ -301,10 +308,16 @@ function chatUsageToGemini(usage) {
   }
 }
 
+function finiteNumber(value) {
+  if (value === null || value === undefined || value === "") return undefined
+  const num = Number(value)
+  return Number.isFinite(num) ? num : undefined
+}
+
 function geminiFinishReason(finishReason, hasToolCalls) {
-  if (hasToolCalls || finishReason === "tool_calls" || finishReason === "function_call") return "STOP"
   if (finishReason === "length") return "MAX_TOKENS"
   if (finishReason === "content_filter") return "SAFETY"
+  if (hasToolCalls || finishReason === "tool_calls" || finishReason === "function_call") return "STOP"
   return "STOP"
 }
 
@@ -391,6 +404,7 @@ async function relayNativeGeminiRequest(req, res, body, { entry, stream, altSse 
     altSse: altSse === true,
   })
   let upstream
+  const clearFetchTimeout = armFetchTimeout(controller)
   try {
     upstream = await fetch(request.url, {
       method: "POST",
@@ -402,6 +416,8 @@ async function relayNativeGeminiRequest(req, res, body, { entry, stream, altSse 
     if (controller.signal.aborted) return true
     sendGeminiError(res, 502, `Could not reach ${entry.providerLabel || entry.providerId}: ${error instanceof Error ? error.message : String(error)}`)
     return true
+  } finally {
+    clearFetchTimeout()
   }
   if (upstream.status === 400 || upstream.status === 422) {
     debug("native Gemini request rejected", { model: entry.id, detail: (await upstream.text().catch(() => "")).slice(0, 300) })
@@ -420,7 +436,7 @@ async function relayNativeGeminiRequest(req, res, body, { entry, stream, altSse 
         }
       } catch {}
     }
-    sendGeminiError(res, upstream.status || 502, upstreamFailure(upstream.status, text))
+    sendGeminiError(res, answerStatus(upstream.status || 502, text), upstreamFailure(upstream.status, text))
     return true
   }
   const contentType = String(upstream.headers.get("content-type") || "")
@@ -474,7 +490,9 @@ async function relayChatStreamToGemini({ upstream, res, requestedModel, sse }) {
       "content-type": "application/json; charset=utf-8",
       "cache-control": "no-cache, no-transform",
     })
-    if (!res.write("[")) return
+    res.write("[")
+    await drained(res)
+    if (res.writableEnded || res.destroyed) return
   }
   const emit = (payload) => {
     if (sse) {
@@ -540,15 +558,17 @@ async function relayChatStreamToGemini({ upstream, res, requestedModel, sse }) {
       }
       await drained(res)
     }
-    const toolParts = [...calls.values()]
-      .filter((call) => call.name && !(finishReason === "length" && call.arguments.length === 0))
-      .map((call) => ({
-        functionCall: {
-          ...(call.id ? { id: call.id } : {}),
-          name: call.name || "tool",
-          args: parseArgs(call.arguments),
-        },
-      }))
+    const toolParts = finishReason === "length"
+      ? []
+      : [...calls.values()]
+          .filter((call) => call.name)
+          .map((call) => ({
+            functionCall: {
+              ...(call.id ? { id: call.id } : {}),
+              name: call.name || "tool",
+              args: parseArgs(call.arguments),
+            },
+          }))
     const finalParts = [...toolParts]
     if (finalParts.length === 0 && !content && !reasoning) finalParts.push({ text: "" })
     emit({
@@ -575,7 +595,7 @@ async function relayChatStreamToGemini({ upstream, res, requestedModel, sse }) {
     }
     const payload = { error: { code: 502, message, status: "UNAVAILABLE" } }
     if (sse) res.end(`data: ${JSON.stringify(payload)}\n\n`)
-    else res.end(res._geminiChunkCount ? `\n,${JSON.stringify(payload)}]` : `[${JSON.stringify(payload)}]`)
+    else res.end(res._geminiChunkCount ? `\n,${JSON.stringify(payload)}]` : `${JSON.stringify(payload)}]`)
   }
 }
 

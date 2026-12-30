@@ -1,6 +1,8 @@
 import { execFile } from "node:child_process"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
+import { resolveNodeBinary } from "./runtime.ts"
+import { resolveSpawnTarget } from "../scripts/windows-shim.mjs"
 
 export type VisibilityApp = "antigravity" | "claude" | "codex"
 
@@ -65,9 +67,16 @@ export function compactSelection(providers: readonly VisibleProvider[], ids: Rea
 function runGateway(args: readonly string[]): Promise<string> {
   const script = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "scripts", "opencode-gateway.mjs")
   return new Promise((resolve, reject) => {
+    const nodeBinary = resolveNodeBinary() || process.execPath
+    let target: { command: string; args: string[] }
+    try {
+      target = resolveSpawnTarget(nodeBinary, [script, ...args])
+    } catch {
+      target = { command: nodeBinary, args: [script, ...args] }
+    }
     execFile(
-      process.platform === "win32" ? "node.exe" : "node",
-      [script, ...args],
+      target.command,
+      target.args,
       { encoding: "utf8", windowsHide: true, timeout: 60_000, maxBuffer: 16 * 1024 * 1024 },
       (error, stdout, stderr) => {
         if (error) reject(new Error(String(stderr).trim().split(/\r?\n/).at(-1) || error.message))

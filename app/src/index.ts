@@ -51,7 +51,6 @@ import {
   type CodexDelegateInput,
 } from "./codex-delegate.ts"
 import { conversationsTool } from "./conversations-tool.ts"
-import { startPermissionBridge, type PermissionBridgeHandle } from "./permission-bridge.ts"
 import { AntigravityRpc } from "./rpc.ts"
 import { GatewayContextBridge } from "./gateway-bridge.ts"
 import { setupInProcessProviders, type InProcessProvidersHandle } from "./inprocess-providers.ts"
@@ -232,7 +231,7 @@ export default Plugin.define({
     const options = (ctx.options ?? {}) as ExtendedBridgeOptions
     const companionOnly = options.companionOnly === true
     const taskTransports = new TaskTransportStore()
-    let permissionBridge: PermissionBridgeHandle | undefined
+    const binary = resolveAgyBinary({ command: options.command })
     let disposeMcpTransform: (() => Promise<void>) | undefined
     let inProcessProviders: InProcessProvidersHandle | undefined
     let disposeRemoteCommands: (() => Promise<void>) | undefined
@@ -797,9 +796,7 @@ export default Plugin.define({
       })
     }
 
-    if (companionOnly) {
-      permissionBridge = await startPermissionBridge(ctx)
-    } else {
+    if (!companionOnly) {
       await ctx.provider.transform((editor) => {
         editor.remove(PROVIDER_ID as any)
         editor.add({
@@ -1070,7 +1067,6 @@ export default Plugin.define({
     }
 
     // RPC for the TUI and for debugging
-    const binary = resolveAgyBinary({ command: options.command })
     // Warm the installed-CLI version cache in the background so the welcome
     // intro and provider status can display it without waiting.
     void detectAgyVersion({ binary, env: buildAgyEnv() }).catch(() => {})
@@ -1434,7 +1430,7 @@ export default Plugin.define({
             lastExecutionOutcome.delete(sid)
             baselineSessions.delete(sid)
             taskTransports.clearSession(sid)
-            if (!companionOnly) bridge.handleSessionDeleted(sid)
+            bridge.handleSessionDeleted(sid)
             continue
           }
           if (event.type === "session.execution.started") {
@@ -1448,7 +1444,7 @@ export default Plugin.define({
           }
           if (event.type === "session.execution.failed" || event.type === "session.execution.interrupted") {
             lastExecutionOutcome.set(sid, { type: String(event.type), at: Date.now() })
-            if (!companionOnly) bridge.handleSessionInterrupted(sid, String(event.type))
+            bridge.handleSessionInterrupted(sid, String(event.type))
             continue
           }
           if (event.type === "session.idle") {
@@ -1496,7 +1492,6 @@ export default Plugin.define({
           await dispose()
         } catch {}
       }
-      await permissionBridge?.close().catch(() => {})
       await bridge.dispose()
     }
   },

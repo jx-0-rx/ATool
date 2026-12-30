@@ -163,6 +163,16 @@ test("pure-JS archive extraction handles ZIP and TAR.GZ and rejects escapes and 
 
   const linkTar = touch(path.join(work, "archives", "link.tar.gz"), createTarGz([{ name: "link", type: "2" }]))
   assert.throws(() => extractArchive(linkTar, path.join(work, "archives", "link-tar-out")), /link entry/)
+
+  // Windows-built ZIPs mark directories with a trailing backslash (`dir\`).
+  const backslashZip = touch(path.join(work, "archives", "backslash.zip"), createZip([
+    { name: "winfolder\\", content: "" },
+    { name: "winfolder\\inside.txt", content: "INSIDE" },
+  ]))
+  const backslashOut = path.join(work, "archives", "backslash-out")
+  extractArchive(backslashZip, backslashOut)
+  assert.ok(fs.statSync(path.join(backslashOut, "winfolder")).isDirectory(), "backslash directory entry is a directory")
+  assert.equal(fs.readFileSync(path.join(backslashOut, "winfolder", "inside.txt"), "utf8"), "INSIDE")
 })
 
 test("release version and checksum helpers behave correctly", () => {

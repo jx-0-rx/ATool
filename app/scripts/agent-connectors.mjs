@@ -414,6 +414,30 @@ function unquoteYamlKey(raw) {
   return value
 }
 
+/** Strips a trailing ` # comment` that sits outside single/double quotes. */
+function stripYamlComment(text) {
+  let quote = ""
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index]
+    if (quote === '"') {
+      if (char === "\\") index += 1
+      else if (char === '"') quote = ""
+      continue
+    }
+    if (quote === "'") {
+      if (char === "'" && text[index + 1] === "'") index += 1
+      else if (char === "'") quote = ""
+      continue
+    }
+    if (char === '"' || char === "'") {
+      quote = char
+      continue
+    }
+    if (char === "#" && index > 0 && /\s/.test(text[index - 1] || "")) return text.slice(0, index).trimEnd()
+  }
+  return text
+}
+
 /**
  * Expands a simple top-level YAML flow mapping (`model: { provider: "x", default: "y" }`)
  * into block form so existing block editors can update/restore it safely. Complex
@@ -425,7 +449,7 @@ function expandSimpleFlowMapping(lines, key, file) {
   const line = lines[block.start]
   const colon = line.indexOf(":")
   const after = line.slice(colon + 1)
-  const withoutComment = after.replace(/\s+#.*$/, "").trim()
+  const withoutComment = stripYamlComment(after).trim()
   if (!withoutComment.startsWith("{") || !withoutComment.endsWith("}")) {
     if (withoutComment === "") return lines
     if (withoutComment === "{}" || withoutComment === "[]") {
@@ -457,7 +481,7 @@ function normalizeTopLine(lines, block, key, file) {
   const colon = line.indexOf(":")
   const after = line.slice(colon + 1).trim()
   if (after === "" || after.startsWith("#")) return
-  const withoutComment = after.replace(/\s+#.*$/, "").trim()
+  const withoutComment = stripYamlComment(after).trim()
   if (withoutComment === "{}" || withoutComment === "[]") {
     lines[block.start] = `${key}:`
     return
@@ -465,7 +489,7 @@ function normalizeTopLine(lines, block, key, file) {
   throw new Error(`Cannot safely edit ${file}: top-level '${key}:' is not a block mapping.`)
 }
 
-function replaceChildBlock(lines, topKey, childKey, replacementLines, { file } = {}) {
+function replaceChildBlock(lines, topKey, childKey, replacementLines, { file, reindentGenerated = false } = {}) {
   const block = findTopBlock(lines, topKey)
   if (!block) {
     if (replacementLines !== null) {
@@ -475,18 +499,39 @@ function replaceChildBlock(lines, topKey, childKey, replacementLines, { file } =
     return { lines, previous: null, topExisted: false }
   }
   normalizeTopLine(lines, block, topKey, file)
+  // Generated Hermes lines assume a 2-space child indent; shift them to the
+  // file's existing child indent so mixed-indentation files stay valid YAML.
+  let generated = replacementLines
+  if (generated !== null && reindentGenerated) {
+    const existingIndent = firstChildIndent(lines, block)
+    const delta = existingIndent > 0 ? existingIndent - 2 : 0
+    if (delta !== 0) {
+      const pad = " ".repeat(delta)
+      generated = generated.map((line) => (/^\s*$/.test(line) ? line : `${pad}${line}`))
+    }
+  }
   const child = findChildBlock(lines, block, childKey)
   if (child) {
     const previous = lines.slice(child.start, child.end)
-    if (replacementLines === null) lines.splice(child.start, child.end - child.start)
-    else lines.splice(child.start, child.end - child.start, ...replacementLines)
+    if (generated === null) lines.splice(child.start, child.end - child.start)
+    else lines.splice(child.start, child.end - child.start, ...generated)
     return { lines, previous, topExisted: true }
   }
-  if (replacementLines !== null) {
+  if (generated !== null) {
     const anchor = lastBlockContentIndex(lines, block)
-    lines.splice(anchor + 1, 0, ...replacementLines)
+    lines.splice(anchor + 1, 0, ...generated)
   }
   return { lines, previous: null, topExisted: true }
+}
+
+function scalarBlockEnd(lines, index, childIndent) {
+  let end = index + 1
+  while (end < lines.length) {
+    const info = lineInfo(lines[end])
+    if (!info.blank && info.indent > childIndent) end += 1
+    else break
+  }
+  return end
 }
 
 function setChildScalar(lines, topKey, key, valueText, { createBlock = true, file } = {}) {
@@ -504,8 +549,9 @@ function setChildScalar(lines, topKey, key, valueText, { createBlock = true, fil
     const info = lineInfo(lines[index])
     if (info.blank || info.comment || info.indent !== childIndent) continue
     if (childKeyName(lines[index]) !== key) continue
-    const previous = lines[index]
-    lines[index] = `${info.indentText}${key}: ${valueText}`
+    const end = scalarBlockEnd(lines, index, childIndent)
+    const previous = lines.slice(index, end).join("\n")
+    lines.splice(index, end - index, `${info.indentText}${key}: ${valueText}`)
     return { previous, createdBlock: false, indent: info.indentText }
   }
   const anchor = lastBlockContentIndex(lines, block)
@@ -522,11 +568,12 @@ function removeChildScalar(lines, topKey, key, fallback) {
     const info = lineInfo(lines[index])
     if (info.blank || info.comment || info.indent !== childIndent) continue
     if (childKeyName(lines[index]) !== key) continue
-    const previous = lines[index]
+    const end = scalarBlockEnd(lines, index, childIndent)
+    const previous = lines.slice(index, end).join("\n")
     if (fallback && fallback.raw) {
-      lines[index] = fallback.raw
+      lines.splice(index, end - index, ...String(fallback.raw).split("\n"))
     } else {
-      lines.splice(index, 1)
+      lines.splice(index, end - index)
     }
     return { previous, changed: true }
   }
@@ -615,7 +662,7 @@ function applyHermesDelegation(lines, snapshot, delegate, file) {
         previousBlock: child ? lines.slice(child.start, child.end) : null,
       }
     }
-    replaceChildBlock(lines, "mcp_servers", "atool", hermesMcpLines(delegate), { file })
+    replaceChildBlock(lines, "mcp_servers", "atool", hermesMcpLines(delegate), { file, reindentGenerated: true })
     return
   }
   if (isPlainObject(snapshot.mcp)) {
@@ -695,7 +742,7 @@ export function configureHermes({
     defaultModel,
     headers,
   })
-  replaceChildBlock(doc.lines, "providers", "atool", replacement, { file })
+  replaceChildBlock(doc.lines, "providers", "atool", replacement, { file, reindentGenerated: true })
   const gatewayReplacement = gateway
     ? hermesProviderLines({
         key: "atool-gateway",
@@ -709,7 +756,7 @@ export function configureHermes({
     : Array.isArray(snapshot.previousAtoolGatewayBlock)
       ? snapshot.previousAtoolGatewayBlock
       : null
-  replaceChildBlock(doc.lines, "providers", "atool-gateway", gatewayReplacement, { file })
+  replaceChildBlock(doc.lines, "providers", "atool-gateway", gatewayReplacement, { file, reindentGenerated: true })
   setChildScalar(doc.lines, "model", "provider", yamlQuote("custom:atool"), { file })
   setChildScalar(doc.lines, "model", "default", yamlQuote(defaultModel), { file })
   applyHermesDelegation(doc.lines, snapshot, delegate, file)
@@ -766,8 +813,7 @@ export function removeHermesDelegation({ previousInfo, env = process.env }) {
   const snapshot = isPlainObject(previousInfo?.snapshot) ? previousInfo.snapshot : null
   if (!fs.existsSync(file) || !snapshot || !isPlainObject(snapshot.mcp)) return { changed: false, file, snapshot }
   const doc = parseYamlDoc(fs.readFileSync(file, "utf8"))
-  expandSimpleFlowMapping(doc.lines, "model", file)
-  expandSimpleFlowMapping(doc.lines, "providers", file)
+  expandSimpleFlowMapping(doc.lines, "mcp_servers", file)
   const before = doc.lines.join("\n")
   const nextSnapshot = { ...snapshot }
   applyHermesDelegation(doc.lines, nextSnapshot, null, file)
@@ -1253,7 +1299,14 @@ export function removePi({ previousInfo, env = process.env }) {
   const modelsFile = piModelsFile(env)
   const settingsFile = piSettingsFile(env)
   const snapshot = isPlainObject(previousInfo?.snapshot) ? previousInfo.snapshot : null
-  if (!fs.existsSync(modelsFile) && !fs.existsSync(settingsFile)) return { changed: false, file: modelsFile }
+  if (!fs.existsSync(modelsFile) && !fs.existsSync(settingsFile)) {
+    // Still clean up the delegation MCP entry when only mcp.json remains.
+    if (snapshot && isPlainObject(snapshot.mcp)) {
+      const delegation = applyPiDelegation({}, { ...snapshot }, null, { file: modelsFile, env })
+      return { changed: delegation.changed, file: modelsFile, backup: delegation.backup }
+    }
+    return { changed: false, file: modelsFile }
+  }
   if (!snapshot) throw new Error(`No saved ATool Pi config snapshot was found in the gateway state for ${modelsFile}.`)
   let changed = false
   let backup

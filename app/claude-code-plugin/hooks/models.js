@@ -18,6 +18,7 @@ let mode = 'default'
 let attachments = []
 let child = null
 let turnId = 0
+let turnPicked = null
 
 function label(model) {
   return model.name + ' · ' + model.group
@@ -105,9 +106,9 @@ async function closeChild($) {
   if (token) await $.process.close({ token }).catch(() => {})
 }
 
-async function askPermission($, ask) {
+async function askPermission($, ask, modelName) {
   const what = { edit: 'change', command: 'run' }[ask.kind] || 'use'
-  const question = chosen.name + ' (' + ask.runner + ') wants to ' + what + ': ' + ask.title + '\n\nAllow it?'
+  const question = (modelName || (chosen && chosen.name) || 'The chosen model') + ' (' + ask.runner + ') wants to ' + what + ': ' + ask.title + '\n\nAllow it?'
   try {
     return (await $.ui.ask(question, { options: ['Allow', 'Deny'], header: 'ATool' })) === 'Allow'
   } catch {
@@ -191,9 +192,13 @@ export function register(on) {
   on('turn.step', async function* ($, e, next) {
     // Claude's subagents stay with Claude.
     if (!chosen || e.agentId) return yield* next(e)
+    // Snapshot the choice: switching models mid-turn must not crash the turn
+    // or leak it to Anthropic through the catch handler below.
+    const picked = chosen
+    turnPicked = picked
     const id = ++turnId
     const token = await openChild($)
-    const request = { op: 'turn', id, ref: chosen.ref, cwd: await $.session.cwd(), mode, session, messages: await $.session.messages(), attachments, effort: e.effort }
+    const request = { op: 'turn', id, ref: picked.ref, cwd: await $.session.cwd(), mode, session, messages: await $.session.messages(), attachments, effort: e.effort }
     await $.process.send({ token, text: JSON.stringify(request) + '\n' })
     let answer = ''
     let buffer = ''
@@ -212,12 +217,19 @@ export function register(on) {
       const lines = buffer.split('\n')
       buffer = lines.pop()
       for (const line of lines) {
-        const message = JSON.parse(line)
+        if (!line.trim()) continue
+        let message
+        try {
+          message = JSON.parse(line)
+        } catch {
+          continue
+        }
+        if (!message || typeof message !== 'object') continue
         // An earlier turn that was stopped can still have something to say.
         if (message.id !== id) continue
         if (message.done) end = message
         else if (message.ask) {
-          const allowed = await askPermission($, message.ask)
+          const allowed = await askPermission($, message.ask, picked.name)
           await $.process.send({ token, text: JSON.stringify({ op: 'answer', key: message.ask.key, allowed }) + '\n' })
         } else {
           const now = message.text ? 'text' : 'thinking'
@@ -231,17 +243,20 @@ export function register(on) {
     }
     if (end.error) {
       if (kind && kind !== 'text') index += 1
-      const text = (answer ? '\n\n' : '') + 'ATool: ' + chosen.name + ' could not finish: ' + end.error + '. Write /use to choose another model, or /use claude to go back.'
+      const text = (answer ? '\n\n' : '') + 'ATool: ' + picked.name + ' could not finish: ' + end.error + '. Write /use to choose another model, or /use claude to go back.'
       answer += text
       yield { kind: 'text', index, text }
     }
     yield { kind: 'stop', stopReason: 'end_turn', usage: null }
+    turnPicked = null
     return { turnId: e.turnId, index: e.index, answer, toolUses: [], stopReason: 'end_turn', usage: null }
   }).catch(async function* ($, e, next) {
-    if (!chosen || e.agentId) return yield* next(e)
+    const picked = turnPicked || chosen
+    if (!picked || e.agentId) return yield* next(e)
+    turnPicked = null
     // Never let a failure here send the message to a model the user did not choose.
     await closeChild($)
-    const answer = 'ATool could not use ' + chosen.name + ': ' + (next.error && next.error.message ? next.error.message : 'unknown error') + '. Write /use claude to go back.'
+    const answer = 'ATool could not use ' + picked.name + ': ' + (next.error && next.error.message ? next.error.message : 'unknown error') + '. Write /use claude to go back.'
     yield { kind: 'text', index: 0, text: answer }
     yield { kind: 'stop', stopReason: 'end_turn', usage: null }
     return { turnId: e.turnId, index: e.index, answer, toolUses: [], stopReason: 'end_turn', usage: null }

@@ -40,6 +40,13 @@ export function directOpenAiBaseUrl(credentials) {
   return base.replace(/\/v1beta$/i, "").replace(/\/v1$/i, "")
 }
 
+export function directOpenAiV1BaseUrl(credentials) {
+  if (credentials?.endpoints?.openaiV1Url) return credentials.endpoints.openaiV1Url
+  const raw = String(credentials?.baseURL || "").replace(/\/+$/, "")
+  if (/\/v1\/[^/]+$/i.test(raw)) return raw
+  return `${directOpenAiBaseUrl(credentials)}/v1`
+}
+
 export function directAnthropicBaseUrl(credentials) {
   if (credentials?.endpoints?.anthropicBaseUrl) return credentials.endpoints.anthropicBaseUrl
   if (credentials?.protocol === "anthropic-messages") {
@@ -68,17 +75,13 @@ function endpointError(providerId, destination, protocol, descriptor) {
   return `Provider '${providerId}' speaks '${protocol}' and cannot be used directly by ${app}; use the local gateway.`
 }
 
-function responsesUrlFromBase(baseURL) {
-  const base = String(baseURL || "").replace(/\/+$/, "")
-  if (/\/responses$/i.test(base)) return base
-  return `${base}/responses`
-}
-
 function decorateConnection(connection) {
   const endpoints = {}
+  const rawBase = String(connection.baseURL || "").replace(/\/+$/, "")
   if (connection.protocol === "openai-chat") {
-    endpoints.openaiBaseUrl = String(connection.baseURL || "").replace(/\/+$/, "").replace(/\/v1beta$/i, "").replace(/\/v1$/i, "")
-    endpoints.openaiV1Url = `${endpoints.openaiBaseUrl}/v1`
+    endpoints.openaiBaseUrl = rawBase.replace(/\/v1beta$/i, "").replace(/\/v1$/i, "")
+    // Preserve provider paths that already embed `/v1/...` (e.g. DeepInfra `/v1/openai`).
+    endpoints.openaiV1Url = /\/v1\/[^/]+$/i.test(rawBase) ? rawBase : `${endpoints.openaiBaseUrl}/v1`
     if (PROVIDER_DEFAULTS[connection.provider]) {
       const base = endpoints.openaiBaseUrl
       if (/\/openai$/i.test(base)) endpoints.anthropicBaseUrl = base.replace(/\/openai$/i, "/anthropic")
@@ -86,10 +89,11 @@ function decorateConnection(connection) {
       if (connection.descriptor?.direct?.codex) endpoints.responsesBaseUrl = endpoints.openaiV1Url
     }
   } else if (connection.protocol === "anthropic-messages") {
-    endpoints.anthropicBaseUrl = String(connection.baseURL || "").replace(/\/+$/, "").replace(/\/v1$/i, "")
+    endpoints.anthropicBaseUrl = rawBase.replace(/\/v1$/i, "")
   } else if (connection.protocol === "responses") {
-    endpoints.responsesBaseUrl = responsesUrlFromBase(connection.baseURL)
-    endpoints.openaiBaseUrl = String(connection.baseURL || "").replace(/\/+$/, "").replace(/\/responses$/i, "").replace(/\/v1$/i, "")
+    // Codex (`wire_api = "responses"`) appends `/responses` to `base_url` itself.
+    endpoints.responsesBaseUrl = rawBase.replace(/\/responses$/i, "")
+    endpoints.openaiBaseUrl = endpoints.responsesBaseUrl.replace(/\/v1$/i, "")
   }
   return { ...connection, endpoints }
 }
@@ -170,7 +174,20 @@ export async function resolveDirectConnection(providerId, destination, options =
   const configProviders = collectConfigProviders(configDocs)
   const activeCredentials = buildActiveCredentialMap(credentialList)
   const configProvider = configProviders[id] || {}
-  const protocolInfo = detectProviderProtocol(id, providerConfig || {}, configProvider, rawModels[0])
+  // Probe with the first model that yields a usable direct protocol instead of
+  // blindly trusting rawModels[0] (providers can mix model packages).
+  let protocolInfo = detectProviderProtocol(id, providerConfig || {}, configProvider, rawModels[0])
+  let probeModel = rawModels[0]
+  if (protocolInfo.protocol === "unsupported" || protocolInfo.protocol === "opencode-session") {
+    for (const model of rawModels) {
+      const candidate = detectProviderProtocol(id, providerConfig || {}, configProvider, model)
+      if (candidate.protocol !== "unsupported" && candidate.protocol !== "opencode-session") {
+        protocolInfo = candidate
+        probeModel = model
+        break
+      }
+    }
+  }
   if (protocolInfo.protocol === "unsupported") throw new Error(protocolInfo.reason || `Provider '${id}' is not supported.`)
   if (protocolInfo.protocol === "opencode-session" || (fallback && rawModels.length === 0)) {
     throw new Error(endpointError(id, destination, protocolInfo.protocol))
@@ -180,7 +197,7 @@ export async function resolveDirectConnection(providerId, destination, options =
     protocolInfo,
     providerConfig: providerConfig || {},
     configProvider,
-    model: rawModels[0],
+    model: probeModel,
     activeCredentials,
   })
   if (route.protocol === "opencode-session") {

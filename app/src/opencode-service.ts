@@ -12,6 +12,8 @@ export interface OpenCodeServiceInfo {
 export interface OpenCodeServiceOptions {
   readonly serviceFile?: string
   readonly env?: NodeJS.ProcessEnv
+  readonly timeoutMs?: number
+  readonly signal?: AbortSignal
 }
 
 /**
@@ -70,6 +72,13 @@ export async function openCodeServiceRequest<T = any>(
 ): Promise<T> {
   const service = readOpenCodeServiceInfo(options)
   const url = `${service.url}${pathname.startsWith("/") ? pathname : `/${pathname}`}`
+  const timeoutMs = options.timeoutMs && options.timeoutMs > 0 ? options.timeoutMs : 15_000
+  const timeoutSignal = AbortSignal.timeout(timeoutMs)
+  const signal = options.signal
+    ? typeof AbortSignal.any === "function"
+      ? AbortSignal.any([options.signal, timeoutSignal])
+      : options.signal
+    : timeoutSignal
   let response: Response
   try {
     response = await fetch(url, {
@@ -79,6 +88,7 @@ export async function openCodeServiceRequest<T = any>(
         ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
       },
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+      signal,
     })
   } catch (error) {
     throw new Error(

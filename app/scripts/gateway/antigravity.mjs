@@ -1,5 +1,6 @@
 // Antigravity gateway configuration, visibility helpers and the Antigravity keeper server.
 
+import crypto from "node:crypto"
 import fs from "node:fs"
 import http from "node:http"
 import path from "node:path"
@@ -19,6 +20,7 @@ import { ANTIGRAVITY_PROVIDER_ID } from "../antigravity-harness.mjs"
 import { readPersistedUserEnv, removePersistedUserEnv, setPersistedUserEnv } from "./persisted-env.mjs"
 import { openCodeServiceGet, readOpenCodeService } from "./providers.mjs"
 import { closeServer, createGatewayServer, listen } from "./server.mjs"
+import { ATOOL_VERSION } from "./version.mjs"
 import {
   antigravityConfigFile,
   copyBackupFile,
@@ -215,7 +217,7 @@ async function serveAntigravity(options) {
   // Antigravity reads stdout, so nothing else may write there.
   console.log = (...parts) => console.error(...parts)
   const stop = new AbortController()
-  serveEmptyMcp({ name: "atool-models", version: "1.0.0", onClose: () => stop.abort() })
+  serveEmptyMcp({ name: "atool-models", version: ATOOL_VERSION, onClose: () => stop.abort() })
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, () => stop.abort())
   // OpenCode sessions made for these models belong here, not to the user's projects.
   const workdir = path.join(path.dirname(gatewayStateFile()), "atool-gateway")
@@ -243,6 +245,18 @@ async function serveAntigravity(options) {
   process.exit(0)
 }
 
+function hashDirectToken(token) {
+  return crypto.createHash("sha256").update(String(token || "")).digest("hex").slice(0, 16)
+}
+
+function directTokenMatches(apiKey, saved) {
+  if (typeof apiKey !== "string" || !apiKey || !saved || typeof saved !== "object") return false
+  if (typeof saved.directTokenHash === "string" && saved.directTokenHash) {
+    return hashDirectToken(apiKey) === saved.directTokenHash
+  }
+  return typeof saved.directToken === "string" && Boolean(saved.directToken) && apiKey === saved.directToken
+}
+
 function removeAntigravityConfig() {
   const file = antigravityConfigFile()
   if (!fs.existsSync(file)) return { changed: false, file }
@@ -254,9 +268,7 @@ function removeAntigravityConfig() {
     existingGateway &&
     existingGateway.enabled === true &&
     existingGateway.url === saved.directUrl &&
-    typeof saved.directToken === "string" &&
-    saved.directToken &&
-    existingGateway.apiKey === saved.directToken
+    directTokenMatches(existingGateway.apiKey, saved)
   const localTokenMismatch =
     typeof existingGateway?.apiKey === "string" &&
     typeof saved.token === "string" &&
@@ -294,6 +306,7 @@ function removeAntigravityConfig() {
     delete nextState.directHeaders
     delete nextState.directSessionId
     delete nextState.directToken
+    delete nextState.directTokenHash
     delete nextState.directEnvManaged
     delete nextState.directEnvPrevious
     nextState.updatedAt = new Date().toISOString()
@@ -303,6 +316,8 @@ function removeAntigravityConfig() {
 }
 
 export {
+  hashDirectToken,
+  directTokenMatches,
   readAntigravityConfig,
   isOurGatewayUrl,
   isOwnAntigravityConfig,

@@ -96,6 +96,8 @@ jobs:
           node --check docs/demo/opencode/mock-api.js
           node --check docs/demo/opencode/mock-fixtures.js
           node --check .github/scripts/smoke-site.mjs
+          node --check .github/scripts/smoke-platform-sim.mjs
+          node --check .github/scripts/platform-sim-preload.cjs
           bash -n install.sh uninstall.sh check.sh docs/install-online.sh
           echo "OK Node and shell syntax"
 
@@ -104,6 +106,9 @@ jobs:
 
       - name: Interactive website smoke test
         run: node .github/scripts/smoke-site.mjs
+
+      - name: Platform simulator (simulated macOS on every host)
+        run: node .github/scripts/smoke-platform-sim.mjs
 
       - name: Workflow, syntax and CLI coverage audit
         run: node .github/scripts/smoke-validate.mjs
@@ -234,13 +239,18 @@ jobs:
             'app/scripts/gateway/antigravity-direct.mjs',
             'app/scripts/gateway/antigravity.mjs',
             'app/scripts/gateway/args.mjs',
+            'app/scripts/gateway/background.mjs',
             'app/scripts/gateway/catalog.mjs',
+            'app/scripts/gateway/claude-config.mjs',
+            'app/scripts/gateway/codex-config.mjs',
             'app/scripts/gateway/conformance.mjs',
             'app/scripts/gateway/constants.mjs',
             'app/scripts/gateway/descriptors.mjs',
             'app/scripts/gateway/direct-provider.mjs',
+            'app/scripts/gateway/doctor.mjs',
             'app/scripts/gateway/gemini-inbound.mjs',
             'app/scripts/gateway/http-util.mjs',
+            'app/scripts/gateway/launchers.mjs',
             'app/scripts/gateway/local-providers.mjs',
             'app/scripts/gateway/models.mjs',
             'app/scripts/gateway/persisted-env.mjs',
@@ -250,6 +260,7 @@ jobs:
             'app/scripts/gateway/server.mjs',
             'app/scripts/gateway/state.mjs',
             'app/scripts/gateway/util.mjs',
+            'app/scripts/gateway/version.mjs',
             'app/scripts/provider-runtime/contract.mjs',
             'app/scripts/provider-runtime/antigravity-direct.mjs',
             'app/scripts/agent-connectors.mjs',
@@ -419,3 +430,30 @@ jobs:
 
       - name: Break attempts, slow clients and memory leaks
         run: node .github/scripts/smoke-stress.mjs
+
+      - name: Workflow, syntax and CLI coverage audit
+        run: node .github/scripts/smoke-validate.mjs
+
+      - name: Gateway modules integrity check
+        run: node .github/scripts/smoke-gateway-modules.mjs
+
+      - name: Provider runtime contract and descriptors
+        run: node .github/scripts/smoke-provider-runtime.mjs
+
+      - name: Protocol adapters and conformance matrix
+        run: node .github/scripts/smoke-protocol-conformance.mjs
+
+      - name: OpenCode gateway smoke test
+        run: node .github/scripts/smoke-opencode-gateway.mjs
+
+      - name: Agent connectors (Hermes, OpenClaw, Pi) smoke test
+        run: node .github/scripts/smoke-agent-connectors.mjs
+
+      - name: ChatGPT plan smoke test
+        run: node .github/scripts/smoke-chatgpt-plan.mjs
+
+      - name: Desktop GUI plugin contract test
+        run: node .github/scripts/smoke-gui.cjs
+
+      - name: Interactive website smoke test
+        run: node .github/scripts/smoke-site.mjs

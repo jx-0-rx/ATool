@@ -13,7 +13,7 @@
 
 import crypto from "node:crypto"
 import { spawn } from "node:child_process"
-import { resolveCodexBinary, spawnCodexProcess } from "./codex-runtime.mjs"
+import { ATOOL_VERSION, resolveCodexBinary, spawnCodexProcess } from "./codex-runtime.mjs"
 import { sendJson, writeChunk } from "./opencode-gateway-adapters.mjs"
 import { attachmentAsText, readParts, requestedSchema, responseFormatNote, textOf, toDataUrl, TOOL_ATTACHMENTS_TEXT } from "./content-parts.mjs"
 
@@ -315,7 +315,7 @@ class CodexAppServerSession {
     await this.request(
       "initialize",
       {
-        clientInfo: { name: "atool", title: "ATool", version: "0.6.0" },
+        clientInfo: { name: "atool", title: "ATool", version: ATOOL_VERSION },
         capabilities: { experimentalApi: true, requestAttestation: false },
       },
       15_000,

@@ -390,17 +390,26 @@ export class AntigravityBridge {
         const reasonings: string[] = []
         let finishReason: LanguageModelV3FinishReason = { unified: "stop", raw: "stop" }
         let usage: LanguageModelV3Usage = buildLanguageUsage()
-        while (true) {
-          const { done, value } = await reader.read()
-          if (done) break
-          if (value.type === "text-delta") texts.push(value.delta)
-          else if (value.type === "reasoning-delta") reasonings.push(value.delta)
-          else if (value.type === "finish") {
-            finishReason = value.finishReason
-            usage = value.usage
-          } else if (value.type === "error") {
-            throw value.error instanceof Error ? value.error : new Error(String(value.error))
+        try {
+          while (true) {
+            const { done, value } = await reader.read()
+            if (done) break
+            if (value.type === "text-delta") texts.push(value.delta)
+            else if (value.type === "reasoning-delta") reasonings.push(value.delta)
+            else if (value.type === "finish") {
+              finishReason = value.finishReason
+              usage = value.usage
+            } else if (value.type === "error") {
+              throw value.error instanceof Error ? value.error : new Error(String(value.error))
+            }
           }
+        } catch (error) {
+          try {
+            await reader.cancel()
+          } catch {}
+          throw error
+        } finally {
+          reader.releaseLock()
         }
         const content: any[] = []
         if (reasonings.length > 0) content.push({ type: "reasoning", text: reasonings.join("") })
@@ -731,11 +740,14 @@ export class AntigravityBridge {
 
     const liveModels = buildCatalog(result)
     if (liveModels.length > 0) {
-      const filtered = filterCatalog(liveModels, this.options.models ?? "all")
+      const enriched =
+        this.catalog.length > 0 ? mergeCatalogMetadata(liveModels, this.catalog) : liveModels
+      const filtered = filterCatalog(enriched, this.options.models ?? "all")
+      writeCatalogMetadata(filtered)
       if (catalogSignature(filtered) !== catalogSignature(this.catalog)) {
         this.catalog = filtered
         void this.ctx.storage
-          .set(STORAGE_CATALOG_KEY, { version: 1, updatedAt: Date.now(), models: filtered })
+          .set(STORAGE_CATALOG_KEY, { version: 2, updatedAt: Date.now(), models: filtered })
           .catch(() => {})
         queueMicrotask(() => this.onCatalogChanged?.())
       }

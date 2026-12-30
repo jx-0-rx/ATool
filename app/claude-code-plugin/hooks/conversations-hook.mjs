@@ -24,6 +24,44 @@ function take(file) {
   }
 }
 
+// Claim a synced file under the same lock writers.mjs uses, so a writer cannot
+// resurrect turns this hook has just delivered.
+function takeSynced(file) {
+  const lock = `${file}.lock`
+  const token = `${process.pid}\n${Date.now()}-${Math.random().toString(36).slice(2)}`
+  const deadline = Date.now() + 2000
+  let acquired = false
+  while (!acquired) {
+    try {
+      fs.writeFileSync(lock, token, { flag: "wx", mode: 0o600 })
+      acquired = true
+    } catch {
+      try {
+        const owner = Number(fs.readFileSync(lock, "utf8").trim().split(/\s+/)[0])
+        let alive = false
+        try {
+          process.kill(owner, 0)
+          alive = true
+        } catch (error) {
+          alive = error?.code === "EPERM"
+        }
+        if ((!owner || !alive) && Date.now() - fs.statSync(lock).mtimeMs > 3000) fs.rmSync(lock, { force: true })
+      } catch {}
+      if (Date.now() > deadline) break
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10)
+    }
+  }
+  try {
+    return take(file)
+  } finally {
+    if (acquired) {
+      try {
+        if (fs.readFileSync(lock, "utf8").trim() === token) fs.rmSync(lock, { force: true })
+      } catch {}
+    }
+  }
+}
+
 const context = ({ turns }) =>
   `The user continued this conversation in another app. ATool copied these turns:\n\n${turns.map((turn) => turn.text).join("\n\n")}`
 
@@ -50,7 +88,7 @@ function run(action, input) {
   } else if (action === "message") {
     const value = path.resolve(String(input.file_path || "")) === path.resolve(message) ? take(message) : undefined
     if (!value) return
-    const copied = take(synced)
+    const copied = takeSynced(synced)
     process.stderr.write(copied ? `${context(copied)}\n\n${value.text}` : value.text)
     process.exitCode = 2
   } else if (action === "notice") {
@@ -60,7 +98,7 @@ function run(action, input) {
     if (!last) return
     print({ systemMessage: `ATool added ${turns.length === 1 ? "a turn" : `${turns.length} turns`} from ${last.app}: ${last.preview}` })
   } else if (action === "prompt") {
-    const value = take(synced)
+    const value = takeSynced(synced)
     if (!value) return
     print({
       hookSpecificOutput: {

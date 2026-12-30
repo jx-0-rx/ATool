@@ -1,6 +1,7 @@
-import { spawn } from "node:child_process"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
+import { resolveNodeBinary } from "./runtime.ts"
+import { killTree, spawnPortable } from "../scripts/windows-shim.mjs"
 
 export const CONVERSATIONS_TOOL = "atool_conversations"
 const ACTIONS = ["list", "read", "send", "import", "export", "sync", "unsync", "synced"] as const
@@ -49,26 +50,47 @@ export function buildConversationsArgs(input: ConversationsInput, sessionID: str
   return args
 }
 
-function run(args: readonly string[], message: string, signal?: AbortSignal): Promise<string> {
+function run(args: readonly string[], message: string, signal?: AbortSignal, timeoutMs = 660_000): Promise<string> {
+  if (signal?.aborted) return Promise.reject(new Error("The conversations command was cancelled"))
   const script = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "scripts", "conversations.mjs")
+  const nodeBinary = resolveNodeBinary() || process.execPath
   return new Promise((resolve, reject) => {
-    const child = spawn(process.platform === "win32" ? "node.exe" : "node", [script, ...args], {
+    const child = spawnPortable(nodeBinary, [script, ...args], {
       windowsHide: true,
       stdio: ["pipe", "pipe", "pipe"],
     })
     let stdout = ""
     let stderr = ""
-    child.stdout.setEncoding("utf8").on("data", (chunk: string) => (stdout += chunk))
-    child.stderr.setEncoding("utf8").on("data", (chunk: string) => (stderr += chunk))
+    let settled = false
+    const cap = 4 * 1024 * 1024
+    const timer = setTimeout(() => {
+      killTree(child)
+      finish(() => reject(new Error("The conversations command timed out.")))
+    }, timeoutMs)
+    timer.unref?.()
+    const stop = () => killTree(child)
+    const finish = (fn: () => void) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      signal?.removeEventListener("abort", stop)
+      fn()
+    }
+    signal?.addEventListener("abort", stop, { once: true })
+    child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
+      stdout = (stdout + chunk).slice(-cap)
+    })
+    child.stderr.setEncoding("utf8").on("data", (chunk: string) => {
+      stderr = (stderr + chunk).slice(-64 * 1024)
+    })
     child.stdin.on("error", () => {})
     child.stdin.end(message)
-    const stop = () => child.kill()
-    signal?.addEventListener("abort", stop, { once: true })
-    child.on("error", reject)
+    child.on("error", (error) => finish(() => reject(error)))
     child.on("close", (code) => {
-      signal?.removeEventListener("abort", stop)
-      if (code === 0) resolve(stdout.trim())
-      else reject(new Error(stderr.trim() || "The conversations command did not finish."))
+      finish(() => {
+        if (code === 0) resolve(stdout.trim())
+        else reject(new Error(stderr.trim() || "The conversations command did not finish."))
+      })
     })
   })
 }
@@ -105,7 +127,11 @@ export const conversationsTool = {
   execute: async (rawInput: unknown, context: any) => {
     const input = (rawInput && typeof rawInput === "object" ? rawInput : {}) as ConversationsInput
     const args = buildConversationsArgs(input, String(context?.sessionID ?? ""))
-    const text = await run(args, String(input.message ?? ""), context?.signal)
+    const requestedMs =
+      typeof input.timeoutSec === "number" && Number.isFinite(input.timeoutSec) && input.timeoutSec > 0
+        ? (input.timeoutSec + 60) * 1000
+        : 660_000
+    const text = await run(args, String(input.message ?? ""), context?.signal, Math.max(660_000, requestedMs))
     return { content: text, metadata: { source: "atool", tool: CONVERSATIONS_TOOL, action: input.action } }
   },
 }

@@ -49,9 +49,22 @@ function antigravityModels() {
   }
 }
 
+function gatewayStateFile(env = process.env) {
+  return env.ATOOL_OPENCODE_GATEWAY_STATE?.trim()
+    ? path.resolve(env.ATOOL_OPENCODE_GATEWAY_STATE.trim())
+    : path.join(configDir(env), "atool-opencode-gateway.json")
+}
+
+/** Respects ATool's visible-model choice for Codex (`atool models --app codex --select ...`). */
+function chosenModels(models, env = process.env) {
+  const chosen = readJson(gatewayStateFile(env), {})?.visibleModels?.codex
+  if (!Array.isArray(chosen)) return models
+  return models.filter((model) => chosen.includes(model.id) || chosen.includes(`${model.id.split("/")[0]}/*`))
+}
+
 /** All ATool models for the Codex CLI bridge: OpenCode/Claude Agent + Antigravity. */
-export function atoolCodexModels(openCodeModels = [], antigravity = antigravityModels()) {
-  return [...antigravity, ...openCodeModels]
+export function atoolCodexModels(openCodeModels = [], antigravity = antigravityModels(), env = process.env) {
+  return [...antigravity, ...chosenModels(openCodeModels, env)]
 }
 
 async function loadOpenCodeModels(saved) {
@@ -86,7 +99,7 @@ export async function launchAtoolCodex(args = [], env = process.env) {
       writeJson(stateFile, { ...(readJson(stateFile, {}) || {}), models: openCode })
     } catch {}
   }
-  const models = atoolCodexModels(openCode, agy)
+  const models = atoolCodexModels(openCode, agy, env)
   if (models.length === 0) {
     console.error("[!] ATool models are not available; Codex will show only its own native models.")
   }

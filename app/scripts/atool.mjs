@@ -231,7 +231,19 @@ export function buildStatus({ env = process.env, configDir: configDirOption } = 
   const codexApp = isFile(codexAppScript()) && apps.codex.desktop ? readStatus(quiet(process.execPath, [codexAppScript(), "--status"], env).out) : {}
   const cliLink = readJson(path.join(configDir, "antigravity-cli.json"))
   const transportState = readJson(path.join(configDir, "antigravity-transport.json"))
-  const transport = transportState?.transport || "acp"
+  const openCodeConfig = readJson(path.join(configDir, "opencode.json")) || {}
+  const pluginEntry = (Array.isArray(openCodeConfig.plugins) ? openCodeConfig.plugins : []).find((entry) => {
+    const pkg = typeof entry === "string" ? entry : entry?.package
+    return typeof pkg === "string" && /antigravity-local/.test(pkg)
+  })
+  const pluginTransport =
+    pluginEntry && typeof pluginEntry === "object" ? pluginEntry.options?.transport : undefined
+  const transport =
+    transportState?.transport === "direct" || transportState?.transport === "acp"
+      ? transportState.transport
+      : pluginTransport === "direct" || pluginTransport === "acp"
+        ? pluginTransport
+        : "acp"
 
   const connectorStatus = (stateKey) => {
     const info = gatewayState[stateKey] && typeof gatewayState[stateKey] === "object" ? gatewayState[stateKey] : null
@@ -639,14 +651,15 @@ function commandConnect(command, args) {
 }
 
 function commandRefresh(args) {
-  const raw = String(args[0] || "all").toLowerCase()
+  const forwarded = Array.isArray(args) && String(args[0] || "").startsWith("-") ? args : args.slice(1)
+  const raw = String(args[0] && !String(args[0]).startsWith("-") ? args[0] : "all").toLowerCase()
   const expanded = AGENT_CONNECT_ALIASES[raw] || raw.split(",").map((item) => item.trim()).filter(Boolean)
   if (expanded.length === 0 || !expanded.every((app) => AGENT_CONNECT_TARGETS.includes(app))) {
     return fail("Usage: atool refresh [hermes|openclaw|pi|all]")
   }
   const env = envWithApps(process.env)
   for (const app of expanded) {
-    const result = runGateway([`--refresh-${app}`, ...args.slice(1)], env)
+    const result = runGateway([`--refresh-${app}`, ...forwarded], env)
     if (result.code) return result.code
   }
   const stateFile = env.ATOOL_OPENCODE_GATEWAY_STATE?.trim()
@@ -676,7 +689,7 @@ function commandRefresh(args) {
 }
 
 function commandUndelegate(args) {
-  const raw = String(args[0] || "all").toLowerCase()
+  const raw = String(args[0] && !String(args[0]).startsWith("-") ? args[0] : "all").toLowerCase()
   const expanded = AGENT_CONNECT_ALIASES[raw] || raw.split(",").map((item) => item.trim()).filter(Boolean)
   if (expanded.length === 0 || !expanded.every((app) => AGENT_CONNECT_TARGETS.includes(app))) {
     return fail("Usage: atool undelegate [hermes|openclaw|pi|all]")

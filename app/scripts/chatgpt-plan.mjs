@@ -65,6 +65,42 @@ export function chatGptCredentialsFile() {
   return path.join(home, ".config", "atool", "chatgpt-plan.json")
 }
 
+export function chatGptModelsCacheFile() {
+  return path.join(path.dirname(chatGptCredentialsFile()), "chatgpt-plan-models.json")
+}
+
+/**
+ * Synchronously read the metadata-only ChatGPT model catalog snapshot written by
+ * `discoverChatGptModels()`. Returns an empty array when disconnected or absent.
+ */
+export function readCachedChatGptModels() {
+  try {
+    if (!chatGptStatus()?.connected) return []
+    const parsed = JSON.parse(fs.readFileSync(chatGptModelsCacheFile(), "utf8"))
+    const models = Array.isArray(parsed?.models) ? parsed.models : []
+    return models.filter((model) => model && typeof model.id === "string" && model.id.trim())
+  } catch {
+    return []
+  }
+}
+
+function writeChatGptModelsCache(models) {
+  try {
+    const file = chatGptModelsCacheFile()
+    fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
+    const temp = `${file}.tmp-${process.pid}-${Date.now()}-${crypto.randomBytes(4).toString("hex")}`
+    fs.writeFileSync(temp, `${JSON.stringify({ updatedAt: Date.now(), models }, null, 2)}\n`, {
+      encoding: "utf8",
+      mode: 0o600,
+    })
+    try {
+      fs.renameSync(temp, file)
+    } catch {
+      fs.rmSync(temp, { force: true })
+    }
+  } catch {}
+}
+
 function readRecord() {
   let text
   try {
@@ -485,6 +521,9 @@ export async function signOutOfChatGpt({ forget = false } = {}) {
     // Keep the client registration so signing in again does not create another.
     if (forget) writeRecord(record.ext_agent_host_id ? { ext_agent_host_id: record.ext_agent_host_id } : {})
     else writeRecord(withoutTokens(record))
+    try {
+      fs.rmSync(chatGptModelsCacheFile(), { force: true })
+    } catch {}
     return { changed: Boolean(record.access_token || record.refresh_token), revoked }
   })
 }
@@ -514,7 +553,7 @@ export async function discoverChatGptModels() {
     throw planError(failure.message, failure.status, failure.code)
   }
   const payload = await response.json()
-  return (Array.isArray(payload?.models) ? payload.models : [])
+  const models = (Array.isArray(payload?.models) ? payload.models : [])
     .filter((model) => model?.visibility === "list" && typeof model.slug === "string" && model.slug)
     .map((model) => ({
       id: model.slug,
@@ -524,6 +563,8 @@ export async function discoverChatGptModels() {
       inputModalities: Array.isArray(model.input_modalities) ? model.input_modalities : ["text", "image"],
       reasoning: Array.isArray(model.supported_reasoning_levels) && model.supported_reasoning_levels.length > 0,
     }))
+  if (models.length > 0) writeChatGptModelsCache(models)
+  return models
 }
 
 // ---------------------------------------------------------------------------

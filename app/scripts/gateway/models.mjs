@@ -7,7 +7,6 @@ import {
   GENERIC_PROVIDER_DEFAULTS,
   PROVIDER_DEFAULTS,
 } from "./constants.mjs"
-import { modelGatewayId, providerVendorForModel } from "./providers.mjs"
 import { isObject, uniqueStrings } from "./util.mjs"
 
 function collectModelInputTypes(model) {

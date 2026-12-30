@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process"
 import crypto from "node:crypto"
+import { resolveSpawnTarget } from "../scripts/windows-shim.mjs"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
@@ -7,6 +8,7 @@ import type { LanguageModelV3Usage } from "@ai-sdk/provider"
 import type { AcpPromptUsage } from "./acp.ts"
 import { calculateApiCost, roundUsd, type ApiCostResult } from "./pricing.ts"
 import { googleAgyArgs, withoutAtoolGatewayEnv } from "../scripts/agy-google-dir.mjs"
+import { writeFileAtomic } from "./atomic-write.ts"
 
 export const PROVIDER_STATS_FILE =
   process.env.ANTIGRAVITY_PROVIDER_STATS_FILE?.trim() ||
@@ -119,10 +121,18 @@ function startUsageRequest(binary: string, options?: RunAgyUsageOptions): Promis
     agyArgs = googleAgyArgs(options?.env)
   } catch {}
   request = new Promise<UsageGroup[]>((resolve) => {
+    // Gateway mode makes `agy usage` fail; the Google directory keeps it working.
+    // Resolve .cmd/.bat shims first: modern Node cannot execFile them directly.
+    const usageArgs = [...agyArgs, "usage", "--json"]
+    let target: { command: string; args: string[] }
+    try {
+      target = resolveSpawnTarget(binary, usageArgs, { env: options?.env ?? process.env })
+    } catch {
+      target = { command: binary, args: usageArgs }
+    }
     execFile(
-      binary,
-      // Gateway mode makes `agy usage` fail; the Google directory keeps it working.
-      [...agyArgs, "usage", "--json"],
+      target.command,
+      target.args,
       {
         windowsHide: true,
         timeout: options?.timeoutMs ?? DEFAULT_USAGE_TIMEOUT_MS,
@@ -574,20 +584,7 @@ export function recordProviderTurn(turn: ProviderTurnStats): ProviderSessionStat
     const sessions = [merged, ...rest]
       .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
       .slice(0, 50)
-    fs.mkdirSync(path.dirname(PROVIDER_STATS_FILE), { recursive: true })
-    const temp = `${PROVIDER_STATS_FILE}.tmp-${process.pid}-${Date.now()}-${crypto.randomBytes(4).toString("hex")}`
-    try {
-      fs.writeFileSync(temp, JSON.stringify({ sessions }, null, 2), { encoding: "utf8", mode: 0o600 })
-      try {
-        fs.renameSync(temp, PROVIDER_STATS_FILE)
-      } catch {
-        fs.copyFileSync(temp, PROVIDER_STATS_FILE)
-      }
-    } finally {
-      try {
-        fs.rmSync(temp, { force: true })
-      } catch {}
-    }
+    writeFileAtomic(PROVIDER_STATS_FILE, `${JSON.stringify({ sessions }, null, 2)}\n`)
     return merged
   } catch {
     return undefined

@@ -10,7 +10,9 @@ import path from "node:path"
 import readline from "node:readline"
 import { fileURLToPath } from "node:url"
 import { isAtoolCodexLauncher, resolveCodexBinary } from "../../app/scripts/atool-apps.mjs"
+import { atoolCodexModels } from "../../app/scripts/atool-codex.mjs"
 import { isAppServer, prepareLauncher } from "../../app/scripts/codex-app.mjs"
+import { readCachedCodexModels, resolveCodexBinary as resolveRuntimeCodexBinary, resolveCodexProfileModel } from "../../app/scripts/codex-runtime.mjs"
 import { askingRules } from "../../app/scripts/opencode-acp.mjs"
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..")
@@ -225,7 +227,66 @@ try {
   fs.mkdirSync(dir, { recursive: true })
   fs.writeFileSync(launcher, "")
   assert.notEqual(resolveCodexBinary({ ...env, CODEX_CLI_PATH: launcher, PATH: "", Path: "" }), launcher)
+  assert.notEqual(resolveRuntimeCodexBinary({ ...env, CODEX_CLI_PATH: launcher, PATH: "", Path: "" }), launcher)
   fs.rmSync(launcher)
+
+  // Synchronous Codex cache seeding reads visible models, efforts, modalities and context.
+  const cacheHome = path.join(home, "codex-cache-test")
+  fs.mkdirSync(cacheHome, { recursive: true })
+  fs.writeFileSync(
+    path.join(cacheHome, "models_cache.json"),
+    JSON.stringify({
+      models: [
+        { slug: "hidden-model", display_name: "Hidden", visibility: "hide" },
+        {
+          slug: "gpt-6-luna",
+          display_name: "GPT-6-Luna",
+          visibility: "list",
+          default_reasoning_level: "medium",
+          supported_reasoning_levels: [{ effort: "low" }, { effort: "medium" }, { effort: "high" }],
+          input_modalities: ["text", "image"],
+          context_window: 272000,
+        },
+      ],
+    }),
+  )
+  const seeded = readCachedCodexModels({ CODEX_HOME: cacheHome })
+  assert.deepEqual(
+    seeded.map((m) => [m.id, m.defaultReasoningEffort, m.supportedReasoningEfforts, m.contextWindow]),
+    [["gpt-6-luna", "medium", ["low", "medium", "high"], 272000]],
+  )
+
+  // Codex profile model normalization: direct OpenCode Go strips prefix and rejects foreign providers.
+  fs.writeFileSync(
+    path.join(cacheHome, "atool-opencode.config.toml"),
+    'model = "deepseek-v4.1-flash"\n[model_providers.atool-opencode]\nbase_url = "https://opencode.ai/inference/go/openai/v1"\n',
+  )
+  assert.deepEqual(resolveCodexProfileModel("atool-opencode", "opencode-go/deepseek-v4.1-flash", { CODEX_HOME: cacheHome }), {
+    model: "deepseek-v4.1-flash",
+  })
+  const mismatch = resolveCodexProfileModel("atool-opencode", "claude-agent/sonnet", { CODEX_HOME: cacheHome })
+  assert.match(mismatch.error || "", /points directly to opencode-go/)
+  fs.writeFileSync(
+    path.join(cacheHome, "gw.config.toml"),
+    '[model_providers.atool-opencode]\nbase_url = "http://127.0.0.1:8788/v1"\n',
+  )
+  assert.deepEqual(resolveCodexProfileModel("gw", "claude-agent/sonnet", { CODEX_HOME: cacheHome }), {
+    model: "claude-agent/sonnet",
+  })
+
+  // `atool codex` respects visibleModels.codex just like the Codex app does.
+  const visState = path.join(home, "codex-vis-state.json")
+  fs.writeFileSync(visState, JSON.stringify({ visibleModels: { codex: ["claude-agent/*"] } }))
+  const filteredCli = atoolCodexModels(
+    [
+      { id: "claude-agent/opus", name: "Opus" },
+      { id: "opencode-go/deepseek-v4.1-flash", name: "DeepSeek" },
+    ],
+    [{ id: "antigravity/gemini-4-neon", name: "Neon" }],
+    { ATOOL_OPENCODE_GATEWAY_STATE: visState },
+  )
+  assert.deepEqual(filteredCli.map((m) => m.id), ["antigravity/gemini-4-neon", "claude-agent/opus"])
+  fs.rmSync(visState)
 
   // The menu: Codex's models first, then OpenCode's by provider, already the first time.
   const app = openApp()

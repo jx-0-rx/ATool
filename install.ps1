@@ -3,7 +3,10 @@ param(
   [string]$ConfigDir = "",
   [ValidateSet("direct", "acp")]
   [string]$Transport = "",
-  [switch]$NoReload
+  [switch]$NoReload,
+  [switch]$NativeOnly,
+  [switch]$NoConnect,
+  [switch]$NoCliLink
 )
 
 $ErrorActionPreference = "Stop"
@@ -17,6 +20,9 @@ $nodeArgs = @($installer, "install")
 if ($ConfigDir) { $nodeArgs += @("--config-dir", $ConfigDir) }
 if ($Transport) { $nodeArgs += @("--transport", $Transport) }
 if ($NoReload) { $nodeArgs += "--no-reload" }
+if ($NativeOnly) { $nodeArgs += "--native-only" }
+if ($NoConnect) { $nodeArgs += "--no-connect" }
+if ($NoCliLink) { $nodeArgs += "--no-cli-link" }
 
 & $nodeCmd.Source @nodeArgs
 exit $LASTEXITCODE

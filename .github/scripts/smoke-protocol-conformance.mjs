@@ -601,6 +601,36 @@ try {
   assert.ok(geminiList.models.find((model) => model.name === "models/lmstudio/omni").supportedGenerationMethods.includes("streamGenerateContent"))
   const geminiKeyQuery = await fetch(`${lab.url}/v1beta/models?key=${encodeURIComponent(lab.token)}`)
   assert.equal(geminiKeyQuery.status, 200)
+
+  // Gemini Responses passthrough sanitizes recursive `$defs` / `$ref` loops cleanly while leaving OpenAI untouched.
+  const cyclicSchema = {
+    type: "object",
+    $defs: {
+      __schema0: {
+        anyOf: [
+          { type: "string" },
+          { type: "object", additionalProperties: { $ref: "#/$defs/__schema0" } },
+        ],
+      },
+    },
+    properties: { payload: { $ref: "#/$defs/__schema0" } },
+    required: ["payload"],
+  }
+  const sanitized = responsesUpstream.sanitizeGeminiToolSchema(cyclicSchema)
+  assert.equal(sanitized.$defs, undefined, "Gemini schema removes $defs")
+  assert.ok(!JSON.stringify(sanitized).includes('"$ref"'), "Gemini schema breaks recursive $ref loops")
+  const geminiPassthroughReq = responsesUpstream.buildNativeResponsesRequest(
+    { id: "opencode-go/gemini-4-argon", upstreamId: "gemini-4-argon", baseURL: "https://example.invalid/v1", headers: {} },
+    { model: "opencode-go/gemini-4-argon", input: "hi", tools: [{ type: "function", name: "t", parameters: cyclicSchema }] },
+    "ses_1",
+  )
+  assert.ok(!JSON.stringify(geminiPassthroughReq.body.tools).includes('"$ref"'), "native Responses passthrough sanitizes Gemini tools")
+  const openaiPassthroughReq = responsesUpstream.buildNativeResponsesRequest(
+    { id: "openai/gpt-6-luna", upstreamId: "gpt-6-luna", baseURL: "https://example.invalid/v1", headers: {} },
+    { model: "openai/gpt-6-luna", input: "hi", tools: [{ type: "function", name: "t", parameters: cyclicSchema }] },
+    "ses_1",
+  )
+  assert.ok(JSON.stringify(openaiPassthroughReq.body.tools).includes('"$ref"'), "native Responses passthrough preserves non-Gemini tool schemas")
 } finally {
   await lab.stop()
 }

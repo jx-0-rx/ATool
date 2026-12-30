@@ -29,7 +29,7 @@ import {
   sendGeminiError,
 } from "./gemini-inbound.mjs"
 import { ALL_PROVIDERS, CODEX_PROVIDER_ID, SERVICE_NAME } from "./constants.mjs"
-import { authorized, readJsonBody, sendJson, sessionIdFor } from "./http-util.mjs"
+import { armFetchTimeout, authorized, readJsonBody, sendJson, sessionIdFor } from "./http-util.mjs"
 import { readDisabledProviders } from "./state.mjs"
 import { debug, uniqueStrings } from "./util.mjs"
 import { isTextOnlyBridge } from "./catalog.mjs"
@@ -45,26 +45,49 @@ function createGatewayServer({ token, options, catalog, loadCatalog }) {
   let loading
   let localSignature = loadCatalog ? localCatalogSignature() : ""
   const reload = (signature = localCatalogSignature()) => {
-    loading ??= loadCatalog()
-      .then((next) => {
+    loading ??= (async () => {
+      try {
+        const next = await loadCatalog()
         catalog = withHarness(next)
         modelById = new Map(catalog.map((entry) => [entry.id, entry]))
         loadedAt = Date.now()
-        localSignature = localCatalogSignature()
-      })
-      .finally(() => {
-        loading = undefined
-      })
+      } catch (error) {
+        // Record the attempted signature so a broken local config does not
+        // trigger a full reload on every subsequent request.
+        localSignature = signature
+        throw error
+      }
+      localSignature = localCatalogSignature()
+    })().finally(() => {
+      loading = undefined
+    })
     return loading
   }
+  const RELOAD_THROTTLE_MS = 5_000
+  const unknownReloadAt = new Map()
   const catalogFor = async (requested) => {
     if (!loadCatalog) return
     const signature = localCatalogSignature()
     const localChanged = signature !== localSignature
-    if (!loadedAt || localChanged || (requested && !findModel(requested))) {
+    const unknownModel = requested && !findModel(requested)
+    // Throttle repeated reloads for the *same* unknown model, not globally:
+    // a provider connected moments ago must still be picked up on first use.
+    let unknownDue = false
+    if (unknownModel) {
+      const now = Date.now()
+      unknownDue = now - (unknownReloadAt.get(requested) || 0) >= RELOAD_THROTTLE_MS
+      if (unknownDue) {
+        unknownReloadAt.set(requested, now)
+        if (unknownReloadAt.size > 100) {
+          for (const [model, at] of unknownReloadAt) if (now - at >= RELOAD_THROTTLE_MS) unknownReloadAt.delete(model)
+        }
+      }
+    }
+    if (!loadedAt || localChanged || unknownDue) {
       const soft = Boolean(loadedAt)
       try {
         await reload(signature)
+        if (requested && findModel(requested)) unknownReloadAt.delete(requested)
       } catch (error) {
         if (!soft) throw error
         debug("catalog refresh failed", String(error))
@@ -102,11 +125,12 @@ function createGatewayServer({ token, options, catalog, loadCatalog }) {
         // Unauthenticated callers only learn that the gateway is alive.
         const details = { ok: true, service: SERVICE_NAME }
         if (authorized(req, token)) {
+          const visible = catalog.filter((entry) => !isDisabled(entry))
           details.provider = options.provider
-          details.providers = uniqueStrings(catalog.map((entry) => entry.providerId))
-          details.models = catalog.length
-          details.harnessOwners = uniqueStrings(catalog.map((entry) => entry.harness?.owner || "host"))
-          details.connectionModes = uniqueStrings(catalog.map((entry) => entry.harness?.mode || "gateway-proxy"))
+          details.providers = uniqueStrings(visible.map((entry) => entry.providerId))
+          details.models = visible.length
+          details.harnessOwners = uniqueStrings(visible.map((entry) => entry.harness?.owner || "host"))
+          details.connectionModes = uniqueStrings(visible.map((entry) => entry.harness?.mode || "gateway-proxy"))
         }
         sendJson(res, 200, details)
         return
@@ -127,7 +151,9 @@ function createGatewayServer({ token, options, catalog, loadCatalog }) {
         const onlyProvider = { "/v1/codex-models": CODEX_PROVIDER_ID, "/v1/chatgpt-models": CHATGPT_PROVIDER_ID }[
           url.pathname
         ]
-        const listed = onlyProvider ? catalog.filter((entry) => entry.providerId === onlyProvider) : catalog
+        const listed = catalog.filter(
+          (entry) => !isDisabled(entry) && (!onlyProvider || entry.providerId === onlyProvider),
+        )
         if (url.pathname === "/v1beta/models") {
           sendJson(res, 200, geminiModelsList(listed))
           return
@@ -369,6 +395,7 @@ function createGatewayServer({ token, options, catalog, loadCatalog }) {
           if (!res.writableEnded) controller.abort()
         })
         let upstream
+        const clearFetchTimeout = armFetchTimeout(controller)
         try {
           upstream = await fetch(requestSpec.url, {
             method: "POST",
@@ -387,6 +414,8 @@ function createGatewayServer({ token, options, catalog, loadCatalog }) {
             },
           })
           return
+        } finally {
+          clearFetchTimeout()
         }
         if (entry.protocol === "responses") {
           await relayResponsesUpstream({

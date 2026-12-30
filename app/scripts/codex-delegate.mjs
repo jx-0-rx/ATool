@@ -3,12 +3,9 @@
 // self-contained task to OpenAI Codex CLI (`codex exec --json`) and prints only
 // Codex's final text on stdout.
 
-import { spawn, spawnSync } from "node:child_process"
 import fs from "node:fs"
-import os from "node:os"
 import path from "node:path"
-import { isAtoolCodexLauncher } from "./atool-apps.mjs"
-import { spawnPortable } from "./windows-shim.mjs"
+import { killTree, resolveCodexBinary, resolveCodexProfileModel, spawnCodexProcess } from "./codex-runtime.mjs"
 
 const MAX_DEPTH = 4
 const SANDBOX_MODES = new Set(["read-only", "workspace-write", "danger-full-access"])
@@ -131,93 +128,6 @@ function readStdin() {
   })
 }
 
-function isExecutable(file) {
-  try {
-    const stat = fs.statSync(file)
-    if (!stat.isFile()) return false
-    if (process.platform !== "win32") fs.accessSync(file, fs.constants.X_OK)
-    return true
-  } catch {
-    return false
-  }
-}
-
-function codexHome(env = process.env) {
-  return env.CODEX_HOME?.trim() ? path.resolve(env.CODEX_HOME.trim()) : path.join(env.USERPROFILE || env.HOME || os.homedir(), ".codex")
-}
-
-function codexCliPathFromConfig(env = process.env) {
-  try {
-    const text = fs.readFileSync(path.join(codexHome(env), "config.toml"), "utf8")
-    const match = /^\s*CODEX_CLI_PATH\s*=\s*['"]([^'"]+)['"]/m.exec(text)
-    if (match && !isAtoolCodexLauncher(match[1]) && isExecutable(match[1])) return match[1]
-  } catch {}
-  return ""
-}
-
-function windowsStoreCodexPath() {
-  if (process.platform !== "win32") return ""
-  try {
-    const powershell = path.join(process.env.SystemRoot || process.env.windir || "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
-    const result = spawnSync(
-      fs.existsSync(powershell) ? powershell : "powershell.exe",
-      [
-        "-NoProfile",
-        "-NonInteractive",
-        "-Command",
-        "(Get-AppxPackage -Name 'OpenAI.Codex' | Sort-Object Version -Descending | Select-Object -First 1 -ExpandProperty InstallLocation)",
-      ],
-      { encoding: "utf8", windowsHide: true, timeout: 10_000 },
-    )
-    const location = String(result.stdout || "")
-      .split(/\r?\n/)
-      .map((line) => line.trim())
-      .filter(Boolean)
-      .at(-1)
-    if (location) {
-      const exe = path.join(location, "app", "resources", "codex.exe")
-      if (isExecutable(exe)) return exe
-    }
-  } catch {}
-  return ""
-}
-
-function resolveCodexBinary(env = process.env) {
-  const override = env.ATOOL_CODEX_BIN?.trim()
-  if (override && isExecutable(override)) return override
-  const fromEnv = env.CODEX_CLI_PATH?.trim()
-  if (fromEnv && !isAtoolCodexLauncher(fromEnv) && isExecutable(fromEnv)) return fromEnv
-  const names = process.platform === "win32" ? ["codex.exe", "codex.cmd", "codex.bat", "codex"] : ["codex"]
-  const pathValue = env.PATH ?? env.Path ?? ""
-  for (const dir of pathValue.split(path.delimiter).filter(Boolean)) {
-    for (const name of names) {
-      const candidate = path.join(dir, name)
-      if (isExecutable(candidate)) return candidate
-    }
-  }
-  // The Codex app writes its own copy here, which can be older than the user's Codex CLI.
-  const fromConfig = codexCliPathFromConfig(env)
-  if (fromConfig) return fromConfig
-  const fromStore = windowsStoreCodexPath()
-  if (fromStore) return fromStore
-  return process.platform === "win32" ? "codex.cmd" : "codex"
-}
-
-function spawnCodexProcess(binary, args, options) {
-  return spawnPortable(binary, args, options)
-}
-
-function killTree(child) {
-  if (!child || child.exitCode !== null) return
-  try {
-    if (process.platform === "win32" && child.pid) {
-      spawn("taskkill", ["/pid", String(child.pid), "/t", "/f"], { windowsHide: true, stdio: "ignore" })
-    } else {
-      child.kill("SIGTERM")
-    }
-  } catch {}
-}
-
 function parseCodexJsonl(stdout) {
   const events = []
   for (const line of stdout.split(/\r?\n/)) {
@@ -293,7 +203,12 @@ async function main() {
     args.push("--sandbox", options.sandbox, "-c", "approval_policy=never")
   }
   if (options.profile) args.push("-p", options.profile)
-  if (options.model) args.push("-m", options.model)
+  const resolvedModel = resolveCodexProfileModel(options.profile, options.model, process.env)
+  if (resolvedModel.error) {
+    process.stderr.write(`codex-delegate: ${resolvedModel.error}\n`)
+    return 2
+  }
+  if (resolvedModel.model) args.push("-m", resolvedModel.model)
   for (const dir of options.addDirs) args.push("--add-dir", path.resolve(workdir, dir))
 
   const started = Date.now()

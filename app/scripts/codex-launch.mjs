@@ -367,7 +367,7 @@ export class CodexAntigravityProxy {
     const thread = this.threads.get(threadId)
     if (thread) {
       // The agent also remembers what was removed, so it starts over with the rest.
-      Object.assign(thread, { history: [], seen: 0, loaded: false, epoch: thread.epoch + 1 })
+      Object.assign(thread, { history: [], seenByRunner: {}, loaded: false, epoch: thread.epoch + 1 })
       if (thread.model) result.thread.model = thread.model
     }
     if (!next) this.notify("thread/reverted", { threadId })
@@ -623,7 +623,7 @@ export class CodexAntigravityProxy {
       effort: own ? (wait.own ? wait.effort : stored.effort) || this.models.get(own).defaultVariant : result.reasoningEffort,
       named: Boolean(result.thread.preview || result.thread.name),
       history: [],
-      seen: 0,
+      seenByRunner: {},
       total: 0,
       turn: null,
       queue: [],
@@ -745,6 +745,7 @@ export class CodexAntigravityProxy {
       content: params.input,
     })
     const readOnly = thread.sandbox?.type === "readOnly" || thread.collaborationMode?.mode === "plan"
+    const seenKey = `${turn.runner}:${thread.epoch}`
     const result = await this.runTurn({
       entry: model,
       cwd: thread.cwd,
@@ -754,7 +755,8 @@ export class CodexAntigravityProxy {
       fullAccess: !readOnly && thread.approvalPolicy === "never" && thread.sandbox?.type === "dangerFullAccess",
       signal: turn.abort.signal,
       // The agent keeps its own conversation; it only needs what other models said since.
-      messages: (continues) => [...thread.history.slice(continues ? thread.seen : 0), { role: "user", content }],
+      // Track progress per runner so switching Antigravity <-> OpenCode never drops turns.
+      messages: (continues) => [...thread.history.slice(continues ? (thread.seenByRunner?.[seenKey] ?? 0) : 0), { role: "user", content }],
       onUpdate: (update) => this.onUpdate(thread, turn, update),
       onPermission: (request) => this.onPermission(thread, turn, request, readOnly),
     })
@@ -767,7 +769,8 @@ export class CodexAntigravityProxy {
     thread.history.push({ role: "user", content: contentText(content) })
     const reply = turn.items.filter((item) => item.type === "agentMessage").at(-1)?.text
     if (reply) thread.history.push({ role: "assistant", content: reply })
-    thread.seen = thread.history.length
+    thread.seenByRunner ??= {}
+    thread.seenByRunner[seenKey] = thread.history.length
     if (result?.usage) this.reportUsage(thread, turn, model, result)
   }
 

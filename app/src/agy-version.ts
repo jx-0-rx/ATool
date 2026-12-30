@@ -9,7 +9,7 @@ export const AGY_USER_AGENT_FALLBACK_VERSION = "1.6.1"
 export const AGY_USER_AGENT_CLIENT_BUILD = "1048171266"
 
 const DEFAULT_TIMEOUT_MS = 5_000
-const DEFAULT_CACHE_TTL_MS = 30_000
+const DEFAULT_CACHE_TTL_MS = 10 * 60_000
 const MAX_VERSION_OUTPUT_CHARS = 2_048
 
 export interface DetectAgyVersionOptions {

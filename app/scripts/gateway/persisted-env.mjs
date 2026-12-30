@@ -29,8 +29,8 @@ function readPersistedUserEnv(name) {
         .split(/\r?\n/)
         .find((entry) => entry.trim().startsWith(name))
       if (!line) return undefined
-      const index = line.indexOf("REG_SZ")
-      return index >= 0 ? line.slice(index + 6).trim() : ""
+      const match = /(?:REG_EXPAND_SZ|REG_SZ|REG_MULTI_SZ)\s+(.*)$/.exec(line)
+      return match ? match[1].trim() : ""
     }
     if (process.platform === "darwin") {
       const result = spawnSync("launchctl", ["getenv", name], { encoding: "utf8", timeout: 5000 })
@@ -47,10 +47,9 @@ function readPersistedUserEnv(name) {
         .find((entry) => entry.startsWith(`${name}=`))
       if (!line) return undefined
       let value = line.slice(name.length + 1).trim()
-      if (
-        (value.startsWith("'") && value.endsWith("'")) ||
-        (value.startsWith('"') && value.endsWith('"'))
-      ) {
+      if (value.startsWith("'") && value.endsWith("'")) {
+        value = value.slice(1, -1).replace(/'\\''/g, "'")
+      } else if (value.startsWith('"') && value.endsWith('"')) {
         value = value.slice(1, -1)
       }
       return value || undefined
@@ -65,9 +64,6 @@ function setPersistedUserEnv(name, value) {
   }
   try {
     if (process.platform === "win32") {
-      if (String(value).length > 1024) {
-        return { ok: false, message: "value exceeds setx 1024-character limit" }
-      }
       // Keep the secret out of process command lines: PowerShell reads the name/value from its environment.
       const systemRoot = process.env.SystemRoot || process.env.windir || "C:\\Windows"
       const powershell = path.join(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
@@ -91,12 +87,20 @@ function setPersistedUserEnv(name, value) {
       return { ok: false, message: "PowerShell SetEnvironmentVariable failed; set the variable manually" }
     }
     if (process.platform === "darwin") {
-      const result = spawnSync("launchctl", ["setenv", name, String(value)], { windowsHide: true, timeout: 5000 })
+      // Keep the value out of the argv (visible in `ps`): pass it via the environment.
+      const result = spawnSync("/bin/sh", ["-c", 'launchctl setenv "$ATOOL_PERSIST_NAME" "$ATOOL_PERSIST_VALUE"'], {
+        windowsHide: true,
+        timeout: 5000,
+        env: { ...process.env, ATOOL_PERSIST_NAME: name, ATOOL_PERSIST_VALUE: String(value) },
+      })
       return result.status === 0
         ? { ok: true, message: "set via launchctl for the current GUI session (re-export after reboot)" }
         : { ok: false, message: "launchctl setenv failed" }
     }
     if (process.platform === "linux") {
+      if (/[\r\n]/.test(String(value))) {
+        return { ok: false, message: "value contains a newline; refusing to write environment.d entry" }
+      }
       const file = environmentDFile()
       fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
       const current = fs.existsSync(file)

@@ -21,26 +21,85 @@ WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/atool-install.XXXXXX")"
 trap 'rm -rf "$WORK_DIR"' EXIT
 
 ARCHIVE="$WORK_DIR/$(basename "${ARCHIVE_URL%%\?*}")"
+IS_REMOTE=0
+EFFECTIVE_URL=""
 case "$ARCHIVE_URL" in
-  http://*|https://*)
-    if command -v curl >/dev/null 2>&1; then
-      curl -fsSL "$ARCHIVE_URL" -o "$ARCHIVE"
-    elif command -v wget >/dev/null 2>&1; then
-      wget -qO "$ARCHIVE" "$ARCHIVE_URL"
-    else
-      echo "curl or wget is required to download ATool." >&2
+  http://*)
+    if [ "${ATOOL_ALLOW_HTTP:-0}" != "1" ]; then
+      echo "Refusing insecure HTTP archive URL. Use HTTPS, or set ATOOL_ALLOW_HTTP=1 to allow HTTP explicitly." >&2
       exit 1
     fi
+    IS_REMOTE=1
     ;;
-  *)
-    if [ -f "$ARCHIVE_URL" ]; then
-      cp "$ARCHIVE_URL" "$ARCHIVE"
-    else
-      echo "Unsupported or missing archive URL: $ARCHIVE_URL" >&2
-      exit 1
-    fi
+  https://*)
+    IS_REMOTE=1
     ;;
 esac
+if [ "$IS_REMOTE" = "1" ]; then
+  if command -v curl >/dev/null 2>&1; then
+    EFFECTIVE_URL="$(curl -fsSL -o "$ARCHIVE" -w '%{url_effective}' "$ARCHIVE_URL")"
+  elif command -v wget >/dev/null 2>&1; then
+    wget -qO "$ARCHIVE" "$ARCHIVE_URL"
+  else
+    echo "curl or wget is required to download ATool." >&2
+    exit 1
+  fi
+else
+  if [ -f "$ARCHIVE_URL" ]; then
+    cp "$ARCHIVE_URL" "$ARCHIVE"
+    echo "Warning: installing from a local file without checksum verification." >&2
+  else
+    echo "Unsupported or missing archive URL: $ARCHIVE_URL" >&2
+    exit 1
+  fi
+fi
+
+if [ "$IS_REMOTE" = "1" ]; then
+  CHECKSUM_URL="${ATOOL_CHECKSUM_URL:-}"
+  if [ -z "$CHECKSUM_URL" ] && [ -n "$EFFECTIVE_URL" ]; then
+    case "$EFFECTIVE_URL" in
+      */download/*/*)
+        TAG="$(printf '%s' "$EFFECTIVE_URL" | sed -n 's#.*/download/\([^/]*\)/.*#\1#p')"
+        if [ -n "$TAG" ]; then
+          CHECKSUM_URL="$(printf '%s' "$EFFECTIVE_URL" | sed 's#/[^/]*$##')/ATool-$TAG.sha256"
+        fi
+        ;;
+    esac
+  fi
+  ARCHIVE_NAME="$(basename "$ARCHIVE")"
+  if [ -n "$CHECKSUM_URL" ]; then
+    if curl -fsSL "$CHECKSUM_URL" -o "$WORK_DIR/checksums.txt" 2>/dev/null; then
+      EXPECTED="$(awk -v n="$ARCHIVE_NAME" '{ name=$2; sub(/^\*/, "", name); if (name == n) { print tolower($1); exit } }' "$WORK_DIR/checksums.txt")"
+      if [ -z "$EXPECTED" ]; then
+        echo "Checksum file has no entry for $ARCHIVE_NAME: $CHECKSUM_URL" >&2
+        exit 1
+      fi
+      if command -v sha256sum >/dev/null 2>&1; then
+        ACTUAL="$(sha256sum "$ARCHIVE" | awk '{print tolower($1)}')"
+      elif command -v shasum >/dev/null 2>&1; then
+        ACTUAL="$(shasum -a 256 "$ARCHIVE" | awk '{print tolower($1)}')"
+      else
+        echo "sha256sum or shasum is required to verify the download. Set ATOOL_SKIP_CHECKSUM=1 to install unverified." >&2
+        exit 1
+      fi
+      if [ "$ACTUAL" != "$EXPECTED" ]; then
+        echo "SHA-256 mismatch for $ARCHIVE_NAME (expected $EXPECTED, got $ACTUAL). Refusing to install." >&2
+        exit 1
+      fi
+      echo "Verified SHA-256 checksum for $ARCHIVE_NAME."
+    elif [ "${ATOOL_SKIP_CHECKSUM:-0}" != "1" ]; then
+      echo "Could not download the checksum file ($CHECKSUM_URL). Set ATOOL_SKIP_CHECKSUM=1 to install unverified." >&2
+      exit 1
+    else
+      echo "Warning: checksum verification skipped (ATOOL_SKIP_CHECKSUM=1)." >&2
+    fi
+  elif [ "${ATOOL_SKIP_CHECKSUM:-0}" = "1" ]; then
+    echo "Warning: checksum verification skipped (ATOOL_SKIP_CHECKSUM=1)." >&2
+  else
+    echo "Could not determine the checksum URL for $ARCHIVE_URL. Set ATOOL_CHECKSUM_URL to the ATool-<tag>.sha256 asset, or ATOOL_SKIP_CHECKSUM=1 to install unverified." >&2
+    exit 1
+  fi
+fi
 
 EXTRACT_DIR="$WORK_DIR/extracted"
 mkdir -p "$EXTRACT_DIR"

@@ -22,12 +22,54 @@ $work = Join-Path ([System.IO.Path]::GetTempPath()) ("ATool-install-" + [Guid]::
 New-Item -ItemType Directory -Path $work -Force | Out-Null
 try {
   $zipPath = Join-Path $work "ATool.zip"
-  if ($ArchiveUrl -match '^https?://') {
+  $isRemote = $false
+  if ($ArchiveUrl -match '^http://') {
+    if ($env:ATOOL_ALLOW_HTTP -ne "1") {
+      throw "Refusing insecure HTTP archive URL. Use HTTPS, or set ATOOL_ALLOW_HTTP=1 to allow HTTP explicitly."
+    }
+    $isRemote = $true
+    Invoke-WebRequest -Uri $ArchiveUrl -OutFile $zipPath -UseBasicParsing
+  } elseif ($ArchiveUrl -match '^https://') {
+    $isRemote = $true
     Invoke-WebRequest -Uri $ArchiveUrl -OutFile $zipPath -UseBasicParsing
   } elseif (Test-Path -LiteralPath $ArchiveUrl) {
     Copy-Item -LiteralPath $ArchiveUrl -Destination $zipPath -Force
+    Write-Host "Warning: installing from a local file without checksum verification." -ForegroundColor Yellow
   } else {
     throw "Unsupported or missing archive URL: $ArchiveUrl"
+  }
+
+  if ($isRemote) {
+    $skipChecksum = $env:ATOOL_SKIP_CHECKSUM -eq "1"
+    $checksumUrl = $env:ATOOL_CHECKSUM_URL
+    if (-not $checksumUrl) {
+      try {
+        $head = Invoke-WebRequest -Uri $ArchiveUrl -Method Head -UseBasicParsing -MaximumRedirection 5
+        $finalUrl = $head.BaseResponse.ResponseUri.AbsoluteUri
+        if ($finalUrl -match '/download/([^/]+)/') {
+          $tag = $Matches[1]
+          $checksumUrl = ($finalUrl -replace '/[^/]+$', '') + "/ATool-$tag.sha256"
+        }
+      } catch {}
+    }
+    if ($checksumUrl) {
+      try {
+        $checksumText = (Invoke-WebRequest -Uri $checksumUrl -UseBasicParsing).Content
+        $entry = ($checksumText -split "\r?\n" | Where-Object { $_ -match '(?i)\bATool\.zip\s*$' } | Select-Object -First 1)
+        $expected = if ($entry) { (($entry -split '\s+')[0]).Trim().ToLowerInvariant() } else { "" }
+        if (-not $expected) { throw "Checksum file has no entry for ATool.zip: $checksumUrl" }
+        $actual = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($actual -ne $expected) { throw "SHA-256 mismatch for ATool.zip (expected $expected, got $actual). Refusing to install." }
+        Write-Host "Verified SHA-256 checksum for ATool.zip."
+      } catch {
+        if (-not $skipChecksum) { throw "Could not verify the archive checksum ($checksumUrl): $($_.Exception.Message). Set ATOOL_SKIP_CHECKSUM=1 to install unverified." }
+        Write-Host "Warning: checksum verification skipped (ATOOL_SKIP_CHECKSUM=1)." -ForegroundColor Yellow
+      }
+    } elseif ($skipChecksum) {
+      Write-Host "Warning: checksum verification skipped (ATOOL_SKIP_CHECKSUM=1)." -ForegroundColor Yellow
+    } else {
+      throw "Could not determine the checksum URL for $ArchiveUrl. Set ATOOL_CHECKSUM_URL to the ATool-<tag>.sha256 asset, or ATOOL_SKIP_CHECKSUM=1 to install unverified."
+    }
   }
 
   $extractDir = Join-Path $work "extracted"

@@ -436,7 +436,8 @@ function antigravitySessionsContent(env, view) {
         const shortTitle = title.length > 90 ? title.slice(0, 87) + "..." : title;
         const storeLabel = session.store === "antigravity-cli" ? "CLI" : "App/IDE";
         const steps = Number(session.stepCount) || 0;
-        const when = session.updatedAt ? new Date(session.updatedAt).toISOString().slice(0, 10) : "";
+        const updated = session.updatedAt ? new Date(session.updatedAt) : null;
+        const when = updated && !Number.isNaN(updated.getTime()) ? updated.toISOString().slice(0, 10) : "";
         return ui.row({ key: "import-row-" + session.id, w: "full", gap: 8, align: "center", wrap: true }, [
           ui.col({ grow: 1, shrink: true, gap: 1 }, [
             ui.text(shortTitle, { size: 12.5, lineHeight: 18, weight: "medium", color: "text-strong", wrap: true }),
@@ -576,7 +577,7 @@ function providerContent(env, view, options) {
     if (!compact && info.models.length > 0) {
       const names = info.models.map((model) => (model && model.name) || (model && model.id) || "").filter(Boolean);
       const shown = names.slice(0, 10);
-      rows.push(ui.text(shown.join(" · ") + (names.length > shown.length ? " · +" + (names.length - shown.length) + " more" : ""), SMALL, { selectable: true }));
+      rows.push(ui.text(shown.join(" · ") + (names.length > shown.length ? " · +" + (names.length - shown.length) + " more" : ""), Object.assign({}, SMALL, { selectable: true })));
     }
     const agyVersion = typeof info.status.agyVersion === "string" ? info.status.agyVersion.trim() : "";
     rows.push(

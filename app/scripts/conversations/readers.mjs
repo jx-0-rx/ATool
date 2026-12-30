@@ -357,6 +357,7 @@ function claudeSummary(entry) {
 const claude = {
   async list({ limit, query, directory, all }) {
     const files = listFiles(path.join(claudeDir(), "projects"), 1, (name) => /^[0-9a-f-]{36}\.jsonl$/.test(name))
+      .filter((entry) => !entry.file.split(path.sep).some((segment) => segment.startsWith("atool-codex-import-")))
     return pickSummaries(files, claudeSummary, { limit, query, directory, all })
   },
   async summary(id) {
@@ -392,7 +393,7 @@ const claude = {
     return { ...(await this.summary(id)), turns: [...turns, ...added.map(({ turn }, index) => ({ ...turn, id: `synced-${turn.at}-${index}`, done: true }))] }
   },
   async revision(id) {
-    return statRevision(claudeFile(id))
+    return `${statRevision(claudeFile(id))}|${statRevision(claudeSyncedFile(id))}`
   },
 }
 

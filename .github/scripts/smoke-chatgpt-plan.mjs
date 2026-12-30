@@ -9,6 +9,7 @@ import http from "node:http"
 import os from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
+import { chatGptModelsCacheFile, readCachedChatGptModels } from "../../app/scripts/chatgpt-plan.mjs"
 import { listenOnSafePort } from "../../app/scripts/opencode-gateway-adapters.mjs"
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..")
@@ -370,9 +371,22 @@ try {
   await command(["--remove-opencode-chatgpt"])
   assert.deepEqual(JSON.parse(fs.readFileSync(openCodeConfig, "utf8")), original)
 
+  // Discovery writes a metadata-only model cache so cold OpenCode boots have models synchronously.
+  const prevCredsEnv = process.env.ATOOL_CHATGPT_CREDENTIALS
+  process.env.ATOOL_CHATGPT_CREDENTIALS = credentialsFile
+  try {
+    assert.ok(fs.existsSync(chatGptModelsCacheFile()), "ChatGPT model cache file written on discovery")
+    const cachedModels = readCachedChatGptModels()
+    assert.deepEqual(cachedModels.map((m) => m.id), ["gpt-6-luna"], "readCachedChatGptModels returns visible ChatGPT models")
+  } finally {
+    if (prevCredsEnv === undefined) delete process.env.ATOOL_CHATGPT_CREDENTIALS
+    else process.env.ATOOL_CHATGPT_CREDENTIALS = prevCredsEnv
+  }
+
   // Sign-out revokes, clears tokens and keeps the registration for next time.
   assert.match(await command(["--chatgpt-logout"]), /disconnected/)
   assert.deepEqual(fake.revoked, ["refresh-1"])
+  assert.ok(!fs.existsSync(path.join(path.dirname(credentialsFile), "chatgpt-plan-models.json")), "logout clears ChatGPT model cache")
   const after = readCredentials()
   assert.equal(after.client_id, "oaiapp_test")
   for (const key of ["access_token", "refresh_token", "id_token"]) assert.equal(after[key], undefined)

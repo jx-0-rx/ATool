@@ -2,6 +2,7 @@ import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { defaultConfigPath } from "./mode.ts"
+import { writeFileAtomic } from "./atomic-write.ts"
 
 export const UI_SETTINGS_FILE = "antigravity-ui.json"
 
@@ -177,27 +178,6 @@ export function readUiSettings(options: UiSettingsOptions = {}): UiSettings {
     }
   } catch {
     return defaultUiSettings()
-  }
-}
-
-function writeFileAtomic(file: string, content: string): void {
-  fs.mkdirSync(path.dirname(file), { recursive: true })
-  const tempPath = `${file}.tmp-${process.pid}-${Date.now()}`
-  try {
-    fs.writeFileSync(tempPath, content, "utf8")
-    try {
-      fs.renameSync(tempPath, file)
-    } catch {
-      fs.copyFileSync(tempPath, file)
-      try {
-        fs.unlinkSync(tempPath)
-      } catch {}
-    }
-  } catch (error) {
-    try {
-      fs.unlinkSync(tempPath)
-    } catch {}
-    throw error
   }
 }
 

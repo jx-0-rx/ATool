@@ -1,6 +1,6 @@
 // Small dependency-free helpers shared by the gateway modules.
 
-import { SERVICE_NAME } from "./constants.mjs"
+import { DIRECT_SESSION_HEADER, SERVICE_NAME } from "./constants.mjs"
 
 function splitList(value) {
   return String(value ?? "")
@@ -115,6 +115,18 @@ function hasHeader(headers, name) {
   return Object.keys(headers || {}).some((key) => headerNameMatches(key, name) && String(headers[key] || "").trim())
 }
 
+function directHeaderMap(credentials, sessionId) {
+  const headers = {}
+  for (const [key, value] of Object.entries(credentials.headers || {})) {
+    if (typeof value !== "string" || !value) continue
+    if (/^(authorization|proxy-authorization|x-api-key|x-goog-api-key|x-auth-token|api-key|cookie)$/i.test(key)) continue
+    headers[key] = value
+  }
+  const sessionKey = Object.keys(headers).find((key) => headerNameMatches(key, DIRECT_SESSION_HEADER)) || DIRECT_SESSION_HEADER
+  headers[sessionKey] = sessionId
+  return headers
+}
+
 // The saved choice for one direct provider. Falls back to that provider's entries in
 // the all-provider selection (--app antigravity --select). null means automatic.
 
@@ -141,6 +153,7 @@ export {
   headerNameMatches,
   parseHeadersEnv,
   hasHeader,
+  directHeaderMap,
   timestamp,
   tomlString,
 }

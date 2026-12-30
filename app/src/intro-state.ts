@@ -1,6 +1,7 @@
 import fs from "node:fs"
 import path from "node:path"
 import { defaultConfigPath } from "./mode.ts"
+import { writeFileAtomic } from "./atomic-write.ts"
 
 export const INTRO_STATE_FILE = "antigravity-intro.json"
 
@@ -69,8 +70,7 @@ export function markIntroShown(version = "", options: IntroStateOptions = {}): I
   }
   const file = resolveIntroStateFile(options)
   try {
-    fs.mkdirSync(path.dirname(file), { recursive: true })
-    fs.writeFileSync(file, `${JSON.stringify(state, null, 2)}\n`, "utf8")
+    writeFileAtomic(file, `${JSON.stringify(state, null, 2)}\n`)
   } catch {}
   return state
 }

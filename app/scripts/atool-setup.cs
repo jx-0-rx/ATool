@@ -9,7 +9,9 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Net;
+using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 
 [assembly: System.Reflection.AssemblyTitle("ATool Setup")]
 [assembly: System.Reflection.AssemblyDescription("Install ATool from the latest GitHub release")]
@@ -53,8 +55,14 @@ static class Program
         {
             Directory.CreateDirectory(work);
             string bootstrap = Path.Combine(work, "atool-bootstrap.mjs");
+            if (url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) &&
+                Environment.GetEnvironmentVariable("ATOOL_SETUP_ALLOW_HTTP") != "1")
+            {
+                throw new Exception("Refusing insecure HTTP bootstrap URL. Use HTTPS, or set ATOOL_SETUP_ALLOW_HTTP=1 to allow HTTP explicitly.");
+            }
             Console.WriteLine("Downloading " + url);
             DownloadBootstrap(url, bootstrap);
+            VerifyBootstrap(bootstrap, url);
 
             StringBuilder arguments = new StringBuilder(Quote(bootstrap));
             foreach (string arg in args) arguments.Append(' ').Append(Quote(arg));
@@ -167,6 +175,66 @@ static class Program
         {
             return null;
         }
+    }
+
+    static string Sha256Hex(string file)
+    {
+        using (SHA256 sha = SHA256.Create())
+        using (FileStream stream = File.OpenRead(file))
+        {
+            byte[] hash = sha.ComputeHash(stream);
+            StringBuilder hex = new StringBuilder(hash.Length * 2);
+            foreach (byte b in hash) hex.Append(b.ToString("x2"));
+            return hex.ToString();
+        }
+    }
+
+    static string FetchReleaseBootstrapDigest()
+    {
+        try
+        {
+            try { ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12; } catch { }
+            HttpWebRequest request = (HttpWebRequest)WebRequest.Create("https://api.github.com/repos/jx-0-rx/ATool/releases/latest");
+            request.UserAgent = "ATool-Setup";
+            request.Accept = "application/vnd.github+json";
+            request.Timeout = 30000;
+            request.ReadWriteTimeout = 30000;
+            using (WebResponse response = request.GetResponse())
+            using (StreamReader reader = new StreamReader(response.GetResponseStream(), Encoding.UTF8))
+            {
+                string json = reader.ReadToEnd();
+                Match match = Regex.Match(json,
+                    "\"name\"\\s*:\\s*\"atool-bootstrap\\.mjs\"(?:(?!\"name\"\\s*:)[\\s\\S])*?\"digest\"\\s*:\\s*\"sha256:([0-9a-fA-F]{64})\"");
+                return match.Success ? match.Groups[1].Value.ToLowerInvariant() : null;
+            }
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    static void VerifyBootstrap(string file, string url)
+    {
+        if (url.StartsWith("file://", StringComparison.OrdinalIgnoreCase) || File.Exists(url)) return;
+        string expected = Environment.GetEnvironmentVariable("ATOOL_BOOTSTRAP_SHA256");
+        if (!string.IsNullOrEmpty(expected))
+        {
+            expected = expected.Trim().ToLowerInvariant();
+            string actual = Sha256Hex(file);
+            if (actual != expected) throw new Exception("SHA-256 mismatch for atool-bootstrap.mjs (expected " + expected + ", got " + actual + ").");
+            Console.WriteLine("Verified SHA-256 for atool-bootstrap.mjs.");
+            return;
+        }
+        string digest = FetchReleaseBootstrapDigest();
+        if (string.IsNullOrEmpty(digest))
+        {
+            Console.WriteLine("Warning: could not verify bootstrap integrity (release digest unavailable); fetched over HTTPS.");
+            return;
+        }
+        string actualHash = Sha256Hex(file);
+        if (actualHash != digest) throw new Exception("SHA-256 mismatch for atool-bootstrap.mjs (release digest).");
+        Console.WriteLine("Verified SHA-256 for atool-bootstrap.mjs.");
     }
 
     static void DownloadBootstrap(string url, string file)

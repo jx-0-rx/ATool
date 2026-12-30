@@ -1,5 +1,6 @@
 import crypto from "node:crypto"
 import fs from "node:fs"
+import { writeFileAtomic } from "./atomic-write.ts"
 import os from "node:os"
 import path from "node:path"
 import {
@@ -196,21 +197,7 @@ export function writeSessionSyncState(
     links: state.links,
     updatedAt: finiteNumber(state.updatedAt, Date.now()),
   }
-  fs.mkdirSync(path.dirname(file), { recursive: true })
-  const temp = `${file}.tmp-${process.pid}-${Date.now()}-${crypto.randomBytes(4).toString("hex")}`
-  const content = `${JSON.stringify(normalized, null, 2)}\n`
-  try {
-    fs.writeFileSync(temp, content, { encoding: "utf8", mode: 0o600 })
-    try {
-      fs.renameSync(temp, file)
-    } catch {
-      fs.copyFileSync(temp, file)
-    }
-  } finally {
-    try {
-      fs.unlinkSync(temp)
-    } catch {}
-  }
+  writeFileAtomic(file, `${JSON.stringify(normalized, null, 2)}\n`)
   return normalized
 }
 

@@ -31,7 +31,7 @@ function isRecord(value: unknown): value is Record<string, any> {
 
 /** An AI SDK file of any shape as a Chat Completions part. */
 function fileToChatPart(data: unknown, mediaType: string, filename?: string): Record<string, any> {
-  const mime = mediaType && !mediaType.endsWith("/*") ? mediaType : "image/png"
+  const mime = mediaType && !mediaType.endsWith("/*") ? mediaType : "application/octet-stream"
   let value = ""
   if (data instanceof URL) value = data.href
   else if (data instanceof ArrayBuffer) value = Buffer.from(new Uint8Array(data)).toString("base64")
@@ -196,7 +196,11 @@ export function v3CallOptionsToOpenAIBody(args: {
   }
 
   const headers = options.headers ?? {}
-  const headerVariant = String(headers["x-opencode-variant"] ?? headers["x-antigravity-variant"] ?? "").trim()
+  const headerCI = (name: string) => {
+    const key = Object.keys(headers).find((entry) => entry.toLowerCase() === name.toLowerCase())
+    return key ? headers[key] : undefined
+  }
+  const headerVariant = String(headerCI("x-opencode-variant") ?? headerCI("x-antigravity-variant") ?? "").trim()
   const effort = headerVariant || variant || ""
   const format = options.responseFormat
   const responseFormat =
@@ -507,20 +511,26 @@ export function createInProcessChatLanguageModel(args: {
   const doStream = async (options: LanguageModelV3CallOptions) => {
     const body = v3CallOptionsToOpenAIBody({ modelID: entry.id, variant, options })
     const headers = options.headers ?? {}
+    const headerCI = (name: string) => {
+      const key = Object.keys(headers).find((entry) => entry.toLowerCase() === name.toLowerCase())
+      return key ? headers[key] : undefined
+    }
     const sessionId = String(
       ["x-opencode-session-id", "x-opencode-session", "x-antigravity-session-id", "x-session-affinity"]
-        .map((name) => headers[name])
+        .map((name) => headerCI(name))
         .find(Boolean) ?? "",
     )
+    let sink: InProcessSseResponse | undefined
     const abortController = new AbortController()
     const upstreamSignal = options.abortSignal
-    const onAbort = () => abortController.abort(upstreamSignal?.reason)
+    const onAbort = () => {
+      abortController.abort(upstreamSignal?.reason)
+      sink?.abort()
+    }
     if (upstreamSignal) {
       if (upstreamSignal.aborted) abortController.abort(upstreamSignal.reason)
       else upstreamSignal.addEventListener("abort", onAbort, { once: true })
     }
-
-    let sink: InProcessSseResponse | undefined
     const stream = new ReadableStream<LanguageModelV3StreamPart>({
       start: (controller) => {
         void (async () => {
@@ -539,7 +549,7 @@ export function createInProcessChatLanguageModel(args: {
               signal: abortController.signal,
             })
             if (!sink.writableEnded && !sink.destroyed) {
-              sink.finalizeSuccess()
+              sink.end()
             }
           } catch (error) {
             const err = error instanceof Error ? error : new Error(String(error))
@@ -592,6 +602,11 @@ export function createInProcessChatLanguageModel(args: {
           usage = value.usage
         }
       }
+    } catch (error) {
+      try {
+        await reader.cancel()
+      } catch {}
+      throw error
     } finally {
       reader.releaseLock()
     }

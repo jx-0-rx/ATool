@@ -193,10 +193,15 @@ export function resolveTuiOptions(raw: unknown): ResolvedTuiOptions {
           : fallbackBind
     const paletteDefault = palette ?? (TUI_COMMAND_DEFAULTS[key].defaultPalette !== false)
     const commandEnabled = override?.enabled !== false
+    // An explicit per-command `true` wins over global/default false; only an explicit false disables.
+    const paletteEnabled =
+      override?.palette !== undefined ? override.palette !== false : paletteDefault && override?.palette !== false
+    const slashEnabled =
+      override?.slash !== undefined ? override.slash !== false : slash && override?.slash !== false
     commands[key] = {
       enabled: commandEnabled,
-      palette: commandEnabled && paletteDefault && override?.palette !== false,
-      slash: commandEnabled && slash && override?.slash !== false,
+      palette: commandEnabled && paletteEnabled,
+      slash: commandEnabled && slashEnabled,
       bind: commandEnabled ? bind : false,
     }
   }

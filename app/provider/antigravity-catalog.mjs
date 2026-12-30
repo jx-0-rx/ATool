@@ -1,5 +1,4 @@
 // app/src/acp.ts
-import { spawnSync as spawnSync2 } from "node:child_process";
 import fs3 from "node:fs";
 import os2 from "node:os";
 import path3 from "node:path";
@@ -257,6 +256,17 @@ function resolveSpawnTarget(command, args = [], options = {}) {
 function spawnPortable(command, args = [], options = {}) {
   const target = resolveSpawnTarget(command, args, options);
   return spawn(target.command, target.args, options);
+}
+function killTree(child) {
+  if (!child || child.exitCode !== null) return;
+  try {
+    if (WINDOWS && child.pid) {
+      spawn("taskkill", ["/pid", String(child.pid), "/t", "/f"], { windowsHide: true, stdio: "ignore" });
+    } else {
+      child.kill("SIGTERM");
+    }
+  } catch {
+  }
 }
 
 // app/src/acp.ts
@@ -580,7 +590,7 @@ ${tail}` : ""}`)
   notify(method, params) {
     this.write({ jsonrpc: "2.0", method, params });
   }
-  initialize() {
+  initialize(timeoutMs) {
     const clientCapabilities = {};
     const fsCapabilities = {};
     if (this.options.onReadTextFile) fsCapabilities.readTextFile = true;
@@ -593,11 +603,11 @@ ${tail}` : ""}`)
       protocolVersion: 1,
       clientCapabilities,
       clientInfo: { name: "opencode-antigravity-local", version: "0.1.0" }
-    });
+    }, timeoutMs !== void 0 ? { timeoutMs } : void 0);
   }
-  async authenticate(methodId = "oauth-personal") {
+  async authenticate(methodId = "oauth-personal", timeoutMs = 15e3) {
     try {
-      return await this.request("authenticate", { methodId }, { timeoutMs: 15e3 });
+      return await this.request("authenticate", { methodId }, { timeoutMs });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       if (/Method not found|Unsupported client method|-32601/i.test(message)) return void 0;
@@ -610,8 +620,8 @@ ${tail}` : ""}`)
     if (meta && Object.keys(meta).length > 0) params._meta = meta;
     return params;
   }
-  newSession(cwd, mcpServers = [], meta) {
-    return this.request("session/new", this.sessionParams(cwd, mcpServers, meta), { timeoutMs: 3e4 });
+  newSession(cwd, mcpServers = [], meta, timeoutMs = 3e4) {
+    return this.request("session/new", this.sessionParams(cwd, mcpServers, meta), { timeoutMs });
   }
   resumeSession(sessionId, cwd, mcpServers = [], meta) {
     return this.request(
@@ -636,18 +646,7 @@ ${tail}` : ""}`)
     this.notify("session/cancel", { sessionId });
   }
   killImmediate() {
-    if (this.proc.exitCode !== null || this.proc.signalCode !== null) return;
-    const pid = this.proc.pid;
-    if (pid !== void 0 && process.platform === "win32") {
-      try {
-        spawnSync2("taskkill", ["/PID", String(pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
-      } catch {
-      }
-    }
-    try {
-      this.proc.kill("SIGKILL");
-    } catch {
-    }
+    killTree(this.proc);
   }
   async dispose() {
     if (this.disposed) return;
@@ -658,17 +657,7 @@ ${tail}` : ""}`)
       this.proc.stdin.end();
     } catch {
     }
-    const pid = this.proc.pid;
-    if (pid !== void 0 && process.platform === "win32") {
-      try {
-        spawnSync2("taskkill", ["/PID", String(pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
-      } catch {
-      }
-    }
-    try {
-      this.proc.kill();
-    } catch {
-    }
+    killTree(this.proc);
     for (const stream of [this.proc.stdin, this.proc.stdout, this.proc.stderr]) {
       try {
         ;
@@ -766,9 +755,9 @@ async function discoverModels(options) {
     extraArgs: googleAgyArgs(options.env)
   });
   try {
-    await proc.initialize();
-    const auth = await proc.authenticate("oauth-personal");
-    const session = await proc.newSession(options.cwd, []);
+    await proc.initialize(options.timeoutMs);
+    const auth = await proc.authenticate("oauth-personal", options.timeoutMs);
+    const session = await proc.newSession(options.cwd, [], void 0, options.timeoutMs);
     const models = buildCatalog(session);
     const tier = auth?._meta?.antigravity?.tier?.name;
     return { models, ...typeof tier === "string" ? { tier } : {} };
@@ -1049,7 +1038,7 @@ var DirectTokenProvider = class {
       const refreshed = await this.refreshToken(credential);
       return refreshed.accessToken;
     } catch (error) {
-      if (credential.accessToken && credential.expiresAt > now + 5e3) {
+      if (!forceRefresh && credential.accessToken && credential.expiresAt > now + 5e3) {
         this.cached = {
           accessToken: credential.accessToken,
           expiresAt: credential.expiresAt,
@@ -1059,7 +1048,7 @@ var DirectTokenProvider = class {
       }
       try {
         credential = await this.loadCredential();
-        if (credential.accessToken && credential.expiresAt > this.now() + 5e3) {
+        if (!forceRefresh && credential.accessToken && credential.expiresAt > this.now() + 5e3) {
           this.cached = {
             accessToken: credential.accessToken,
             expiresAt: credential.expiresAt,
@@ -1079,12 +1068,12 @@ var DirectTokenProvider = class {
 };
 
 // app/src/agy-version.ts
-import { spawn as spawn3 } from "node:child_process";
+import { spawn as spawn2 } from "node:child_process";
 import fs5 from "node:fs";
 var AGY_USER_AGENT_FALLBACK_VERSION = "1.6.1";
 var AGY_USER_AGENT_CLIENT_BUILD = "1048171266";
 var DEFAULT_TIMEOUT_MS = 5e3;
-var DEFAULT_CACHE_TTL_MS = 3e4;
+var DEFAULT_CACHE_TTL_MS = 10 * 6e4;
 var MAX_VERSION_OUTPUT_CHARS = 2048;
 var buildCache = /* @__PURE__ */ new Map();
 var inflight = /* @__PURE__ */ new Map();
@@ -1130,7 +1119,7 @@ function runAgyVersion(binary, env, timeoutMs) {
     timer.unref?.();
     try {
       const target = resolveSpawnTarget(binary, ["--version"], { env });
-      child = spawn3(target.command, target.args, {
+      child = spawn2(target.command, target.args, {
         env,
         windowsHide: true,
         stdio: ["ignore", "pipe", "ignore"]

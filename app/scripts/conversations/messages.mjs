@@ -1,6 +1,5 @@
 // Sends a message from one agent to a conversation in another app and returns the reply.
 
-import { spawn } from "node:child_process"
 import crypto from "node:crypto"
 import fs from "node:fs"
 import os from "node:os"
@@ -11,6 +10,7 @@ import { claudeOpenSession, openCodeRequest, readConversation, readers } from ".
 import { codexIsOpen, withCodex } from "./writers.mjs"
 import { resolveClaudeBinary } from "../claude-launch.mjs"
 import { resolveCodexBinary, spawnCodexProcess } from "../codex-runtime.mjs"
+import { killTree, spawnPortable } from "../windows-shim.mjs"
 
 export const MAX_HOPS = 4
 const PAIR_BUDGET = 8
@@ -64,7 +64,7 @@ export function envelope(entry, text) {
 // ---------------------------------------------------------------- one sender per app
 
 function runToEnd(child, input, signal) {
-  return new Promise((resolve) => {
+  const promise = new Promise((resolve) => {
     let output = ""
     const collect = (chunk) => {
       output = (output + chunk).slice(-20_000)
@@ -75,8 +75,10 @@ function runToEnd(child, input, signal) {
     child.stdin?.end(input)
     child.on("error", (error) => resolve({ code: 1, output: error.message }))
     child.on("close", (code) => resolve({ code: code ?? 1, output }))
-    signal.addEventListener("abort", () => child.kill(), { once: true })
+    signal.addEventListener("abort", () => killTree(child), { once: true })
   })
+  promise.child = child
+  return promise
 }
 
 const workingDirectory = (directory) => (directory && fs.existsSync(directory) ? directory : os.homedir())
@@ -97,11 +99,10 @@ const senders = {
     const env = { ...process.env }
     for (const key of ["CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SSE_PORT", "CLAUDE_CODE_SESSION_ID"]) delete env[key]
     const binary = resolveClaudeBinary()
-    const child = spawn(binary, ["-p", "--resume", id], {
+    const child = spawnPortable(binary, ["-p", "--resume", id], {
       cwd: workingDirectory(directory),
       env,
       windowsHide: true,
-      shell: /\.(cmd|bat)$/i.test(binary),
       stdio: ["pipe", "pipe", "pipe"],
     })
     return runToEnd(child, text, signal)
@@ -162,6 +163,17 @@ export async function sendMessage({ to, from, text, timeoutMs = 600_000, wait = 
     sending.then((value) => { finished = value }, () => {})
     if (!wait) {
       await Promise.race([sending, sleep(3000)])
+      if (!finished) {
+        // Detach so this process can exit while the answering program finishes.
+        const child = sending.child
+        try {
+          child?.unref?.()
+          child?.stdin?.unref?.()
+          child?.stdout?.unref?.()
+          child?.stderr?.unref?.()
+        } catch {}
+      }
+      await close()
       return { reply: "", tag: entry.tag, waiting: true }
     }
     const deadline = Date.now() + timeoutMs
@@ -184,6 +196,8 @@ export async function sendMessage({ to, from, text, timeoutMs = 600_000, wait = 
       }
       if (ended) throw new Error(`${HARNESS_NAMES[to.harness]} stopped without answering: ${oneLine(ended.output, 300) || `exit code ${ended.code}`}`)
     }
+    controller.abort()
+    await close()
     return { reply: "", tag: entry.tag, waiting: true }
   } catch (error) {
     controller.abort()

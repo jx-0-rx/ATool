@@ -2,6 +2,7 @@ import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { antigravityModelSource } from "../scripts/agy-google-dir.mjs"
+import { writeFileAtomic } from "./atomic-write.ts"
 
 export type ModelFamily = "gemini" | "claude" | "gpt" | "unknown"
 
@@ -169,23 +170,13 @@ export function writeCatalogMetadata(models: readonly CatalogModelInfo[]): void 
     // models. Direct mode needs the Google entries, so keep the last ones.
     if (antigravityModelSource() !== "google") return
     const file = modelCatalogFile()
-    fs.mkdirSync(path.dirname(file), { recursive: true })
     const map: Record<string, CatalogModelInfo> = {}
     for (const model of models) {
       if (!model || typeof model.id !== "string" || !model.id) continue
       map[model.id] = model
     }
     const payload = JSON.stringify({ version: 2, updatedAt: Date.now(), models: map }, null, 2)
-    const tmp = `${file}.${process.pid}.tmp`
-    try {
-      fs.writeFileSync(tmp, payload, "utf8")
-      fs.renameSync(tmp, file)
-    } catch {
-      try {
-        fs.rmSync(tmp, { force: true })
-      } catch {}
-      fs.writeFileSync(file, payload, "utf8")
-    }
+    writeFileAtomic(file, payload)
   } catch {
     // Metadata cache is best-effort; the provider has a fallback.
   }

@@ -93,6 +93,15 @@ for (const name of documentedEnvs) {
   assert.ok(sourceText.includes(name), `documented environment variable ${name} is used in code`)
 }
 
+// 6. Bundles must stay built from this repo's sources (no foreign dev-machine paths),
+//    and the catalog bundle must include the shared killTree/timeout helpers.
+const providerBundle = fs.readFileSync(path.join(ROOT, "app", "provider", "provider.mjs"), "utf8")
+assert.ok(providerBundle.includes("getDirectManager"), "provider.mjs exports getDirectManager")
+assert.ok(!providerBundle.includes("../../dev/opencode-antigravity-local"), "provider.mjs was not built from a foreign dev checkout")
+const catalogBundle = fs.readFileSync(path.join(ROOT, "app", "provider", "antigravity-catalog.mjs"), "utf8")
+assert.ok(catalogBundle.includes("syncAntigravityCatalog"), "antigravity-catalog.mjs exports syncAntigravityCatalog")
+assert.ok(catalogBundle.includes("function killTree"), "antigravity-catalog.mjs includes the shared killTree helper")
+
 // 5. Every smoke script must contain real assertions (not an empty placeholder).
 for (const name of smokeScripts) {
   const text = fs.readFileSync(path.join(smokeDir, name), "utf8")

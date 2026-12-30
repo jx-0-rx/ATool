@@ -8,6 +8,7 @@ import {
   PROVIDER_DEFAULTS,
 } from "./constants.mjs"
 import { openCodeStateFile } from "./state.mjs"
+import { ATOOL_VERSION } from "./version.mjs"
 import {
   isLocalBaseUrl,
   isObject,
@@ -62,6 +63,7 @@ async function openCodeServiceGet(service, pathname) {
     headers: {
       Authorization: `Basic ${Buffer.from(`opencode:${service.password}`, "utf8").toString("base64")}`,
     },
+    signal: AbortSignal.timeout(15_000),
   })
   const text = await response.text().catch(() => "")
   let parsed
@@ -146,7 +148,7 @@ function authHeadersFor(creds, extra = {}) {
     ...creds.headers,
     Authorization: `Bearer ${creds.token}`,
     Accept: "application/json",
-    "User-Agent": "atool-opencode-gateway/0.5.7",
+    "User-Agent": `atool-opencode-gateway/${ATOOL_VERSION}`,
     ...extra,
   }
 }
@@ -249,7 +251,7 @@ async function fetchUpstreamModels(creds, options) {
   let lastError
   for (const url of candidates) {
     try {
-      const response = await fetch(url, { headers: authHeadersFor(creds) })
+      const response = await fetch(url, { headers: authHeadersFor(creds), signal: AbortSignal.timeout(15_000) })
       if (!response.ok) {
         lastError = new Error(`GET ${url} returned ${response.status}`)
         continue
@@ -483,7 +485,15 @@ function resolveCatalogAuth({ providerId, protocol, providerConfig, configProvid
  * is enough, and through OpenCode itself for everything else (signed requests, sign-ins
  * that expire, settings only OpenCode knows). No provider that works in OpenCode is lost.
  */
-function resolveCatalogRoute({ providerId, protocolInfo, providerConfig, configProvider, model, activeCredentials }) {
+function resolveCatalogRoute({
+  providerId,
+  protocolInfo,
+  providerConfig,
+  configProvider,
+  model,
+  activeCredentials,
+  env = process.env,
+}) {
   const throughOpenCode = (reason) => ({
     protocol: "opencode-session",
     baseURL: "",
@@ -505,9 +515,8 @@ function resolveCatalogRoute({ providerId, protocolInfo, providerConfig, configP
   const base = resolveCatalogBaseURL({ providerId, canonical, providerConfig, configProvider, model })
   const headers = resolveCatalogHeaders({ model, providerConfig, configProvider })
   const unresolved = [...headers.unresolved]
-  const body = resolveTemplatesDeep(mergeRawObject(configProvider.body, providerConfig.body, model.body), process.env, unresolved)
+  const body = resolveTemplatesDeep(mergeRawObject(configProvider.body, providerConfig.body, model.body), env, unresolved)
   if (base.error) return throughOpenCode(base.error)
-  if (unresolved.length > 0 && base.error) return throughOpenCode(base.error)
   if (unresolved.length > 0) {
     const distinctHeaders = uniqueStrings(unresolved.filter((item) => !item.includes(" ") && item.length < 80))
     return throughOpenCode(
@@ -522,7 +531,7 @@ function resolveCatalogRoute({ providerId, protocolInfo, providerConfig, configP
     model,
     credential,
     baseURL: base.baseURL,
-    env: process.env,
+    env,
   })
   if (auth.error) return throughOpenCode(auth.error)
   return {

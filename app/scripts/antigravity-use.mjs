@@ -126,7 +126,14 @@ function startWatched(task) {
 export async function withOpenCode(task) {
   try {
     return await task()
-  } catch {
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    const unreachable =
+      error?.code === "ENOENT" ||
+      /could not read|could not reach|descriptor|fetch failed|ECONNREFUSED|ECONNRESET|ETIMEDOUT|network|socket hang up/i.test(
+        message,
+      )
+    if (!unreachable) throw error
     await runOpenCode(["service", "start"], { cwd: homeDir(), timeoutMs: 30_000 })
     return task()
   }

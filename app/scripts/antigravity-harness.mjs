@@ -15,11 +15,12 @@ import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import readline from "node:readline"
-import { agyProcessCwd, googleAgyArgs, withoutAtoolGatewayEnv } from "./agy-google-dir.mjs"
-import { spawnPortable } from "./windows-shim.mjs"
+import { agyProcessCwd, googleAgyArgs, googleGeminiDir, withoutAtoolGatewayEnv } from "./agy-google-dir.mjs"
+import { killTree, spawnPortable } from "./windows-shim.mjs"
 import { sendJson, writeChunk } from "./opencode-gateway-adapters.mjs"
 import { attachmentAsText, attachmentText, readParts, textOf } from "./content-parts.mjs"
 import { callerDirectory } from "./opencode-harness.mjs"
+import { ATOOL_VERSION } from "./gateway/version.mjs"
 
 export const ANTIGRAVITY_PROVIDER_ID = "antigravity"
 export const ANTIGRAVITY_ACP_MODES = new Set(["plan", "accept-edits", "auto"])
@@ -187,17 +188,6 @@ function buildAgyEnv(source = process.env) {
     for (const key of OAUTH_COLLIDING_ENV_KEYS) delete env[key]
   }
   return env
-}
-
-function killTree(child) {
-  if (!child || child.exitCode !== null) return
-  try {
-    if (process.platform === "win32" && child.pid) {
-      spawn("taskkill", ["/pid", String(child.pid), "/t", "/f"], { windowsHide: true, stdio: "ignore" })
-    } else {
-      child.kill("SIGTERM")
-    }
-  } catch {}
 }
 
 function acpChunkText(update) {
@@ -393,6 +383,9 @@ function resolveAcpThoughtLevel(requested, sessionConfigOptions, entry) {
 const AGY_AGENT = {
   name: "agy acp",
   needsLogin: true,
+  configSignature(env) {
+    return googleGeminiDir(env) || ""
+  },
   start(cwd, env) {
     const args = [...parseLauncherArgs(env), "acp", "--stdio", "--process-per-session", "--disable-telemetry", ...googleAgyArgs(env)]
     return spawnPortable(resolveAgyBinary(env), args, {
@@ -430,20 +423,30 @@ export class AcpGatewayRuntime {
     this.stderrTail = ""
     this.startPromise = null
     this.promptCapabilities = {}
+    this.configSignature = ""
   }
 
   async ensureStarted(cwd) {
-    if (this.child && !this.closed) return
     if (this.startPromise) return this.startPromise
-    this.startPromise = this.#spawnAndInit(cwd).finally(() => {
+    const nextSignature =
+      typeof this.agent.configSignature === "function" ? String(this.agent.configSignature(this.env) ?? "") : ""
+    if (this.child && !this.closed) {
+      if (nextSignature === this.configSignature || this.activeTurns.size > 0) return
+      // Antigravity switched between Google sign-in and ATool gateway mode while this
+      // runtime was alive; respawn with the updated `--gemini_dir` so `--process-per-session`
+      // workers do not read the gateway's model list as Google's.
+      this.dispose()
+    }
+    this.startPromise = this.#spawnAndInit(cwd, nextSignature).finally(() => {
       this.startPromise = null
     })
     return this.startPromise
   }
 
-  async #spawnAndInit(cwd) {
+  async #spawnAndInit(cwd, signature = "") {
     this.closed = false
     this.stderrTail = ""
+    this.configSignature = signature
     const child = this.agent.start(cwd, this.env)
     this.child = child
     const rl = readline.createInterface({ input: child.stdout })
@@ -476,7 +479,7 @@ export class AcpGatewayRuntime {
         "initialize",
         {
           protocolVersion: 1,
-          clientInfo: { name: "atool-gateway", version: "1.0.0" },
+          clientInfo: { name: "atool-gateway", version: ATOOL_VERSION },
           clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
         },
         { timeoutMs: 30_000 },

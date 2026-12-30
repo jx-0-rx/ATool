@@ -109,6 +109,7 @@ module.exports = plugin.defineWindow((ctx) => {
   let pendingRefreshTimer = null;
   let periodicTimer = null;
   let refreshPromise = null;
+  let refreshQueued = false;
   let startupKickScheduled = false;
   let introTimer = null;
   let introScheduledFor = "";
@@ -234,9 +235,13 @@ module.exports = plugin.defineWindow((ctx) => {
     }
     if (refreshPromise) {
       // Never let an older in-flight read clobber a forced refresh issued after
-      // a user action (mode switch, manual Retry, reload). Wait for it, then re-read.
+      // a user action (mode switch, manual Retry, reload). Wait for it, then re-read,
+      // coalescing repeated forced calls into a single follow-up refresh.
       if (!options.force) return refreshPromise;
+      if (refreshQueued) return refreshPromise;
+      refreshQueued = true;
       return refreshPromise.then(function () {
+        refreshQueued = false;
         return refresh(options);
       });
     }
@@ -310,8 +315,11 @@ module.exports = plugin.defineWindow((ctx) => {
           }
         }
         if (byKey.taskMode) {
-          if (byKey.taskMode.ok) state.taskMode = byKey.taskMode.data && typeof byKey.taskMode.data === "object" ? byKey.taskMode.data : null;
-          else if (sessionId) errors.push(byKey.taskMode.error);
+          // Ignore a stale answer if the user switched sessions mid-refresh.
+          if (sessionId === state.routedSessionId) {
+            if (byKey.taskMode.ok) state.taskMode = byKey.taskMode.data && typeof byKey.taskMode.data === "object" ? byKey.taskMode.data : null;
+            else if (sessionId) errors.push(byKey.taskMode.error);
+          }
         } else if (!sessionId) {
           state.taskMode = null;
         }
@@ -352,6 +360,7 @@ module.exports = plugin.defineWindow((ctx) => {
       return Promise.resolve();
     }
     return settle("taskMode", { sessionID: sessionId }).then((result) => {
+      if (disposed || state.routedSessionId !== sessionId) return;
       if (result.ok) {
         state.taskMode = result.data && typeof result.data === "object" ? result.data : null;
         fire();
@@ -1190,6 +1199,7 @@ module.exports = plugin.defineWindow((ctx) => {
       prefsStore.Set(sanitized);
     } catch (error) {
       Toast.Error("ATool settings", "Could not save preference: " + errorMessage(error));
+      return;
     }
     // Store.Changed normally applies the update; call applyPrefs too so hosts
     // that batch the signal still get the new prefs immediately.
@@ -1318,6 +1328,7 @@ module.exports = plugin.defineWindow((ctx) => {
       return render.titlebarView(env);
     },
     run: function () {
+      if (state.error && !state.loaded) return refresh({ force: true });
       return toggleMode();
     },
   }));

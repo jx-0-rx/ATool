@@ -4,7 +4,7 @@ import crypto from "node:crypto"
 import { MAX_BODY_BYTES } from "./constants.mjs"
 
 function sendJson(res, status, payload) {
-  if (res.writableEnded || res.destroyed) return
+  if (res.writableEnded || res.destroyed || res.headersSent) return
   res.writeHead(status, { "content-type": "application/json; charset=utf-8" })
   res.end(JSON.stringify(payload))
 }
@@ -53,6 +53,19 @@ function readJsonBody(req) {
     })
     req.on("error", reject)
   })
+}
+
+const UPSTREAM_FETCH_TIMEOUT_MS = 120_000
+
+/** Arms a connect/headers timeout on `controller`; call the returned clear fn once `fetch` resolves. */
+function armFetchTimeout(controller, timeoutMs = UPSTREAM_FETCH_TIMEOUT_MS) {
+  const timer = setTimeout(() => {
+    try {
+      controller.abort(new Error("Upstream request timed out before responding"))
+    } catch {}
+  }, timeoutMs)
+  timer.unref?.()
+  return () => clearTimeout(timer)
 }
 
 function tokenMatches(value, token) {
@@ -116,6 +129,7 @@ function sessionIdFor(req, body) {
 
 export {
   sendJson,
+  armFetchTimeout,
   readJsonBody,
   tokenMatches,
   authorized,

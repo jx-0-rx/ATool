@@ -2,6 +2,7 @@ import { execFile } from "node:child_process"
 import fs from "node:fs"
 import path from "node:path"
 import { promisify } from "node:util"
+import { resolvePowerShell } from "./runtime.ts"
 
 const execFileAsync = promisify(execFile)
 
@@ -68,23 +69,6 @@ public static class OpenCodeAgyCredential {
 "@
 [Console]::Out.Write([OpenCodeAgyCredential]::Read("gemini:antigravity-unified"))
 `
-
-function resolveWindowsPowerShell(): string {
-  const systemRoot = process.env.SystemRoot ?? "C:\\Windows"
-  const candidates = [
-    path.join(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
-    path.join(process.env.ProgramFiles ?? "C:\\Program Files", "PowerShell", "7", "pwsh.exe"),
-    "powershell.exe",
-    "pwsh",
-  ]
-  for (const candidate of candidates) {
-    if (candidate === "powershell.exe" || candidate === "pwsh") return candidate
-    try {
-      if (fs.statSync(candidate).isFile()) return candidate
-    } catch {}
-  }
-  return "powershell.exe"
-}
 
 export function decodeJwtExpiry(token: string | undefined): number | undefined {
   if (!token) return undefined
@@ -174,7 +158,7 @@ export async function readAntigravityCredential(): Promise<StoredAntigravityCred
 
   let raw = ""
   if (process.platform === "win32") {
-    const powershell = resolveWindowsPowerShell()
+    const powershell = resolvePowerShell() ?? "powershell.exe"
     let stdout = ""
     try {
       const result = await execFileAsync(
@@ -327,7 +311,7 @@ export class DirectTokenProvider {
       const refreshed = await this.refreshToken(credential)
       return refreshed.accessToken
     } catch (error) {
-      if (credential.accessToken && credential.expiresAt > now + 5_000) {
+      if (!forceRefresh && credential.accessToken && credential.expiresAt > now + 5_000) {
         this.cached = {
           accessToken: credential.accessToken,
           expiresAt: credential.expiresAt,
@@ -338,7 +322,7 @@ export class DirectTokenProvider {
       // The credential may have been refreshed by `agy`; a second attempt reads the keychain again.
       try {
         credential = await this.loadCredential()
-        if (credential.accessToken && credential.expiresAt > this.now() + 5_000) {
+        if (!forceRefresh && credential.accessToken && credential.expiresAt > this.now() + 5_000) {
           this.cached = {
             accessToken: credential.accessToken,
             expiresAt: credential.expiresAt,

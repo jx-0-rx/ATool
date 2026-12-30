@@ -3,7 +3,6 @@
 import crypto from "node:crypto"
 import { atoolSignature, readChatStream, reasoningFieldFor } from "../opencode-gateway-adapters.mjs"
 import {
-  attachmentAsText,
   chatContent,
   drained,
   readParts,
@@ -21,7 +20,7 @@ import {
   upstreamFailure,
 } from "./anthropic.mjs"
 import { buildNativeResponsesRequest, relayNativeResponses } from "./responses-upstream.mjs"
-import { sendJson, sessionIdFor } from "./http-util.mjs"
+import { armFetchTimeout, sendJson, sessionIdFor } from "./http-util.mjs"
 import { debug, isObject } from "./util.mjs"
 
 function responsesInputToOpenAIMessages(body, inputs, toolMap) {
@@ -56,8 +55,10 @@ function responsesInputToOpenAIMessages(body, inputs, toolMap) {
     if (!["function_call_output", "custom_tool_call_output", "tool_search_output"].includes(type)) flushToolAttachments()
     if (type === "function_call" || type === "custom_tool_call" || type === "tool_search_call" || (!type && item.call_id && item.name)) {
       let assistant = messages[messages.length - 1]
-      if (!assistant || assistant.role !== "assistant" || !Array.isArray(assistant.tool_calls)) {
+      if (!assistant || assistant.role !== "assistant") {
         assistant = pushAssistant({ content: null, tool_calls: [] })
+      } else if (!Array.isArray(assistant.tool_calls)) {
+        assistant.tool_calls = []
       }
       assistant.tool_calls.push({
         id: String(item.call_id || item.id || `call_${crypto.randomUUID().replace(/-/g, "").slice(0, 20)}`),
@@ -306,13 +307,15 @@ function isCodexClient(req) {
   return /codex/i.test(`${req.headers.originator || ""} ${req.headers["user-agent"] || ""}`)
 }
 
-function responsesOutputItemsFromChatMessage(message, toolMap, { reasoning, model, note }) {
+function responsesOutputItemsFromChatMessage(message, toolMap, { reasoning, model, note, truncated = false }) {
   const items = []
   const thought = reasoning ? findReasoning(message) : undefined
   if (thought) items.push(responsesReasoningItem(responsesItemId("rs"), thought.text, thought.field, model))
   const text = answerText(message).trim() + (note || "")
   if (text) items.push(responsesMessageItem(responsesItemId("msg"), text))
-  for (const call of Array.isArray(message?.tool_calls) ? message.tool_calls : []) {
+  // A tool call cut by the output limit has incomplete arguments; do not emit it.
+  const toolCalls = truncated ? [] : Array.isArray(message?.tool_calls) ? message.tool_calls : []
+  for (const call of toolCalls) {
     const args =
       typeof call?.function?.arguments === "string"
         ? call.function.arguments
@@ -476,6 +479,7 @@ async function relayNativeResponsesRequest(req, res, body, entry) {
   })
   const request = buildNativeResponsesRequest(entry, body, sessionIdFor(req, body))
   let upstream
+  const clearFetchTimeout = armFetchTimeout(controller)
   try {
     upstream = await fetch(request.url, {
       method: "POST",
@@ -492,6 +496,8 @@ async function relayNativeResponsesRequest(req, res, body, entry) {
       },
     })
     return true
+  } finally {
+    clearFetchTimeout()
   }
   if (upstream.status === 400 || upstream.status === 422) {
     debug("native responses request rejected", { model: entry.id, detail: (await upstream.text().catch(() => "")).slice(0, 300) })
@@ -560,8 +566,14 @@ async function handleResponses(req, res, body, { token, entry, inputs }) {
     return
   }
   const message = parsed?.choices?.[0]?.message && typeof parsed.choices[0].message === "object" ? parsed.choices[0].message : {}
-  const { note, ...ending } = responsesEnding(parsed?.choices?.[0]?.finish_reason, isCodexClient(req))
-  const output = responsesOutputItemsFromChatMessage(message, toolMap, { reasoning: wantsReasoning(body), model: requestedModel, note })
+  const finishReason = parsed?.choices?.[0]?.finish_reason
+  const { note, ...ending } = responsesEnding(finishReason, isCodexClient(req))
+  const output = responsesOutputItemsFromChatMessage(message, toolMap, {
+    reasoning: wantsReasoning(body),
+    model: requestedModel,
+    note,
+    truncated: finishReason === "length" && ending.status === "incomplete",
+  })
   sendJson(
     res,
     200,

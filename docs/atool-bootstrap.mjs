@@ -28,7 +28,7 @@ function entryPath(destination, rawName) {
   if (relative === "" || relative.startsWith("..") || path.isAbsolute(relative)) {
     throw new Error(`Archive entry escapes the destination: ${name}`);
   }
-  return { target, isDirectory: String(rawName).endsWith("/") };
+  return { target, isDirectory: name.endsWith("/") || String(rawName).endsWith("\\") };
 }
 function writeExtractedFile(file, data, mode) {
   fs.mkdirSync(path.dirname(file), { recursive: true });

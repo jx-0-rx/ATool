@@ -51,14 +51,34 @@ export function resolveClaudeBinary(env = process.env) {
   throw new Error("Claude Code was not found. Install Claude Code or Claude Desktop, or set ATOOL_CLAUDE_BIN.")
 }
 
-function resolveBun(env) {
+export function resolveBun(env) {
+  const windows = process.platform === "win32"
+  const home = env.HOME || env.USERPROFILE || os.homedir()
+  const localAppData = env.LOCALAPPDATA || (home ? path.join(home, "AppData", "Local") : "")
   const npmDirs = onPath(["node_modules"], env)
+  const exe = (name) => (windows ? `${name}.exe` : name)
   const candidates = [
     env.ATOOL_BUN_BIN?.trim(),
-    ...npmDirs.map((dir) => path.join(dir, "@opencode", "cli", "bin", "opencode.exe")),
-    ...onPath(["opencode.exe", "bun.exe"], env),
-    path.join(os.homedir(), ".opencode", "bin", "opencode.exe"),
-    path.join(os.homedir(), ".bun", "bin", "bun.exe"),
+    ...npmDirs.map((dir) => path.join(dir, "@opencode", "cli", "bin", exe("opencode"))),
+    ...onPath([exe("opencode"), exe("opencode-cli"), exe("bun")], env),
+    path.join(home, ".opencode", "bin", exe("opencode")),
+    path.join(home, ".bun", "bin", exe("bun")),
+    ...(windows && localAppData
+      ? [
+          path.join(localAppData, "Programs", "ai.opencode.desktop", "opencode-cli.exe"),
+          path.join(localAppData, "Programs", "OpenCode", "opencode-cli.exe"),
+          path.join(localAppData, "OpenCode", "opencode-cli.exe"),
+        ]
+      : []),
+    ...(process.platform === "darwin"
+      ? [
+          "/Applications/OpenCode.app/Contents/MacOS/opencode-cli",
+          "/Applications/OpenCode.app/Contents/Resources/opencode-cli",
+          "/opt/homebrew/bin/opencode",
+          "/opt/homebrew/bin/bun",
+        ]
+      : []),
+    ...(!windows ? ["/usr/local/bin/opencode", "/usr/local/bin/bun", path.join(home, ".local", "bin", "opencode")] : []),
   ]
   for (const candidate of candidates) {
     if (!candidate || !isFile(candidate)) continue

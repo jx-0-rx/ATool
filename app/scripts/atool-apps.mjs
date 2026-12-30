@@ -99,7 +99,11 @@ export function resolveOpenCodeBinary(env = process.env) {
     ...(isWindows
       ? []
       : isMac
-        ? []
+        ? [
+            path.join(home, ".local", "bin", "opencode"),
+            "/opt/homebrew/bin/opencode",
+            "/usr/local/bin/opencode",
+          ]
         : [path.join(home, ".local", "bin", "opencode"), "/usr/local/bin/opencode", "/opt/opencode/opencode"]),
   ])
 }
@@ -356,13 +360,14 @@ export function discoverApps(env = process.env) {
 
   const claudeBundled = (() => {
     const appData = env.APPDATA || path.join(home, "AppData", "Roaming")
+    const localAppData = env.LOCALAPPDATA || path.join(home, "AppData", "Local")
     const configRoot = env.XDG_CONFIG_HOME || path.join(home, ".config")
-    const base = isWindows
-      ? path.join(appData, "Claude", "claude-code")
+    const bases = isWindows
+      ? [path.join(appData, "Claude", "claude-code"), path.join(localAppData, "Claude", "claude-code")]
       : isMac
-        ? path.join(home, "Library", "Application Support", "Claude", "claude-code")
-        : path.join(configRoot, "Claude", "claude-code")
-    return newestClaudeDesktopBinary(base)
+        ? [path.join(home, "Library", "Application Support", "Claude", "claude-code")]
+        : [path.join(configRoot, "Claude", "claude-code")]
+    return bases.map(newestClaudeDesktopBinary).find(Boolean) || ""
   })()
 
   const opencodeDirect = firstFile([

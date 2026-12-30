@@ -274,7 +274,10 @@ export async function fetchRemoteMedia(
   options: RemoteMediaOptions = {},
 ): Promise<RemoteMediaResult> {
   const fetchFn = options.fetch ?? globalThis.fetch
-  const customTransport = Boolean(options.fetch || options.lookup)
+  // Only an explicitly injected `fetch` may bypass pinned-address transport.
+  // A custom DNS `lookup` alone must still go through the pinned request path,
+  // otherwise the validated IP is discarded and DNS rebinding becomes possible.
+  const customTransport = typeof options.fetch === "function"
   if (customTransport && typeof fetchFn !== "function") {
     throw new Error("fetch is not available to download remote media")
   }

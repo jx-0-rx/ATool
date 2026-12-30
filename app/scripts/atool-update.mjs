@@ -320,6 +320,49 @@ function pruneBackups(root) {
   }
 }
 
+const BRIDGES_SNAPSHOT_DIR = ".atool-bridges"
+
+function bridgeDestinations(env, target) {
+  const home = homeDir(env)
+  const codexHome = env.CODEX_HOME?.trim() ? path.resolve(env.CODEX_HOME.trim()) : path.join(home, ".codex")
+  const entries = [
+    { key: "gemini-bridge", dest: path.join(home, ".gemini", "config", "plugins", "atool-opencode-bridge") },
+    { key: "claude-bridge", dest: path.join(home, ".claude", "skills", "atool-bridge") },
+  ]
+  try {
+    for (const name of fs.readdirSync(path.join(target, "codex-plugin", "skills"))) {
+      entries.push({ key: `codex-skill-${name}`, dest: path.join(codexHome, "skills", name) })
+    }
+  } catch {}
+  return entries
+}
+
+function snapshotBridges(backup, target, env) {
+  try {
+    const root = path.join(backup, BRIDGES_SNAPSHOT_DIR)
+    for (const entry of bridgeDestinations(env, target)) {
+      if (!fs.existsSync(entry.dest)) continue
+      fs.mkdirSync(root, { recursive: true })
+      fs.cpSync(entry.dest, path.join(root, entry.key), { recursive: true })
+    }
+  } catch {}
+}
+
+function restoreBridges(backup, target, env) {
+  const root = path.join(backup, BRIDGES_SNAPSHOT_DIR)
+  if (!fs.existsSync(root)) return false
+  let restored = false
+  for (const entry of bridgeDestinations(env, target)) {
+    const source = path.join(root, entry.key)
+    if (!fs.existsSync(source)) continue
+    fs.rmSync(entry.dest, { recursive: true, force: true })
+    fs.mkdirSync(path.dirname(entry.dest), { recursive: true })
+    fs.cpSync(source, entry.dest, { recursive: true })
+    restored = true
+  }
+  return restored
+}
+
 function createInstallBackup(configDir, target, env = process.env) {
   if (!fs.existsSync(target)) return ""
   const version = readPackageVersion(target) || "unknown"
@@ -332,6 +375,7 @@ function createInstallBackup(configDir, target, env = process.env) {
     suffix += 1
   }
   fs.cpSync(target, backup, { recursive: true })
+  snapshotBridges(backup, target, env)
   pruneBackups(root)
   return backup
 }
@@ -442,6 +486,7 @@ export async function installRelease({
         try {
           fs.rmSync(target, { recursive: true, force: true })
           fs.cpSync(backup, target, { recursive: true })
+          fs.rmSync(path.join(target, BRIDGES_SNAPSHOT_DIR), { recursive: true, force: true })
         } catch {}
       }
       appendUpdateLog(dir, env, { action: "update", ok: false, version: release.version, message: error instanceof Error ? error.message : String(error) })
@@ -494,6 +539,12 @@ export function rollbackRelease({ env = process.env, configDir, log = () => {} }
       if (!restored || compareVersions(restored, candidate.version) !== 0) {
         throw new Error(`Restored version ${restored || "(missing)"} does not match backup ${candidate.version}`)
       }
+      try {
+        if (restoreBridges(candidate.dir, target, env)) {
+          log("Restored the bridge plugins and skills that belong to that version.")
+        }
+      } catch {}
+      fs.rmSync(path.join(target, BRIDGES_SNAPSHOT_DIR), { recursive: true, force: true })
       fs.rmSync(candidate.dir, { recursive: true, force: true })
       appendUpdateLog(dir, env, { action: "rollback", ok: true, version: restored, message: `CLI rolled back to v${restored}` })
       log(`Rolled back ATool to v${restored}.`)

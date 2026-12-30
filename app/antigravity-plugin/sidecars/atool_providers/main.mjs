@@ -268,23 +268,12 @@ if (renderIndex >= 0) {
     }
   }))
 
-  // The panel shows the answer by reading the conversation, so it does not wait here.
+  // The panel shows the answer by reading the conversation, so start the
+  // delivery without waiting for the reply (no 10-minute background poll here).
   app.api("/api/send", attempt(async ({ reference, text }) => {
     const to = parseReference(reference)
-    const sending = sendMessage({ to, from: { harness: "antigravity", id: "panel" }, text, asUser: true })
-    let timer
-    try {
-      const early = await Promise.race([
-        sending.then(() => undefined, (error) => error),
-        new Promise((resolve) => {
-          timer = setTimeout(() => resolve(undefined), 4000)
-        }),
-      ])
-      if (early) throw early
-      return {}
-    } finally {
-      clearTimeout(timer)
-    }
+    await sendMessage({ to, from: { harness: "antigravity", id: "panel" }, text, asUser: true, wait: false })
+    return {}
   }))
 
   await app.run()

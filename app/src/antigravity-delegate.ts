@@ -1,8 +1,8 @@
-import { spawn } from "node:child_process"
 import fs from "node:fs"
 import path from "node:path"
 import { buildAgyEnv, resolveAgyBinary } from "./acp.ts"
 import { agyProcessCwd, googleAgyArgs } from "../scripts/agy-google-dir.mjs"
+import { killTree, spawnPortable } from "../scripts/windows-shim.mjs"
 
 export const ANTIGRAVITY_DELEGATE_TOOL = "antigravity_delegate"
 export const AGY_DELEGATE_MODES = ["accept-edits", "auto", "plan"] as const
@@ -72,17 +72,6 @@ export function buildAgyDelegateArgs(input: AgyDelegateInput): string[] {
   return args
 }
 
-function killTree(child: ReturnType<typeof spawn>): void {
-  if (!child || child.exitCode !== null) return
-  try {
-    if (process.platform === "win32" && child.pid) {
-      spawn("taskkill", ["/pid", String(child.pid), "/t", "/f"], { windowsHide: true, stdio: "ignore" })
-    } else {
-      child.kill("SIGTERM")
-    }
-  } catch {}
-}
-
 function parseAgyJson(stdout: string): Record<string, any> | undefined {
   const lines = stdout
     .split(/\r?\n/)
@@ -136,7 +125,7 @@ export function runAgyDelegate(input: AgyDelegateInput, options: RunAgyDelegateO
     void options.onProgress?.(`Delegating to Antigravity${model ? ` (${model})` : ""} in ${workdir}...`)
 
     return new Promise<AgyDelegateResult>((resolve, reject) => {
-      const child = spawn(binary, args, {
+      const child = spawnPortable(binary, args, {
         cwd,
         env: buildAgyEnv(options.env),
         windowsHide: true,

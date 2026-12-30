@@ -6,6 +6,7 @@
 // Hidden reasoning is never copied. `from` names the harness a copied turn came from.
 
 import { spawnSync } from "node:child_process"
+import crypto from "node:crypto"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
@@ -79,28 +80,38 @@ export function writeJson(file, value) {
 export async function withLock(name, task, { waitMs = 20_000 } = {}) {
   const file = path.join(stateDir(), `${name}.lock`)
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
+  const token = crypto.randomUUID()
+  const content = `${process.pid}\n${token}`
   const deadline = Date.now() + waitMs
   for (;;) {
     try {
-      fs.writeFileSync(file, String(process.pid), { flag: "wx", mode: 0o600 })
+      fs.writeFileSync(file, content, { flag: "wx", mode: 0o600 })
       break
     } catch (error) {
       if (!["EEXIST", "EPERM", "EACCES"].includes(error?.code)) throw error
       const ownerText = readText(file).trim()
-      const owner = Number(ownerText)
-      if (owner && !isAlive(owner)) {
+      const owner = Number(ownerText.split(/\s+/)[0])
+      let stale = Boolean(owner) && !isAlive(owner)
+      if (!owner) {
+        // A crash between creating the file and writing the PID leaves a 0-byte
+        // lock; treat it as stale only once it is old enough not to be that window.
+        try {
+          stale = Date.now() - fs.statSync(file).mtimeMs > 3000
+        } catch {}
+      }
+      if (stale) {
         // Move the stale lock aside first: two waiters must never delete a lock
         // another process has just created.
-        const stale = `${file}.stale-${process.pid}-${Math.random().toString(36).slice(2)}`
+        const staleFile = `${file}.stale-${process.pid}-${Math.random().toString(36).slice(2)}`
         try {
-          fs.renameSync(file, stale)
-          if (readText(stale).trim() === ownerText) {
-            fs.rmSync(stale, { force: true })
+          fs.renameSync(file, staleFile)
+          if (readText(staleFile).trim() === ownerText) {
+            fs.rmSync(staleFile, { force: true })
           } else {
             try {
-              fs.linkSync(stale, file)
+              fs.linkSync(staleFile, file)
             } catch {}
-            fs.rmSync(stale, { force: true })
+            fs.rmSync(staleFile, { force: true })
           }
         } catch {}
         continue
@@ -112,7 +123,10 @@ export async function withLock(name, task, { waitMs = 20_000 } = {}) {
   try {
     return await task()
   } finally {
-    fs.rmSync(file, { force: true })
+    // Only remove the lock while it is still ours; a taken-over lock belongs to its new owner.
+    try {
+      if (readText(file).trim() === content) fs.rmSync(file, { force: true })
+    } catch {}
   }
 }
 

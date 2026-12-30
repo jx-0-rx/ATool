@@ -22,7 +22,9 @@ export function resolveNodeBinary(): string | undefined {
     process.platform === "win32"
       ? [
           path.join(process.env.ProgramFiles ?? "C:\\Program Files", "nodejs", "node.exe"),
-          path.join(process.env.LOCALAPPDATA ?? "", "Programs", "nodejs", "node.exe"),
+          ...(process.env.LOCALAPPDATA?.trim()
+            ? [path.join(process.env.LOCALAPPDATA, "Programs", "nodejs", "node.exe")]
+            : []),
         ]
       : ["/usr/local/bin/node", "/usr/bin/node", "/opt/homebrew/bin/node"]
   for (const candidate of fallbacks) {

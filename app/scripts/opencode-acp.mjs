@@ -6,6 +6,7 @@
 
 import path from "node:path"
 import { AcpGatewayRuntime, handleAcpChat, runAcpTurn } from "./antigravity-harness.mjs"
+import { withOpenCode } from "./antigravity-use.mjs"
 import { resolveOpenCodeBinary } from "./atool-apps.mjs"
 import { callerDirectory } from "./opencode-harness.mjs"
 import { homeDir, sleep } from "./conversations/common.mjs"
@@ -71,6 +72,7 @@ const OPENCODE_AGENT = {
     session.lastMode = agent
     const access = `${agent}:${fullAccess}`
     if (session.access === access) return
+    await withOpenCode(() => openCodeRequest("GET", "/api/provider"))
     let permissions = []
     if (!fullAccess) {
       const found = (await loadedList("agent", cwd)).find((item) => item.id === agent)

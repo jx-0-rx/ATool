@@ -14,7 +14,6 @@ import {
   chatGptCatalogDescriptors,
   codexCatalogDescriptors,
   declaredInputs,
-  mapAntigravityCatalogModel,
   mapOpenCodeCatalogModel,
 } from "./models.mjs"
 import {

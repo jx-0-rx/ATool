@@ -833,6 +833,39 @@ try {
     assert.match(flowRestored, /^ {2}default: "old-model"$/m)
     assert.match(flowRestored, /^ {2}backend: local$/m)
     assert.doesNotMatch(flowRestored, /custom:atool/)
+
+    // A 4-space indented Hermes config must keep that indent for generated blocks,
+    // and a quoted " #" inside a flow value must not be treated as a comment.
+    const indentHermes = path.join(lab.work, "indent-hermes", "config.yaml")
+    fs.mkdirSync(path.dirname(indentHermes), { recursive: true })
+    fs.writeFileSync(
+      indentHermes,
+      [
+        "model:",
+        '    default: "old-model"',
+        '    provider: "auto #1"',
+        "providers:",
+        "    other:",
+        '        api: "http://127.0.0.1:9999/v1"',
+        "",
+      ].join("\n"),
+      "utf8",
+    )
+    const indentEnv = {
+      ...directEnv,
+      ATOOL_HERMES_CONFIG: indentHermes,
+      ATOOL_OPENCODE_GATEWAY_STATE: path.join(lab.work, "indent-hermes-state.json"),
+    }
+    result = await runGateway(["--direct-hermes", "--agent-model", "deepseek-v4.1-flash"], indentEnv)
+    assert.equal(result.status, 0, `4-space Hermes config failed:\n${result.stdout}\n${result.stderr}`)
+    const indentWritten = fs.readFileSync(indentHermes, "utf8")
+    assert.match(indentWritten, /^ {4}atool:\n {6}name: "ATool"$/m, indentWritten)
+    assert.match(indentWritten, /^ {4}other:\n {8}api:/m)
+    result = await runGateway(["--remove-hermes"], indentEnv)
+    assert.equal(result.status, 0, result.stderr)
+    const indentRestored = fs.readFileSync(indentHermes, "utf8")
+    assert.doesNotMatch(indentRestored, /\n {4}atool:/)
+    assert.match(indentRestored, /^ {4}other:\n {8}api:/m)
   }
 
   // ---- MCP delegation roots option ----
@@ -1118,6 +1151,8 @@ try {
   assert.equal(depthCall.result.isError, true)
   assert.match(depthCall.result.content[0].text, /depth limit reached/i)
   // workdir cannot escape the MCP server's working directory unless ATOOL_MCP_ROOTS allows it.
+  const junctionPath = path.join(lab.work, "escape-junction")
+  fs.symlinkSync(path.dirname(lab.work), junctionPath, "junction")
   const workdirResult = await new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [fakeMcpScript], {
       cwd: lab.work,
@@ -1141,7 +1176,7 @@ try {
         buffer = buffer.slice(index + 1)
         if (!line) continue
         responses.push(JSON.parse(line))
-        if (responses.length >= 3) {
+        if (responses.length >= 4) {
           clearTimeout(timer)
           child.kill()
           resolve(responses)
@@ -1156,10 +1191,54 @@ try {
     child.stdin.write(
       `${JSON.stringify({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "opencode_delegate", arguments: { prompt: "stay", workdir: lab.work } } })}\n`,
     )
+    child.stdin.write(
+      `${JSON.stringify({ jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "opencode_delegate", arguments: { prompt: "junction", workdir: junctionPath } } })}\n`,
+    )
   })
   assert.match(workdirResult.find((response) => response.id === 2).result.content[0].text, /allowed folders/)
   assert.equal(workdirResult.find((response) => response.id === 2).result.isError, true)
   assert.equal(workdirResult.find((response) => response.id === 3).result.isError, undefined)
+  assert.match(workdirResult.find((response) => response.id === 4).result.content[0].text, /allowed folders/)
+  assert.equal(workdirResult.find((response) => response.id === 4).result.isError, true)
+
+  // Omitting workdir while the server cwd is outside ATOOL_MCP_ROOTS is also refused.
+  const omittedWorkdirResult = await new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [fakeMcpScript], {
+      cwd: path.dirname(lab.work),
+      env: { ...process.env, ATOOL_MCP_ROOTS: lab.work },
+      stdio: ["pipe", "pipe", "pipe"],
+      windowsHide: true,
+    })
+    const responses = []
+    let buffer = ""
+    const timer = setTimeout(() => {
+      try {
+        child.kill()
+      } catch {}
+      reject(new Error("omitted-workdir MCP test timed out"))
+    }, 15_000)
+    child.stdout.on("data", (chunk) => {
+      buffer += chunk.toString("utf8")
+      let index
+      while ((index = buffer.indexOf("\n")) >= 0) {
+        const line = buffer.slice(0, index).trim()
+        buffer = buffer.slice(index + 1)
+        if (!line) continue
+        responses.push(JSON.parse(line))
+        if (responses.length >= 2) {
+          clearTimeout(timer)
+          child.kill()
+          resolve(responses)
+        }
+      }
+    })
+    child.once("error", reject)
+    child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18" } })}\n`)
+    child.stdin.write(
+      `${JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "opencode_delegate", arguments: { prompt: "no workdir" } } })}\n`,
+    )
+  })
+  assert.match(omittedWorkdirResult.find((response) => response.id === 2).result.content[0].text, /allowed folders/)
 
   // ---- background gateway start / status / stop ----
   const bgState = path.join(lab.work, "bg-state", "gateway.json")

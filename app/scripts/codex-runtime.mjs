@@ -2,12 +2,14 @@
 // Uses the installed Codex CLI (Windows Store package, PATH, or overrides),
 // its native ChatGPT login and its app-server JSON-RPC model catalog.
 
-import { spawn, spawnSync } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { isAtoolCodexLauncher } from "./atool-apps.mjs"
-import { spawnPortable, spawnSyncPortable } from "./windows-shim.mjs"
+import { isAtoolCodexLauncher, windowsStoreCodexPath } from "./atool-apps.mjs"
+import { killTree, spawnPortable, spawnSyncPortable } from "./windows-shim.mjs"
+import { ATOOL_VERSION } from "./gateway/version.mjs"
+
+export { killTree, ATOOL_VERSION }
 
 export function isExecutable(file) {
   try {
@@ -35,33 +37,6 @@ function codexCliPathFromConfig(env = process.env) {
   return ""
 }
 
-function windowsStoreCodexPath() {
-  if (process.platform !== "win32") return ""
-  try {
-    const powershell = path.join(process.env.SystemRoot || process.env.windir || "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
-    const result = spawnSync(
-      fs.existsSync(powershell) ? powershell : "powershell.exe",
-      [
-        "-NoProfile",
-        "-NonInteractive",
-        "-Command",
-        "(Get-AppxPackage -Name 'OpenAI.Codex' | Sort-Object Version -Descending | Select-Object -First 1 -ExpandProperty InstallLocation)",
-      ],
-      { encoding: "utf8", windowsHide: true, timeout: 10_000 },
-    )
-    const location = String(result.stdout || "")
-      .split(/\r?\n/)
-      .map((line) => line.trim())
-      .filter(Boolean)
-      .at(-1)
-    if (location) {
-      const exe = path.join(location, "app", "resources", "codex.exe")
-      if (isExecutable(exe)) return exe
-    }
-  } catch {}
-  return ""
-}
-
 export function resolveCodexBinary(env = process.env) {
   const override = env.ATOOL_CODEX_BIN?.trim()
   if (override && isExecutable(override)) return override
@@ -78,37 +53,104 @@ export function resolveCodexBinary(env = process.env) {
   // The Codex app writes its own copy here, which can be older than the user's Codex CLI.
   const fromConfig = codexCliPathFromConfig(env)
   if (fromConfig) return fromConfig
-  const fromStore = windowsStoreCodexPath()
+  const fromStore = windowsStoreCodexPath(env)
   if (fromStore) return fromStore
   return process.platform === "win32" ? "codex.cmd" : "codex"
 }
 
-function killTree(child) {
-  if (!child || child.exitCode !== null) return
+/**
+ * Normalize a `--model` argument passed alongside a Codex profile (`-p <name>`).
+ * When the profile points directly at OpenCode Go/Console, strips a matching
+ * provider prefix (e.g. `opencode-go/deepseek-v4.1-flash` -> `deepseek-v4.1-flash`)
+ * and returns a clear error when a different provider is requested.
+ */
+export function resolveCodexProfileModel(profile, model, env = process.env) {
+  if (!profile || !model || !model.includes("/")) return { model }
+  const slash = model.indexOf("/")
+  const prefix = model.slice(0, slash).trim().toLowerCase()
+  const bare = model.slice(slash + 1).trim()
+  if (!prefix || !bare) return { model }
+  const profileFile = path.join(codexHomeDir(env), `${profile}.config.toml`)
+  let text = ""
   try {
-    if (process.platform === "win32" && child.pid) {
-      spawn("taskkill", ["/pid", String(child.pid), "/t", "/f"], { windowsHide: true, stdio: "ignore" })
-    } else {
-      child.kill("SIGTERM")
-    }
-  } catch {}
+    text = fs.readFileSync(profileFile, "utf8")
+  } catch {
+    return { model }
+  }
+  const baseMatch = /^\s*base_url\s*=\s*["']([^"']+)["']/m.exec(text)
+  const baseUrl = baseMatch?.[1]?.trim() || ""
+  if (!baseUrl) return { model }
+  let url
+  try {
+    url = new URL(baseUrl)
+  } catch {
+    return { model }
+  }
+  const host = url.hostname.toLowerCase()
+  if (host !== "opencode.ai" && !host.endsWith(".opencode.ai")) return { model }
+  const directProvider = url.pathname.includes("/inference/go/") ? "opencode-go" : "opencode"
+  if (prefix === directProvider) return { model: bare }
+  return {
+    error: `Codex profile '${profile}' points directly to ${directProvider} (${baseUrl}), so it cannot run '${model}'. Use an ${directProvider} model ID, launch 'atool codex' for all providers, or configure the profile for the local gateway ('atool gateway start' + '--configure-codex').`,
+  }
 }
 
-function fallbackCatalog(env = process.env) {
+/**
+ * Synchronously read the local Codex CLI model cache (`<CODEX_HOME>/models_cache.json`).
+ * Used both to seed OpenCode's in-process `codex/*` provider immediately at startup
+ * (before the background `codex app-server` probe completes) and as a fallback if
+ * `codex app-server` is unavailable.
+ */
+export function readCachedCodexModels(env = process.env) {
   try {
     const parsed = JSON.parse(fs.readFileSync(path.join(codexHomeDir(env), "models_cache.json"), "utf8"))
     const models = Array.isArray(parsed?.models) ? parsed.models : []
     return models
       .filter((model) => model && typeof model.slug === "string" && model.visibility !== "hide")
-      .map((model) => ({
-        id: model.slug,
-        name: typeof model.display_name === "string" && model.display_name ? model.display_name : model.slug,
-        description: typeof model.description === "string" ? model.description : "",
-        source: "cache",
-      }))
+      .map((model) => {
+        const efforts = Array.isArray(model.supported_reasoning_levels)
+          ? model.supported_reasoning_levels
+              .map((entry) =>
+                typeof entry === "string"
+                  ? entry
+                  : typeof entry?.effort === "string"
+                    ? entry.effort
+                    : typeof entry?.reasoningEffort === "string"
+                      ? entry.reasoningEffort
+                      : "",
+              )
+              .filter(Boolean)
+          : []
+        const defaultEffort =
+          typeof model.default_reasoning_level === "string" && model.default_reasoning_level
+            ? model.default_reasoning_level
+            : typeof model.default_reasoning_effort === "string"
+              ? model.default_reasoning_effort
+              : ""
+        const modalities = Array.isArray(model.input_modalities) && model.input_modalities.length > 0
+          ? model.input_modalities
+          : ["text"]
+        const contextWindow = Number(model.context_window) || undefined
+        const maxOutputTokens = Number(model.max_output_tokens) || undefined
+        return {
+          id: model.slug,
+          name: typeof model.display_name === "string" && model.display_name ? model.display_name : model.slug,
+          description: typeof model.description === "string" ? model.description : "",
+          defaultReasoningEffort: defaultEffort,
+          supportedReasoningEfforts: efforts,
+          inputModalities: modalities,
+          ...(contextWindow ? { contextWindow } : {}),
+          ...(maxOutputTokens ? { maxOutputTokens } : {}),
+          source: "cache",
+        }
+      })
   } catch {
     return []
   }
+}
+
+function fallbackCatalog(env = process.env) {
+  return readCachedCodexModels(env)
 }
 
 /**
@@ -253,7 +295,7 @@ export async function discoverCodexModels(options = {}) {
       jsonrpc: "2.0",
       id: 1,
       method: "initialize",
-      params: { clientInfo: { name: "atool", title: "ATool", version: "0.6.0" } },
+      params: { clientInfo: { name: "atool", title: "ATool", version: ATOOL_VERSION } },
     })
   }).catch(async (error) => {
     const cached = fallbackCatalog(env)

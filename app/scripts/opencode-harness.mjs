@@ -302,6 +302,7 @@ export async function handleOpenCodeHarnessChat({ entry, body, res, service, sig
   const createdAt = Math.floor(Date.now() / 1000)
   const streaming = body?.stream === true
   const message = { role: "assistant", content: "" }
+  let sentRole = false
   const emitDelta = (delta) => {
     if (streaming) {
       if (!res.headersSent) {
@@ -311,6 +312,7 @@ export async function handleOpenCodeHarnessChat({ entry, body, res, service, sig
           connection: "keep-alive",
         })
         delta = { role: "assistant", content: "", ...delta }
+        sentRole = true
       }
       writeChunk(res, {
         id,
@@ -345,7 +347,7 @@ export async function handleOpenCodeHarnessChat({ entry, body, res, service, sig
   const interruptSession = () => {
     if (interrupted) return
     interrupted = true
-    void serviceJson(service, "POST", `/api/session/${encodeURIComponent(sessionID)}/interrupt`, {}).catch(() => {})
+    void serviceJson(service, "POST", `/api/session/${encodeURIComponent(sessionID)}/interrupt`, {}, AbortSignal.timeout(5_000)).catch(() => {})
   }
 
   try {
@@ -509,6 +511,8 @@ export async function handleOpenCodeHarnessChat({ entry, body, res, service, sig
         service,
         "GET",
         `/api/session/${encodeURIComponent(sessionID)}/message?order=asc`,
+        undefined,
+        AbortSignal.timeout(10_000),
       ).catch(() => null)
       const list = Array.isArray(msgRes?.data)
         ? msgRes.data
@@ -562,7 +566,7 @@ export async function handleOpenCodeHarnessChat({ entry, body, res, service, sig
         object: "chat.completion.chunk",
         created: createdAt,
         model: entry.id,
-        choices: [{ index: 0, delta: {}, finish_reason: finishReason }],
+        choices: [{ index: 0, delta: sentRole ? {} : { role: "assistant", content: "" }, finish_reason: finishReason }],
         usage,
       })
       writeChunk(res, "[DONE]")

@@ -1,7 +1,7 @@
 import { createInProcessChatLanguageModel } from "./inprocess-chat-model.ts"
-import { discoverCodexModels } from "../scripts/codex-runtime.mjs"
+import { discoverCodexModels, readCachedCodexModels } from "../scripts/codex-runtime.mjs"
 import { closeAllCodexHarnessSessions, handleCodexHarnessChat } from "../scripts/codex-harness.mjs"
-import { chatGptStatus, discoverChatGptModels, handleChatGptChat } from "../scripts/chatgpt-plan.mjs"
+import { chatGptStatus, discoverChatGptModels, handleChatGptChat, readCachedChatGptModels } from "../scripts/chatgpt-plan.mjs"
 
 export const CODEX_INPROCESS_PROVIDER_ID = "codex"
 export const CODEX_INPROCESS_PACKAGE = "aisdk:atool-codex-local"
@@ -123,15 +123,53 @@ export interface InProcessProvidersHandle {
   readonly dispose: () => Promise<void>
 }
 
+// Shared across per-directory plugin boots in the same OpenCode process so new
+// workspaces (`opencode run`, Antigravity `/use`, `opencode acp`) have models immediately.
+let sharedCodexEntries: DiscoveredEntry[] = []
+let sharedChatGptEntries: DiscoveredEntry[] = []
+let activeInProcessProviders = 0
+
+function pushDisposer(list: Array<() => Promise<void> | void>, handle: any): void {
+  if (typeof handle === "function") list.push(handle)
+  else if (handle && typeof handle.dispose === "function") list.push(() => handle.dispose())
+}
+
+function entriesSignature(entries: readonly DiscoveredEntry[]): string {
+  return JSON.stringify(
+    entries.map((entry) => ({
+      id: entry.id,
+      name: entry.name,
+      context: entry.context,
+      output: entry.output,
+      supportsImages: entry.supportsImages,
+      variants: entry.variants,
+      defaultVariant: entry.defaultVariant ?? "",
+    })),
+  )
+}
+
 /**
  * Registers `codex/*` (in-process `codex app-server --stdio`) and `chatgpt/*`
  * (in-process direct HTTPS to OpenAI Responses API) inside OpenCode without
  * starting any localhost server or opening any TCP port.
  */
 export async function setupInProcessProviders(ctx: any): Promise<InProcessProvidersHandle> {
-  let codexEntries: DiscoveredEntry[] = []
-  let chatGptEntries: DiscoveredEntry[] = []
+  let codexEntries: DiscoveredEntry[] =
+    process.env.ATOOL_DISABLE_INPROCESS_CODEX === "1"
+      ? []
+      : sharedCodexEntries.length > 0
+        ? [...sharedCodexEntries]
+        : normalizeCodexEntries(readCachedCodexModels(process.env))
+  let chatGptEntries: DiscoveredEntry[] =
+    process.env.ATOOL_DISABLE_INPROCESS_CHATGPT === "1"
+      ? []
+      : chatGptStatus()?.connected
+        ? sharedChatGptEntries.length > 0
+          ? [...sharedChatGptEntries]
+          : normalizeChatGptEntries(readCachedChatGptModels())
+        : []
   let disposed = false
+  activeInProcessProviders += 1
 
   const createCodexModel = (model: any) => {
     const modelID = String(model?.modelID ?? model?.id ?? "")
@@ -228,7 +266,7 @@ export async function setupInProcessProviders(ctx: any): Promise<InProcessProvid
   })
 
   const disposeHooks: Array<() => Promise<void> | void> = []
-  if (typeof disposeProviderTransform === "function") disposeHooks.push(disposeProviderTransform)
+  pushDisposer(disposeHooks, disposeProviderTransform)
 
   const registerHooks = async (providerID: string, factory: (model: any) => any) => {
     const d1 = await ctx.aisdk.hook(
@@ -247,14 +285,15 @@ export async function setupInProcessProviders(ctx: any): Promise<InProcessProvid
       },
       { providerID },
     )
-    if (typeof d1 === "function") disposeHooks.push(d1)
-    if (typeof d2 === "function") disposeHooks.push(d2)
+    pushDisposer(disposeHooks, d1)
+    pushDisposer(disposeHooks, d2)
   }
 
   await registerHooks(CODEX_INPROCESS_PROVIDER_ID, createCodexModel)
   await registerHooks(CHATGPT_INPROCESS_PROVIDER_ID, createChatGptModel)
 
-  // Background discovery: never slows down OpenCode startup and opens zero ports.
+  // Background discovery: refreshes the synchronously seeded cache with live
+  // model metadata without slowing down OpenCode startup or opening any port.
   void (async () => {
     let changed = false
     if (process.env.ATOOL_DISABLE_INPROCESS_CODEX !== "1") {
@@ -262,8 +301,11 @@ export async function setupInProcessProviders(ctx: any): Promise<InProcessProvid
         const models = await discoverCodexModels({ env: process.env, timeoutMs: 10_000 })
         const normalized = normalizeCodexEntries(models)
         if (!disposed && normalized.length > 0) {
-          codexEntries = normalized
-          changed = true
+          sharedCodexEntries = normalized
+          if (entriesSignature(normalized) !== entriesSignature(codexEntries)) {
+            codexEntries = normalized
+            changed = true
+          }
         }
       } catch {
         // Codex CLI not installed or not signed in — silently skip.
@@ -276,9 +318,16 @@ export async function setupInProcessProviders(ctx: any): Promise<InProcessProvid
           const models = await discoverChatGptModels()
           const normalized = normalizeChatGptEntries(models)
           if (!disposed && normalized.length > 0) {
-            chatGptEntries = normalized
-            changed = true
+            sharedChatGptEntries = normalized
+            if (entriesSignature(normalized) !== entriesSignature(chatGptEntries)) {
+              chatGptEntries = normalized
+              changed = true
+            }
           }
+        } else if (sharedChatGptEntries.length > 0 || chatGptEntries.length > 0) {
+          sharedChatGptEntries = []
+          chatGptEntries = []
+          changed = true
         }
       } catch {
         // ChatGPT plan not connected — silently skip.
@@ -296,11 +345,15 @@ export async function setupInProcessProviders(ctx: any): Promise<InProcessProvid
     getCodexModels: () => codexEntries,
     getChatGptModels: () => chatGptEntries,
     dispose: async () => {
+      if (disposed) return
       disposed = true
-      try {
-        await Promise.resolve(closeAllCodexHarnessSessions()).catch(() => {})
-      } catch {}
-      for (const fn of disposeHooks) {
+      activeInProcessProviders = Math.max(0, activeInProcessProviders - 1)
+      if (activeInProcessProviders === 0) {
+        try {
+          await Promise.resolve(closeAllCodexHarnessSessions()).catch(() => {})
+        } catch {}
+      }
+      for (const fn of disposeHooks.splice(0)) {
         try {
           await fn()
         } catch {}

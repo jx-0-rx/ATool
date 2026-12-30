@@ -149,3 +149,15 @@ export function spawnSyncPortable(command, args = [], options = {}) {
   const target = resolveSpawnTarget(command, args, options)
   return spawnSync(target.command, target.args, options)
 }
+
+/** Terminates a spawned child process and (on Windows) its entire process tree. */
+export function killTree(child) {
+  if (!child || child.exitCode !== null) return
+  try {
+    if (WINDOWS && child.pid) {
+      spawn("taskkill", ["/pid", String(child.pid), "/t", "/f"], { windowsHide: true, stdio: "ignore" })
+    } else {
+      child.kill("SIGTERM")
+    }
+  } catch {}
+}

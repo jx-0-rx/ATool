@@ -20,7 +20,8 @@ import { isObject, mergeRawObject, uniqueStrings } from "./util.mjs"
 const SNAPSHOT_VERSION = 1
 const SNAPSHOT_STALE_MS = 24 * 60 * 60 * 1000
 const MODEL_FETCH_TIMEOUT_MS = 8_000
-const SENSITIVE_KEY = /^(authorization|proxy-authorization|x-api-key|api-key|cookie|set-cookie|password|secret|clientsecret|apikey|authtoken|accesstoken|refreshtoken|idtoken|token)$/i
+const SENSITIVE_KEY =
+  /^(authorization|proxy-authorization|x-api-key|x-goog-api-key|x-auth-token|api[-_]?key|cookie|set-cookie|password|secret|client[-_]?secret|auth[-_]?token|access[-_]?token|refresh[-_]?token|id[-_]?token|private[-_]?key|token)$/i
 
 function configFileForEnv(env) {
   const override = env.ATOOL_OPENCODE_CONFIG?.trim()
@@ -146,7 +147,12 @@ export function parseJsonc(text) {
         skip()
         if (source[pos] !== ":") fail("Expected ':'")
         pos += 1
-        obj[key] = parseValue()
+        Object.defineProperty(obj, key, {
+          value: parseValue(),
+          enumerable: true,
+          writable: true,
+          configurable: true,
+        })
         skip()
         if (source[pos] === ",") {
           pos += 1
@@ -537,7 +543,7 @@ function parseModelListPayload(protocol, payload, providerId, providerPackage) {
       })
       continue
     }
-    if (item.type && item.type !== "chat") continue
+    if (item.type && item.type !== "chat" && item.type !== "model") continue
     const id = String(item.id || item.modelID || item.name || "").trim()
     if (!id) continue
     models.push({
@@ -574,31 +580,39 @@ async function fetchProviderModels({ providerId, provider, config, env }) {
     configProvider: config,
     model: probe,
     activeCredentials: new Map(),
+    env,
   })
   if (route.protocol === "opencode-session" || !route.baseURL) {
     throw new Error(`Provider '${providerId}' has no static endpoint/credentials for direct model discovery.`)
   }
   const baseURL = String(route.baseURL).replace(/\/+$/, "")
   const headers = { ...(isObject(route.headers) ? route.headers : {}), accept: "application/json" }
+  const hasHeaderCI = (name) => Object.keys(headers).some((key) => key.toLowerCase() === name.toLowerCase())
   const apiKey = route.apiKey || ""
   let url
   if (route.protocol === "anthropic-messages") {
     if (apiKey) {
-      if (route.authType === "bearer") headers.authorization ??= `Bearer ${apiKey}`
-      else headers["x-api-key"] ??= apiKey
+      if (route.authType === "bearer") {
+        if (!hasHeaderCI("authorization")) headers.authorization = `Bearer ${apiKey}`
+      } else if (!hasHeaderCI("x-api-key")) headers["x-api-key"] = apiKey
     }
-    headers["anthropic-version"] ??= "2023-06-01"
+    if (!hasHeaderCI("anthropic-version")) headers["anthropic-version"] = "2023-06-01"
     url = /\/v1$/i.test(baseURL) ? `${baseURL}/models` : `${baseURL}/v1/models`
   } else if (route.protocol === "google-gemini") {
     if (apiKey) {
-      if (route.authType === "oauth") headers.authorization ??= `Bearer ${apiKey}`
-      else headers["x-goog-api-key"] ??= apiKey
+      if (route.authType === "oauth") {
+        if (!hasHeaderCI("authorization")) headers.authorization = `Bearer ${apiKey}`
+      } else if (!hasHeaderCI("x-goog-api-key")) headers["x-goog-api-key"] = apiKey
     }
     const apiBase = /\/(v1beta|v1alpha|v1)$/i.test(baseURL) ? baseURL : `${baseURL}/v1beta`
     url = `${apiBase}/models`
   } else {
-    if (apiKey) headers.authorization ??= `Bearer ${apiKey}`
-    const chatBase = baseURL.replace(/\/chat\/completions$/i, "")
+    if (apiKey) {
+      if (route.authType === "azure-key") {
+        if (!hasHeaderCI("api-key")) headers["api-key"] = apiKey
+      } else if (!hasHeaderCI("authorization")) headers.authorization = `Bearer ${apiKey}`
+    }
+    const chatBase = baseURL.replace(/\/chat\/completions$/i, "").replace(/\/responses$/i, "")
     url = `${chatBase}/models`
   }
   let response
@@ -686,6 +700,9 @@ export async function loadFallbackProviders({
     for (const id of Object.keys(PROVIDER_DEFAULTS)) {
       if (hasConfiguredEnvKey(id, env)) candidateIds.push(id)
     }
+    // Custom/local providers from opencode.json (Ollama, LM Studio, vLLM, ...)
+    // may have no env key and no known defaults; still try listing them.
+    for (const id of [...providerConfigs.keys(), ...configProviders.keys()]) candidateIds.push(id)
   }
   const modelErrors = new Map()
   const fetchQueue = []
@@ -728,11 +745,12 @@ export async function loadFallbackProviders({
   for (const id of allIds) {
     const providerEntry = providerConfigs.get(id)
     const configEntry = configProviders.get(id)
-    const merged = mergeProviderEntries(providerEntry, configEntry)
+    let merged = mergeProviderEntries(providerEntry, configEntry)
     if (!providerEntry && !configEntry) {
       const built = providerDefinition(id, undefined, undefined, env)
       providerConfigs.set(id, built.provider)
       configProviders.set(id, built.config)
+      merged = mergeProviderEntries(built.provider, built.config)
     }
     providerList.push({
       ...merged,
@@ -752,7 +770,12 @@ export async function loadFallbackProviders({
     providers: providerList,
     models: modelList,
     configDocs: [{ type: "document", info: { providers: Object.fromEntries(configProviders) } }],
-    source: local.exists ? "local-config" : snapshot.valid ? "catalog-snapshot" : "environment",
+    source:
+      local.exists && (local.error === undefined || Object.keys(local.providerConfigs).length > 0)
+        ? "local-config"
+        : snapshot.valid
+          ? "catalog-snapshot"
+          : "environment",
     modelErrors,
     notes,
     serviceError: serviceError instanceof Error ? serviceError.message : serviceError ? String(serviceError) : undefined,

@@ -13,7 +13,7 @@ import os from "node:os"
 import path from "node:path"
 import readline from "node:readline"
 import { agyProcessCwd, googleAgyArgs, withoutAtoolGatewayEnv } from "./agy-google-dir.mjs"
-import { spawnPortable } from "./windows-shim.mjs"
+import { killTree, spawnPortable } from "./windows-shim.mjs"
 
 const MAX_DEPTH = 4
 const MODES = new Set(["accept-edits", "auto", "plan"])
@@ -183,17 +183,6 @@ function buildAgyEnv(source = process.env) {
     for (const key of OAUTH_COLLIDING_ENV_KEYS) delete env[key]
   }
   return env
-}
-
-function killTree(child) {
-  if (!child || child.exitCode !== null) return
-  try {
-    if (process.platform === "win32" && child.pid) {
-      spawn("taskkill", ["/pid", String(child.pid), "/t", "/f"], { windowsHide: true, stdio: "ignore" })
-    } else {
-      child.kill("SIGTERM")
-    }
-  } catch {}
 }
 
 function parseAgyJson(stdout) {

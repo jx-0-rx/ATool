@@ -1,6 +1,7 @@
 import fs from "node:fs"
 import path from "node:path"
-import { spawn, spawnSync, type ChildProcess } from "node:child_process"
+import { spawn, type ChildProcess } from "node:child_process"
+import { killTree } from "../scripts/windows-shim.mjs"
 import type {
   AcpProcessOptions,
   AcpReadTextFileParams,
@@ -177,8 +178,12 @@ export interface AcpClientSurface {
   dispose(): void
 }
 
+const MAX_TERMINALS = 32
+const BLOCKED_TERMINAL_ENV_KEYS = /^(NODE_OPTIONS|LD_PRELOAD|LD_LIBRARY_PATH|DYLD_INSERT_LIBRARIES|DYLD_LIBRARY_PATH|PYTHONSTARTUP|PERL5OPT|RUBYOPT)$/i
+
 interface AcpTerminalState {
   readonly id: string
+  readonly sessionId: string
   readonly child: ChildProcess
   readonly chunks: Buffer[]
   bytes: number
@@ -211,15 +216,7 @@ function sliceTextLines(content: string, line: unknown, limit: unknown): string 
 
 function killChildTree(child: ChildProcess): void {
   if (child.exitCode !== null || child.signalCode !== null) return
-  const pid = child.pid
-  if (process.platform === "win32" && pid !== undefined) {
-    try {
-      spawnSync("taskkill", ["/PID", String(pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" })
-    } catch {}
-  }
-  try {
-    child.kill("SIGKILL")
-  } catch {}
+  killTree(child)
 }
 
 /**
@@ -247,6 +244,10 @@ export function createAcpClientSurface(options: AcpClientSurfaceOptions): AcpCli
     const id = String(params.terminalId ?? "")
     const state = terminals.get(id)
     if (!state) throw new Error(`Unknown terminal: ${id || "(missing)"}`)
+    const callerSession = String(params.sessionId ?? "")
+    if (callerSession && state.sessionId && callerSession !== state.sessionId) {
+      throw new Error(`Terminal ${id} does not belong to ACP session ${callerSession}`)
+    }
     return state
   }
   const appendOutput = (state: AcpTerminalState, chunk: Buffer): void => {
@@ -327,9 +328,12 @@ export function createAcpClientSurface(options: AcpClientSurfaceOptions): AcpCli
         throw new Error(`Working directory does not exist: ${cwd}`)
       }
       const env: NodeJS.ProcessEnv = { ...process.env }
+      const requestedEnvKeys: string[] = []
       for (const variable of Array.isArray(params.env) ? params.env : []) {
-        if (!variable?.name) continue
-        env[String(variable.name)] = String(variable.value ?? "")
+        const name = String(variable?.name ?? "").trim()
+        if (!name || BLOCKED_TERMINAL_ENV_KEYS.test(name)) continue
+        requestedEnvKeys.push(name)
+        env[name] = String(variable.value ?? "")
       }
       const commandLine = [command, ...args].join(" ")
       await options.permission({
@@ -337,8 +341,26 @@ export function createAcpClientSurface(options: AcpClientSurfaceOptions): AcpCli
         agent: session.agent,
         action: "bash",
         resources: [commandLine],
-        metadata: { tool: "bash", command, args, cwd, source: "acp" },
+        metadata: {
+          tool: "bash",
+          command,
+          args,
+          cwd,
+          ...(requestedEnvKeys.length > 0 ? { envKeys: requestedEnvKeys } : {}),
+          source: "acp",
+        },
       })
+      if (terminals.size >= MAX_TERMINALS) {
+        for (const [existingId, existing] of terminals) {
+          if (existing.exit) {
+            terminals.delete(existingId)
+            if (terminals.size < MAX_TERMINALS) break
+          }
+        }
+        if (terminals.size >= MAX_TERMINALS) {
+          throw new Error(`Too many active ACP terminals (limit ${MAX_TERMINALS})`)
+        }
+      }
       const rawLimit = typeof params.outputByteLimit === "number" && Number.isFinite(params.outputByteLimit)
         ? Math.floor(params.outputByteLimit)
         : DEFAULT_TERMINAL_OUTPUT_LIMIT
@@ -352,6 +374,7 @@ export function createAcpClientSurface(options: AcpClientSurfaceOptions): AcpCli
       })
       const state: AcpTerminalState = {
         id,
+        sessionId: String(params.sessionId ?? ""),
         child,
         chunks: [],
         bytes: 0,

@@ -51,7 +51,7 @@ export function showDesktopNotification(title: string, message: string): boolean
       child.unref()
       return true
     }
-    const child = spawn("notify-send", ["-a", "Antigravity", safeTitle, safeMessage], {
+    const child = spawn("notify-send", ["-a", "Antigravity", "--", safeTitle, safeMessage], {
       stdio: "ignore",
       detached: true,
     })

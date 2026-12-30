@@ -83,13 +83,14 @@ function responseFormat(format) {
   if (format.type === "json_schema") {
     const schema = isObject(format.json_schema) ? format.json_schema : isObject(format.schema) ? format.schema : undefined
     if (!schema) return undefined
-    const { name, ...rest } = format.json_schema && isObject(format.json_schema) ? format.json_schema : {}
+    const { name, strict: nestedStrict, ...rest } = format.json_schema && isObject(format.json_schema) ? format.json_schema : {}
+    const strict = typeof nestedStrict === "boolean" ? nestedStrict : typeof format.strict === "boolean" ? format.strict : undefined
     return {
       format: {
         type: "json_schema",
         ...(typeof name === "string" && name ? { name } : { name: format.name || "answer" }),
         ...(isObject(rest.schema) ? { schema: rest.schema } : { schema }),
-        ...(typeof format.strict === "boolean" ? { strict: format.strict } : {}),
+        ...(strict !== undefined ? { strict } : {}),
       },
     }
   }
@@ -104,6 +105,77 @@ function mapToolChoice(choice) {
     if (typeof name === "string" && name.trim()) return { type: "function", name: name.trim() }
   }
   return undefined
+}
+
+function isGeminiModel(descriptor) {
+  return /(?:^|[/:_-])gemini(?:$|[/:_.-])/i.test(`${descriptor?.upstreamId || ""} ${descriptor?.id || ""}`)
+}
+
+function lookupRef(root, ref) {
+  if (typeof ref !== "string" || !ref.startsWith("#/")) return undefined
+  const parts = ref
+    .slice(2)
+    .split("/")
+    .map((part) => part.replace(/~1/g, "/").replace(/~0/g, "~"))
+  let current = root
+  for (const part of parts) {
+    if (!current || typeof current !== "object" || !(part in current)) return undefined
+    current = current[part]
+  }
+  return current
+}
+
+/**
+ * Gemini's OpenAI/Responses bridge rejects recursive `$ref` cycles inside `$defs`
+ * (such as Codex's JSON-value schemas in `node_repl` / `visualize`). Inline local
+ * `$ref`s and break cycles cleanly so Gemini accepts the tool declarations.
+ */
+export function sanitizeGeminiToolSchema(schema) {
+  if (!isObject(schema)) return schema
+  const hasRefs =
+    isObject(schema.$defs) ||
+    isObject(schema.definitions) ||
+    JSON.stringify(schema).includes('"$ref"')
+  if (!hasRefs) return schema
+
+  const walk = (node, visiting, depth) => {
+    if (Array.isArray(node)) return node.map((item) => walk(item, visiting, depth + 1))
+    if (!isObject(node)) return node
+    if (depth > 16) return { type: "object" }
+    if (typeof node.$ref === "string") {
+      const ref = node.$ref
+      if (visiting.has(ref)) return { type: "object" }
+      const target = lookupRef(schema, ref)
+      if (!isObject(target)) return { type: "object" }
+      const nextVisiting = new Set(visiting)
+      nextVisiting.add(ref)
+      const { $ref: _ignored, ...siblings } = node
+      const inlined = walk(target, nextVisiting, depth + 1)
+      if (Object.keys(siblings).length === 0) return inlined
+      return { ...(isObject(inlined) ? inlined : {}), ...walk(siblings, nextVisiting, depth + 1) }
+    }
+    const out = {}
+    for (const [key, value] of Object.entries(node)) {
+      if (key === "$defs" || key === "definitions") continue
+      out[key] = walk(value, visiting, depth + 1)
+    }
+    return out
+  }
+  return walk(schema, new Set(), 0)
+}
+
+function sanitizeResponsesToolList(tools) {
+  if (!Array.isArray(tools)) return tools
+  return tools.map((tool) => {
+    if (!isObject(tool)) return tool
+    if (tool.type === "namespace" && Array.isArray(tool.tools)) {
+      return { ...tool, tools: sanitizeResponsesToolList(tool.tools) }
+    }
+    if (isObject(tool.parameters)) {
+      return { ...tool, parameters: sanitizeGeminiToolSchema(tool.parameters) }
+    }
+    return tool
+  })
 }
 
 export function buildResponsesUpstreamRequest(descriptor, body, sessionId) {
@@ -150,17 +222,21 @@ export function buildResponsesUpstreamRequest(descriptor, body, sessionId) {
   if (text) request.text = text
   if (typeof body?.parallel_tool_calls === "boolean") request.parallel_tool_calls = body.parallel_tool_calls
 
+  const gemini = isGeminiModel(descriptor)
   const tools = (Array.isArray(body?.tools) ? body.tools : [])
     .filter((tool) => tool?.type === "function" && tool.function?.name)
-    .map((tool) => ({
-      type: "function",
-      name: tool.function.name,
-      ...(typeof tool.function.description === "string" && tool.function.description
-        ? { description: tool.function.description }
-        : {}),
-      parameters: isObject(tool.function.parameters) ? tool.function.parameters : { type: "object", properties: {} },
-      ...(typeof tool.function.strict === "boolean" ? { strict: tool.function.strict } : {}),
-    }))
+    .map((tool) => {
+      const rawParams = isObject(tool.function.parameters) ? tool.function.parameters : { type: "object", properties: {} }
+      return {
+        type: "function",
+        name: tool.function.name,
+        ...(typeof tool.function.description === "string" && tool.function.description
+          ? { description: tool.function.description }
+          : {}),
+        parameters: gemini ? sanitizeGeminiToolSchema(rawParams) : rawParams,
+        ...(typeof tool.function.strict === "boolean" ? { strict: tool.function.strict } : {}),
+      }
+    })
   if (tools.length > 0) {
     request.tools = tools
     const toolChoice = mapToolChoice(body?.tool_choice)
@@ -190,6 +266,16 @@ export function buildNativeResponsesRequest(descriptor, body, sessionId) {
   const merged = { ...(isObject(descriptor.body) ? descriptor.body : {}), ...(isObject(body) ? body : {}) }
   merged.model = descriptor.upstreamId
   if (merged.store === undefined && !merged.previous_response_id) merged.store = false
+  if (isGeminiModel(descriptor)) {
+    if (Array.isArray(merged.tools)) merged.tools = sanitizeResponsesToolList(merged.tools)
+    if (Array.isArray(merged.input)) {
+      merged.input = merged.input.map((item) =>
+        isObject(item) && (item.type === "additional_tools" || item.type === "tool_search_output") && Array.isArray(item.tools)
+          ? { ...item, tools: sanitizeResponsesToolList(item.tools) }
+          : item,
+      )
+    }
+  }
   const built = { url: responsesUpstreamUrl(descriptor.baseURL), headers, body: merged, stream: isStream(body) }
   return withOpenCodeSession(descriptor, built, sessionId)
 }
@@ -251,12 +337,12 @@ function responsesUsage(usage) {
 }
 
 function responsesFinishReason(payload, hasToolCalls) {
-  if (hasToolCalls) return "tool_calls"
   if (payload?.status === "incomplete") {
     const reason = payload?.incomplete_details?.reason
     if (reason === "content_filter") return "content_filter"
     if (reason === "max_output_tokens" || reason === "length") return "length"
   }
+  if (hasToolCalls) return "tool_calls"
   return "stop"
 }
 
@@ -438,20 +524,24 @@ export async function relayResponsesUpstream({ upstream, res, descriptor, reques
   const calls = new Map()
   let nextCallIndex = 0
   const ensureCall = (outputIndex, item = {}) => {
-    const key = Number.isInteger(outputIndex) ? outputIndex : String(item.call_id || item.id || "0")
+    const itemId = item.call_id || item.item_id || item.id
+    const key = Number.isInteger(outputIndex) ? outputIndex : String(itemId || "0")
     let call = calls.get(key)
     if (!call) {
       call = {
         index: nextCallIndex++,
-        id: String(item.call_id || item.id || `call_${crypto.randomUUID().replace(/-/g, "").slice(0, 20)}`),
-        name: String(item.name || "tool"),
+        id: String(itemId || `call_${crypto.randomUUID().replace(/-/g, "").slice(0, 20)}`),
+        name: typeof item.name === "string" ? item.name : "",
         arguments: typeof item.arguments === "string" ? item.arguments : "",
+        custom: item.type === "custom_tool_call",
+        rawInput: typeof item.input === "string" ? item.input : "",
         started: false,
       }
       calls.set(key, call)
     } else {
       if (item.call_id || item.id) call.id = String(item.call_id || item.id)
-      if (item.name) call.name = String(item.name)
+      if (typeof item.name === "string" && item.name) call.name = item.name
+      if (item.type === "custom_tool_call") call.custom = true
       if (typeof item.arguments === "string" && !call.started) call.arguments = item.arguments
     }
     return call
@@ -465,7 +555,7 @@ export async function relayResponsesUpstream({ upstream, res, descriptor, reques
           index: call.index,
           id: call.id,
           type: "function",
-          function: { name: call.name, arguments: call.arguments || "" },
+          function: { name: call.name || "tool", arguments: call.arguments || "" },
         },
       ],
     })
@@ -506,7 +596,7 @@ export async function relayResponsesUpstream({ upstream, res, descriptor, reques
           const item = isObject(event.item) ? event.item : {}
           if (item.type === "function_call" || item.type === "custom_tool_call") {
             const call = ensureCall(event.output_index, item)
-            if (call.name) startCall(call)
+            if (call.name && !call.custom) startCall(call)
           }
           break
         }
@@ -516,20 +606,28 @@ export async function relayResponsesUpstream({ upstream, res, descriptor, reques
           break
         }
         case "response.custom_tool_call_input.delta": {
-          const call = ensureCall(event.output_index, { item_id: event.item_id })
-          appendArguments(call, typeof event.delta === "string" ? event.delta : "")
+          const call = ensureCall(event.output_index, { item_id: event.item_id, type: "custom_tool_call" })
+          if (typeof event.delta === "string") call.rawInput += event.delta
           break
         }
         case "response.output_item.done": {
           const item = isObject(event.item) ? event.item : {}
           if (item.type === "function_call" || item.type === "custom_tool_call") {
             const call = ensureCall(event.output_index, item)
-            if (!call.started) {
+            if (call.custom) {
+              const rawInput = typeof item.input === "string" && item.input ? item.input : call.rawInput
+              const wrapped = JSON.stringify({ input: rawInput })
+              if (!call.started) {
+                call.arguments = wrapped
+                startCall(call)
+              } else if (!call.arguments) {
+                appendArguments(call, wrapped)
+              }
+            } else if (!call.started) {
               if (typeof item.arguments === "string" && item.arguments) call.arguments = item.arguments
-              else if (typeof item.input === "string" && item.input) call.arguments = JSON.stringify({ input: item.input })
               startCall(call)
-            } else if (!call.arguments && (item.arguments || item.input)) {
-              appendArguments(call, typeof item.arguments === "string" ? item.arguments : JSON.stringify({ input: item.input }))
+            } else if (!call.arguments && typeof item.arguments === "string" && item.arguments) {
+              appendArguments(call, item.arguments)
             }
           }
           break

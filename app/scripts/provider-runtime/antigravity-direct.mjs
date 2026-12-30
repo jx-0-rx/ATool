@@ -118,13 +118,14 @@ export function canonicalRequestFromOpenAI(body, options = {}) {
 }
 
 function directMediaPart(part) {
-  if (!part.data && part.url && /^https?:\/\//i.test(part.url)) {
-    // Cloud Code requires inline media. Never fetch arbitrary URLs blindly here;
+  if (!part.data && part.url) {
+    // Cloud Code requires inline media. Never fetch arbitrary URLs blindly here,
+    // and never place a URL (http/https/file/gs...) into base64 `data` either;
     // keep the reference visible as text instead of silently dropping it.
     return { type: "text", text: `[${part.type} attachment from URL not inlined: ${part.url}]` }
   }
   const mimeType = part.mimeType || "application/octet-stream"
-  const data = part.data || part.url || ""
+  const data = part.data || ""
   if (!data) return { type: "text", text: `[${part.type} attachment unavailable]` }
   return {
     type: "media",
@@ -179,7 +180,14 @@ function canonicalToolResult(message) {
       contentItems.push({ type: "text", text: `[file ${part.name || part.url} (${part.mimeType || "application/octet-stream"})]` })
     }
   }
-  if (!hasAttachments) return { type: "text", value: textParts.join("\n") }
+  if (!hasAttachments) {
+    const text = textParts.join("\n")
+    return {
+      type: "text",
+      value: message.isError === true && text && !/^\W*error\b/i.test(text) ? `Error: ${text}` : text,
+    }
+  }
+  if (message.isError === true) contentItems.unshift({ type: "text", text: "Error:" })
   return { type: "content", value: contentItems }
 }
 
@@ -245,6 +253,21 @@ export function directRequestFromCanonical(canonical, options = {}) {
     // Direct's resolveEffortVariant reads Effort parts from system messages.
     messages.push({ role: "system", content: [{ type: "effort", effort: canonical.reasoningEffort }] })
   }
+  const responseFormat = canonical.responseFormat
+  if (responseFormat && responseFormat.type === "json_object") {
+    messages.push({
+      role: "system",
+      content: [{ type: "text", text: "Respond with a single valid JSON object and nothing else." }],
+    })
+  } else if (responseFormat && responseFormat.type === "json_schema" && isRecord(responseFormat.schema)) {
+    messages.push({
+      role: "system",
+      content: [{
+        type: "text",
+        text: `Respond with a single valid JSON value matching this JSON Schema and nothing else:\n${JSON.stringify(responseFormat.schema)}`,
+      }],
+    })
+  }
   const tools = canonical.tools.map((tool) => ({
     name: tool.namespace ? `${tool.namespace}_${tool.name}` : tool.name,
     ...(tool.namespace ? { namespace: tool.namespace } : {}),
@@ -299,8 +322,8 @@ export function directUsageToOpenAI(usage) {
 
 export function finishReasonToOpenAI(reason, hasToolCalls) {
   const normalized = String(reason || "").toLowerCase()
-  if (normalized === "tool-calls" || normalized === "tool_calls" || hasToolCalls) return "tool_calls"
   if (normalized === "length") return "length"
+  if (normalized === "tool-calls" || normalized === "tool_calls" || hasToolCalls) return "tool_calls"
   if (normalized === "content-filter" || normalized === "content_filter") return "content_filter"
   return "stop"
 }
@@ -340,6 +363,10 @@ export function classifyAntigravityDirectError(error) {
   }
   if (["InvalidRequest", "Unsupported", "UnsupportedOperation", "InvalidReasoning", "ContentFilter", "InvalidOutput", "InvalidProviderOutput"].includes(tag)) {
     return { ...base, status: 400, type: tag === "ContentFilter" ? "content_filter" : "invalid_request_error" }
+  }
+  // Canonical-contract validation failures are the caller's fault, not the upstream's.
+  if (/^(model request|tool call|tool choice)\b/.test(message) || /\bmust be\b/.test(message)) {
+    return { ...base, status: 400, type: "invalid_request_error" }
   }
   return { ...base, status: 502, type: "upstream_error", retryable: true }
 }

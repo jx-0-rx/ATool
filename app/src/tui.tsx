@@ -69,7 +69,6 @@ import {
   type AntigravityStoreId,
 } from "./antigravity-sessions.ts"
 import {
-  SessionSyncWatcher,
   configureSessionSync,
   readSessionSyncState,
   registerSessionLink,
@@ -560,7 +559,6 @@ export default Plugin.define({
     const [sidebarReveal, updateSidebarReveal] = context.storage.memory<{ visible: boolean }>("sidebar-reveal", {
       initial: { visible: false },
     })
-    let syncWatcher: SessionSyncWatcher | undefined
     const [modeIndicator, updateModeIndicator] = context.storage.memory<{ transport: AntigravityTransport }>(
       "mode-indicator",
       { initial: { transport: readTransport() } },
@@ -1014,6 +1012,15 @@ export default Plugin.define({
     }
     const patchPromptModelClick = () => {
       try {
+        // Prune destroyed renderables so the strong Map cannot grow without bound.
+        for (const target of [...patchedModelLabels.keys()]) {
+          if ((target as any)?._isDestroyed) patchedModelLabels.delete(target)
+        }
+        while (patchedModelLabels.size > 16) {
+          const oldest = patchedModelLabels.keys().next().value
+          if (oldest === undefined) break
+          patchedModelLabels.delete(oldest)
+        }
         if (!uiSettings.modelPanel) return
         const names = promptModelNames()
         if (names.length === 0) return
@@ -2066,71 +2073,21 @@ export default Plugin.define({
       return Boolean(editor)
     }
 
-    const currentImportModel = () => {
+    // Session sync runs in the server plugin (index.ts startServerSyncWatcher);
+    // a second watcher here raced it on the same state file and SQLite stores.
+    // The TUI only asks the server to (re)configure sync over RPC, falling back
+    // to writing the shared state file directly when RPC is unavailable.
+    const applySessionSyncViaRpc = async (input: { scope?: string; overwrite?: boolean }) => {
       try {
-        const model = context.ui.model.current()
-        return model
-          ? {
-              id: model.modelID,
-              providerID: model.providerID,
-              ...(model.variant ? { variant: model.variant } : {}),
-            }
-          : undefined
+        const client = context.client as any
+        return await client.rpc(AntigravityRpc).setSessionSync(input)
       } catch {
         return undefined
       }
     }
 
-    const currentDirectory = (): string | undefined => {
-      try {
-        const route = context.ui.router.current()
-        if (route?.type === "session") {
-          const current = context.data.session.get(route.sessionID) as any
-          const directory = String(current?.location?.directory ?? "").trim()
-          if (directory) return directory
-        }
-      } catch {}
-      const directory = String(
-        (context as any).location?.directory ?? context.data.location.default?.()?.directory ?? "",
-      ).trim()
-      return directory || undefined
-    }
-
-    const isSessionOpen = (sessionID: string): boolean => {
-      try {
-        const route = context.ui.router.current()
-        if (route?.type === "session" && route.sessionID === sessionID) return true
-      } catch {}
-      try {
-        const tabs = context.ui.tabs?.list?.() ?? []
-        return tabs.some((tab) => tab.sessionID === sessionID)
-      } catch {
-        return false
-      }
-    }
-
-    const startSyncWatcher = () => {
-      syncWatcher?.stop()
-      syncWatcher = undefined
-      const state = readSessionSyncState()
-      if (!state.enabled || state.stores.length === 0) return
-      const client = context.client as any
-      syncWatcher = new SessionSyncWatcher({
-        getSessionStatus: (sessionID) => context.data.session.status(sessionID),
-        getCurrentModel: currentImportModel,
-        getLocationDirectory: currentDirectory,
-        isSessionOpen,
-        importSession: (payload) => client.experimental.session.import(payload),
-        exportSession: (sessionID) => client.experimental.session.export({ sessionID }),
-        deleteSession: (sessionID) => client.session.remove({ sessionID }),
-        toast: (toast) => context.ui.toast.show(toast),
-        log: (message, error) => console.error(`[antigravity] ${message}`, error ?? ""),
-      })
-      syncWatcher.start()
-    }
-
     let updateCheckInFlight = false
-    const notifyAvailableUpdate = async () => {
+    const notifyAvailableUpdate = async (force = false) => {
       if (updateCheckInFlight) return
       if (!tuiOptions.enabled) return
       if (process.env.ATOOL_DISABLE_UPDATE_CHECK === "1") return
@@ -2139,13 +2096,10 @@ export default Plugin.define({
       if (!notify && !autoDownload) return
       updateCheckInFlight = true
       try {
-        // Always refresh the release info at startup and on the recurring
-        // check while the TUI stays open. A cached "up to date" result from an
-        // earlier check used to hide releases published after it for up to 24
-        // hours, so no toast or background download appeared even with
-        // auto-download enabled. The cache is still kept for notification
-        // deduplication (wasUpdateNotified/markUpdateNotified).
-        const result = await checkForUpdateCached({ force: true })
+        // Force a fresh release check only at startup; recurring checks reuse
+        // the shared 24h cache so several open TUIs cannot exhaust GitHub's
+        // unauthenticated rate limit (60 req/h per IP).
+        const result = await checkForUpdateCached({ force })
         if (!result.updateAvailable) return
         const version = result.latestVersion
         if (!autoDownload) {
@@ -3176,7 +3130,7 @@ export default Plugin.define({
       const lines = [
         `Status: ${state.enabled ? "enabled" : "disabled"}`,
         `Stores: ${syncStoresLabel(state.stores)}`,
-        `Watcher: ${syncWatcher ? "running" : "stopped"}`,
+        `Watcher: ${state.enabled ? "running (server)" : "stopped"}`,
         `Linked sessions: ${links.length}${paused ? ` (${paused} paused)` : ""}`,
         `Overwrite OpenCode mirrors: ${state.overwrite === true ? "on (Antigravity wins)" : "off (pause on conflicts)"}`,
         "",
@@ -3211,8 +3165,8 @@ export default Plugin.define({
             })
             return
           }
-          const next = setSessionSyncOverwrite(flag === "on")
-          startSyncWatcher()
+          const rpcNext = await applySessionSyncViaRpc({ overwrite: flag === "on" })
+          const next = rpcNext ?? setSessionSyncOverwrite(flag === "on")
           context.ui.toast.show({
             title: "Antigravity",
             message:
@@ -3258,8 +3212,8 @@ export default Plugin.define({
           if (!choice) return
         }
         const selected = SYNC_CHOICES[choice]
-        configureSessionSync({ enabled: selected.enabled, stores: selected.stores })
-        startSyncWatcher()
+        const rpcResult = await applySessionSyncViaRpc({ scope: choice })
+        if (!rpcResult) configureSessionSync({ enabled: selected.enabled, stores: selected.stores })
         if (!selected.enabled) {
           context.ui.toast.show({
             title: "Antigravity",
@@ -4947,7 +4901,7 @@ export default Plugin.define({
         })
         void refreshSidebarContext()
       }
-    }, 1000)
+    }, 5000)
     modeSyncTimer.unref?.()
     if (uiSettings.sidebarContext) {
       updateSidebarState((draft) => {
@@ -4955,12 +4909,11 @@ export default Plugin.define({
       })
       void refreshSidebarContext()
     }
-    void notifyAvailableUpdate()
+    void notifyAvailableUpdate(true)
     const updateCheckTimer = setInterval(() => {
       void notifyAvailableUpdate()
     }, UPDATE_RECHECK_INTERVAL_MS)
     updateCheckTimer.unref?.()
-    startSyncWatcher()
     let installIntroTimer: ReturnType<typeof setTimeout> | undefined
     if (tuiOptions.enabled) {
       installIntroTimer = setTimeout(() => {
@@ -4982,8 +4935,6 @@ export default Plugin.define({
       clearInterval(updateCheckTimer)
       unpatchPromptModelClick()
       disposeAntigravityPage?.()
-      syncWatcher?.stop()
-      syncWatcher = undefined
     }
   },
 })

@@ -9,6 +9,7 @@
 import { spawn, spawnSync } from "node:child_process"
 import crypto from "node:crypto"
 import fs from "node:fs"
+import os from "node:os"
 import path from "node:path"
 import readline from "node:readline"
 import { fileURLToPath, pathToFileURL } from "node:url"
@@ -24,7 +25,12 @@ const SCRIPT = fileURLToPath(import.meta.url)
 const FIRST_LIST_MS = 15_000
 const REFRESH_MS = 60_000
 
-const configDir = (env) => path.join(homeDir(env), ".config", "opencode")
+const configDir = (env) =>
+  env.OPENCODE_CONFIG_DIR?.trim()
+    ? path.resolve(env.OPENCODE_CONFIG_DIR.trim())
+    : env.ATOOL_CONFIG_DIR?.trim()
+      ? path.resolve(env.ATOOL_CONFIG_DIR.trim())
+      : path.join(homeDir(env), ".config", "opencode")
 export const codexAppDir = (env = process.env) =>
   env.ATOOL_CODEX_APP_DIR?.trim() ? path.resolve(env.ATOOL_CODEX_APP_DIR.trim()) : path.join(configDir(env), "atool-codex-app")
 const launcherFile = (env) => path.join(codexAppDir(env), "codex.exe")
@@ -146,8 +152,33 @@ async function serve(args, env = process.env) {
 // ---------------------------------------------------------------- Connecting the app
 
 function userCodexPath() {
-  const result = spawnSync("reg", ["query", "HKCU\\Environment", "/v", "CODEX_CLI_PATH"], { encoding: "utf8", windowsHide: true })
-  return /CODEX_CLI_PATH\s+REG_(?:EXPAND_)?SZ\s+(.+?)\s*$/m.exec(result.stdout || "")?.[1] ?? ""
+  // `reg query` prints in the OEM code page and corrupts non-ASCII profile paths.
+  // A `reg export` file is UTF-16LE, so read CODEX_CLI_PATH from there instead.
+  const tmpFile = path.join(os.tmpdir(), `atool-codex-env-${process.pid}-${Date.now()}.reg`)
+  try {
+    const exported = spawnSync("reg", ["export", "HKCU\\Environment", tmpFile, "/y"], { windowsHide: true, timeout: 10_000 })
+    if (exported.status === 0 && fs.existsSync(tmpFile)) {
+      const bytes = fs.readFileSync(tmpFile)
+      const text = bytes.toString("utf16le").replace(/^\uFEFF/, "")
+      // Join wrapped hex continuations before matching values.
+      const joined = text.replace(/,\\\r?\n\s*/g, ",")
+      const quoted = /^"CODEX_CLI_PATH"="((?:[^"\\]|\\["\\])*)"$/im.exec(joined)
+      if (quoted) return quoted[1].replace(/\\(["\\])/g, "$1")
+      const hex = /^"CODEX_CLI_PATH"=hex:(.+)$/im.exec(joined)
+      if (hex) {
+        const hexBytes = Buffer.from(hex[1].replace(/[^0-9a-fA-F]/g, ""), "hex")
+        return hexBytes.toString("utf16le").replace(/\0.*$/, "")
+      }
+      return ""
+    }
+  } catch {} finally {
+    try {
+      fs.rmSync(tmpFile, { force: true })
+    } catch {}
+  }
+  const result = spawnSync("reg", ["query", "HKCU\\Environment", "/v", "CODEX_CLI_PATH"], { encoding: "buffer", windowsHide: true })
+  const stdout = result.stdout ? Buffer.from(result.stdout).toString("utf8") : ""
+  return /CODEX_CLI_PATH\s+REG_(?:EXPAND_)?SZ\s+(.+?)\s*$/m.exec(stdout)?.[1] ?? ""
 }
 
 // Another copy of ATool, such as a test, can have its own launcher.

@@ -6,7 +6,7 @@
 import { spawn } from "node:child_process"
 import fs from "node:fs"
 import path from "node:path"
-import { spawnPortable } from "./windows-shim.mjs"
+import { killTree, spawnPortable } from "./windows-shim.mjs"
 
 function usage() {
   return [
@@ -18,7 +18,7 @@ function usage() {
     "  --agent AGENT        Agent name (default: OpenCode default)",
     "  --directory DIR      Working directory for the OpenCode session",
     "  --timeout SEC        Timeout in seconds (default: 600)",
-    "  --depth N            Delegation hop number (metadata only; default: 1)",
+    "  --depth N            Delegation hop number (default: 1, max: 4)",
     "  --prompt-file FILE   Read the prompt from a UTF-8 file instead of argv",
     "  --help, -h           Show this help",
     "",
@@ -140,17 +140,6 @@ function resolveOpencodeBinary(env = process.env) {
   return "opencode"
 }
 
-function killTree(child) {
-  if (!child || child.exitCode !== null) return
-  try {
-    if (process.platform === "win32" && child.pid) {
-      spawn("taskkill", ["/pid", String(child.pid), "/t", "/f"], { windowsHide: true, stdio: "ignore" })
-    } else {
-      child.kill("SIGTERM")
-    }
-  } catch {}
-}
-
 function extractText(events) {
   let text = ""
   let messageId = ""
@@ -170,11 +159,17 @@ function extractText(events) {
   return { text: text.trim(), sessionId }
 }
 
+const MAX_DEPTH = 4
+
 async function main() {
   const options = parseArgs(process.argv.slice(2))
   if (options.help) {
     process.stdout.write(`${usage()}\n`)
     return 0
+  }
+  if (options.depth > MAX_DEPTH) {
+    process.stderr.write(`opencode-delegate: delegation depth ${options.depth} exceeds the maximum of ${MAX_DEPTH}; return the result instead\n`)
+    return 2
   }
   let prompt = options.promptParts.join(" ").trim()
   if (!prompt && options.promptFile) {

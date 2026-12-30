@@ -12,6 +12,18 @@ import os from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 
+// Inlined (instead of windows-shim.mjs) so this server stays runnable when copied alone.
+function killTree(child) {
+  if (!child || child.exitCode !== null) return
+  try {
+    if (process.platform === "win32" && child.pid) {
+      spawn("taskkill", ["/pid", String(child.pid), "/t", "/f"], { windowsHide: true, stdio: "ignore" })
+    } else {
+      child.kill("SIGTERM")
+    }
+  } catch {}
+}
+
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url))
 const TOOLS_DIR = SCRIPT_DIR
 const MAX_CHILDREN = 4
@@ -189,6 +201,32 @@ function toolError(result) {
   return { content: [{ type: "text", text: result }], isError: true }
 }
 
+function canonicalPath(target) {
+  const resolved = path.resolve(target)
+  try {
+    return fs.realpathSync(resolved)
+  } catch {
+    // Walk up until an existing ancestor can be canonicalized so symlinks in
+    // parent directories are still resolved even for a not-yet-created leaf.
+    const parts = []
+    let current = resolved
+    while (true) {
+      const parent = path.dirname(current)
+      if (parent === current) return resolved
+      parts.unshift(path.basename(current))
+      current = parent
+      try {
+        return path.join(fs.realpathSync(current), ...parts)
+      } catch {}
+    }
+  }
+}
+
+function isWithinRoot(root, candidate) {
+  const relative = path.relative(root, candidate)
+  return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative))
+}
+
 async function runTool(tool, rawArguments, requestId) {
   let input = rawArguments
   if (typeof input === "string") {
@@ -212,18 +250,16 @@ async function runTool(tool, rawArguments, requestId) {
   if (depth > MAX_DEPTH) {
     return toolError(`Delegation depth limit reached (${MAX_DEPTH}); return your result instead of delegating again.`)
   }
-  if (str(input.workdir)) {
-    const roots = (process.env.ATOOL_MCP_ROOTS?.trim() ? process.env.ATOOL_MCP_ROOTS : process.cwd())
-      .split(path.delimiter)
-      .map((item) => item.trim())
-      .filter(Boolean)
-      .map((item) => path.resolve(item))
-    const candidate = path.resolve(process.cwd(), str(input.workdir))
-    const allowed = roots.some((root) => {
-      const relative = path.relative(root, candidate)
-      return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative))
-    })
-    if (!allowed) {
+  const rawRoots = process.env.ATOOL_MCP_ROOTS?.trim()
+  const roots = (rawRoots || process.cwd())
+    .split(path.delimiter)
+    .map((item) => item.trim())
+    .filter(Boolean)
+    .map((item) => canonicalPath(item))
+  const requestedWorkdir = str(input.workdir)
+  if (requestedWorkdir || rawRoots) {
+    const candidate = canonicalPath(requestedWorkdir ? path.resolve(process.cwd(), requestedWorkdir) : process.cwd())
+    if (!roots.some((root) => isWithinRoot(root, candidate))) {
       return toolError(
         `workdir must stay inside the allowed folders (${roots.join(", ")}); set ATOOL_MCP_ROOTS to allow more folders.`,
       )
@@ -253,6 +289,11 @@ async function runTool(tool, rawArguments, requestId) {
       })
       activeCount += 1
       active.set(requestId, child)
+      const parentTimer = setTimeout(() => {
+        killTree(child)
+        finish(124, "", new Error(`timed out after ${timeoutSec}s`))
+      }, (timeoutSec + 30) * 1000)
+      parentTimer.unref?.()
       if (process.env.ATOOL_MCP_DEBUG === "1") {
         process.stderr.write(`atool-mcp: ${tool.name} depth=${depth} timeout=${timeoutSec}s\n`)
       }
@@ -267,6 +308,7 @@ async function runTool(tool, rawArguments, requestId) {
       const finish = (code, signal, error) => {
         if (settled) return
         settled = true
+        clearTimeout(parentTimer)
         activeCount = Math.max(0, activeCount - 1)
         active.delete(requestId)
         const output = stdout.trim()
@@ -300,11 +342,7 @@ async function handle(message) {
   const { id, method, params } = message
   if (method === "notifications/cancelled") {
     const child = active.get(params?.requestId)
-    if (child) {
-      try {
-        child.kill()
-      } catch {}
-    }
+    if (child) killTree(child)
     return
   }
   if (id === undefined) return
@@ -318,7 +356,7 @@ async function handle(message) {
           capabilities: { tools: {} },
           serverInfo: { name: "atool", version },
           instructions:
-            "ATool delegation tools run a self-contained task in another coding harness (OpenCode, Claude Code, Antigravity or Codex) and return only its final answer. Each delegate has its own login, tools and permissions; terminal commands stay blocked unless allowCommands is true and the user authorized them.",
+            "ATool delegation tools run a self-contained task in another coding harness (OpenCode, Claude Code, Antigravity or Codex) and return only its final answer. Each delegate runs in a fresh session with its own login, tools and configured permissions; workdir is confined to the allowed roots.",
         },
       })
     }

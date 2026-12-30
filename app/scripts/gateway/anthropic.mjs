@@ -7,12 +7,9 @@ import {
   answerStatus,
   atoolSignature,
   buildNativeAnthropicRequest,
-  buildUpstreamRequest,
-  listenOnSafePort,
   readChatStream,
   reasoningFieldFor,
   relayRawResponse,
-  relayUpstreamResponse,
 } from "../opencode-gateway-adapters.mjs"
 import {
   attachmentAsText,
@@ -24,7 +21,7 @@ import {
   toolCallKey,
   TOOL_ATTACHMENTS_TEXT,
 } from "../content-parts.mjs"
-import { sendJson, sessionIdFor } from "./http-util.mjs"
+import { armFetchTimeout, sendJson, sessionIdFor } from "./http-util.mjs"
 import { getPrivateSocket } from "./state.mjs"
 import { debug } from "./util.mjs"
 
@@ -157,6 +154,12 @@ function anthropicToolChoiceToOpenAI(toolChoice) {
   return undefined
 }
 
+function finiteNumber(value) {
+  if (value === null || value === undefined || value === "") return undefined
+  const num = Number(value)
+  return Number.isFinite(num) ? num : undefined
+}
+
 function buildOpenAIFromAnthropic(body, inputs, entry) {
   const request = {
     model: String(body?.model ?? ""),
@@ -165,9 +168,12 @@ function buildOpenAIFromAnthropic(body, inputs, entry) {
   }
   // Many providers only report streaming usage when asked.
   if (request.stream) request.stream_options = { include_usage: true }
-  if (Number.isFinite(Number(body?.max_tokens))) request.max_tokens = Number(body.max_tokens)
-  if (Number.isFinite(Number(body?.temperature))) request.temperature = Number(body.temperature)
-  if (Number.isFinite(Number(body?.top_p))) request.top_p = Number(body.top_p)
+  const maxTokens = finiteNumber(body?.max_tokens)
+  if (maxTokens !== undefined && maxTokens > 0) request.max_tokens = Math.round(maxTokens)
+  const temperature = finiteNumber(body?.temperature)
+  if (temperature !== undefined) request.temperature = temperature
+  const topP = finiteNumber(body?.top_p)
+  if (topP !== undefined) request.top_p = topP
   if (Array.isArray(body?.stop_sequences) && body.stop_sequences.length > 0) request.stop = body.stop_sequences
   const effort =
     typeof body?.output_config?.effort === "string" && body.output_config.effort.trim()
@@ -328,10 +334,16 @@ async function relayOpenAIToAnthropicStream({ upstream, res, requestedModel, thi
     send("content_block_delta", { index: open.index, delta: type === "thinking" ? { type: "thinking_delta", thinking: text } : { type: "text_delta", text } })
   }
   const calls = new Map()
-  const startCall = (call) => {
-    call.started = true
+  // Anthropic blocks are sequential, but upstream parallel tool calls can
+  // interleave argument deltas. Buffer each call and emit its whole block
+  // (start -> delta -> stop) only when the stream ends, in creation order.
+  const flushCall = (call) => {
+    if (call.emitted) return
+    call.emitted = true
     call.index = blocks++
     send("content_block_start", { index: call.index, content_block: { type: "tool_use", id: call.id, name: call.name || "tool", input: {} } })
+    send("content_block_delta", { index: call.index, delta: { type: "input_json_delta", partial_json: call.arguments || "{}" } })
+    send("content_block_stop", { index: call.index })
   }
   let finishReason = null
   let usage
@@ -349,28 +361,21 @@ async function relayOpenAIToAnthropicStream({ upstream, res, requestedModel, thi
           let call = calls.get(key)
           if (!call) {
             closeOpen()
-            call = { id: `toolu_${crypto.randomUUID().replace(/-/g, "").slice(0, 20)}`, name: "", started: false }
+            call = { id: `toolu_${crypto.randomUUID().replace(/-/g, "").slice(0, 20)}`, name: "", arguments: "", emitted: false }
             calls.set(key, call)
           }
           const fn = toolDelta?.function && typeof toolDelta.function === "object" ? toolDelta.function : {}
           if (typeof toolDelta?.id === "string" && toolDelta.id) call.id = toolDelta.id
           // Names can come in pieces, but some providers repeat the whole name.
           if (typeof fn.name === "string" && fn.name !== call.name) call.name += fn.name
-          // Wait for the arguments (or the end) before announcing the block.
-          if (typeof fn.arguments === "string" && fn.arguments) {
-            if (!call.started) startCall(call)
-            send("content_block_delta", { index: call.index, delta: { type: "input_json_delta", partial_json: fn.arguments } })
-          }
+          if (typeof fn.arguments === "string" && fn.arguments) call.arguments += fn.arguments
         }
       }
       await drained(res)
       if (res.destroyed) return
     }
     closeOpen()
-    for (const call of calls.values()) {
-      if (!call.started) startCall(call)
-      send("content_block_stop", { index: call.index })
-    }
+    for (const call of calls.values()) flushCall(call)
     send("message_delta", {
       delta: { stop_reason: anthropicStopReason(finishReason, calls.size > 0), stop_sequence: null },
       usage: anthropicUsageFromChat(usage),
@@ -395,6 +400,7 @@ async function relayNativeAnthropic(req, res, body, entry) {
   })
   const request = buildNativeAnthropicRequest(entry, body, req.headers, sessionIdFor(req, body))
   let upstream
+  const clearFetchTimeout = armFetchTimeout(controller)
   try {
     upstream = await fetch(request.url, {
       method: "POST",
@@ -409,6 +415,8 @@ async function relayNativeAnthropic(req, res, body, entry) {
       error: { type: "api_error", message: `Could not reach ${entry.providerLabel || entry.providerId}: ${error instanceof Error ? error.message : String(error)}` },
     })
     return true
+  } finally {
+    clearFetchTimeout()
   }
   if (upstream.status === 400 || upstream.status === 422) {
     debug("native messages request rejected", { model: entry.id, detail: (await upstream.text().catch(() => "")).slice(0, 300) })
@@ -476,14 +484,6 @@ async function handleAnthropicMessages(req, res, body, { token, entry, inputs })
     })
     return
   }
-  const openAIBody = buildOpenAIFromAnthropic(body, inputs, entry)
-  if (!Array.isArray(openAIBody.messages) || openAIBody.messages.length === 0) {
-    sendJson(res, 400, {
-      type: "error",
-      error: { type: "invalid_request_error", message: "messages are required" },
-    })
-    return
-  }
   if (req.method === "POST" && req.url?.includes("/count_tokens")) {
     // Base64 media costs far fewer tokens than its text length suggests.
     const estimated = JSON.stringify(body, (key, value) =>
@@ -494,8 +494,18 @@ async function handleAnthropicMessages(req, res, body, { token, entry, inputs })
     return
   }
   if (entry?.protocol === "anthropic-messages" && fitsNatively(body, inputs) && (await relayNativeAnthropic(req, res, body, entry))) return
+  const openAIBody = buildOpenAIFromAnthropic(body, inputs, entry)
+  if (!Array.isArray(openAIBody.messages) || openAIBody.messages.length === 0) {
+    sendJson(res, 400, {
+      type: "error",
+      error: { type: "invalid_request_error", message: "messages are required" },
+    })
+    return
+  }
   const headers = { "Content-Type": "application/json" }
   if (token) headers.Authorization = `Bearer ${token}`
+  const sid = sessionIdFor(req, body)
+  if (sid) headers["x-opencode-session"] = sid
   let upstream
   try {
     upstream = await fetchOwnChatRoute(req, {

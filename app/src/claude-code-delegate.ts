@@ -1,8 +1,7 @@
-import { spawn } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { spawnPortable } from "../scripts/windows-shim.mjs"
+import { killTree, spawnPortable } from "../scripts/windows-shim.mjs"
 import { resolveClaudeBinary as findInstalledClaude } from "../scripts/atool-apps.mjs"
 
 export const CLAUDE_CODE_DELEGATE_TOOL = "claude_code_delegate"
@@ -142,17 +141,6 @@ function buildClaudeEnv(source: NodeJS.ProcessEnv = process.env): NodeJS.Process
     delete env[key]
   }
   return env
-}
-
-function killTree(child: ReturnType<typeof spawn>): void {
-  if (!child || child.exitCode !== null) return
-  try {
-    if (process.platform === "win32" && child.pid) {
-      spawn("taskkill", ["/pid", String(child.pid), "/t", "/f"], { windowsHide: true, stdio: "ignore" })
-    } else {
-      child.kill("SIGTERM")
-    }
-  } catch {}
 }
 
 function parseClaudeJson(stdout: string): Record<string, any> | undefined {

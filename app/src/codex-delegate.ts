@@ -1,8 +1,11 @@
-import { spawn, spawnSync } from "node:child_process"
 import fs from "node:fs"
-import os from "node:os"
 import path from "node:path"
-import { spawnPortable } from "../scripts/windows-shim.mjs"
+import {
+  killTree,
+  resolveCodexBinary as resolveCodexBinaryShared,
+  resolveCodexProfileModel,
+  spawnCodexProcess,
+} from "../scripts/codex-runtime.mjs"
 
 export const CODEX_DELEGATE_TOOL = "codex_delegate"
 export const CODEX_DELEGATE_SANDBOX_MODES = ["read-only", "workspace-write", "danger-full-access"] as const
@@ -64,7 +67,11 @@ export function normalizeCodexDelegateTimeout(value: unknown): number {
   )
 }
 
-export function buildCodexDelegateArgs(input: CodexDelegateInput, workdir = process.cwd()): string[] {
+export function buildCodexDelegateArgs(
+  input: CodexDelegateInput,
+  workdir = process.cwd(),
+  env: NodeJS.ProcessEnv = process.env,
+): string[] {
   const sandbox = normalizeSandbox(input.sandbox)
   const args = ["exec", "--json", "--skip-git-repo-check"]
   if (input.ephemeral !== false) args.push("--ephemeral")
@@ -75,105 +82,18 @@ export function buildCodexDelegateArgs(input: CodexDelegateInput, workdir = proc
   }
   const profile = typeof input.profile === "string" ? input.profile.trim() : ""
   if (profile) args.push("-p", profile)
-  const model = typeof input.model === "string" ? input.model.trim() : ""
-  if (model) args.push("-m", model)
+  const rawModel = typeof input.model === "string" ? input.model.trim() : ""
+  const resolved = resolveCodexProfileModel(profile, rawModel, env)
+  if (resolved.error) throw new Error(resolved.error)
+  if (resolved.model) args.push("-m", resolved.model)
   for (const dir of Array.isArray(input.addDirs) ? input.addDirs : []) {
     if (typeof dir === "string" && dir.trim()) args.push("--add-dir", path.resolve(workdir, dir.trim()))
   }
   return args
 }
 
-function isExecutable(file: string): boolean {
-  try {
-    const stat = fs.statSync(file)
-    if (!stat.isFile()) return false
-    if (process.platform !== "win32") fs.accessSync(file, fs.constants.X_OK)
-    return true
-  } catch {
-    return false
-  }
-}
-
-function codexHome(env: NodeJS.ProcessEnv): string {
-  return env.CODEX_HOME?.trim()
-    ? path.resolve(env.CODEX_HOME.trim())
-    : path.join(env.USERPROFILE || env.HOME || os.homedir(), ".codex")
-}
-
-function codexCliPathFromConfig(env: NodeJS.ProcessEnv): string {
-  try {
-    const text = fs.readFileSync(path.join(codexHome(env), "config.toml"), "utf8")
-    const match = /^\s*CODEX_CLI_PATH\s*=\s*['"]([^'"]+)['"]/m.exec(text)
-    if (match && isExecutable(match[1])) return match[1]
-  } catch {}
-  return ""
-}
-
-function windowsStoreCodexPath(): string {
-  if (process.platform !== "win32") return ""
-  try {
-    const powershell = path.join(process.env.SystemRoot || process.env.windir || "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
-    const result = spawnSync(
-      fs.existsSync(powershell) ? powershell : "powershell.exe",
-      [
-        "-NoProfile",
-        "-NonInteractive",
-        "-Command",
-        "(Get-AppxPackage -Name 'OpenAI.Codex' | Sort-Object Version -Descending | Select-Object -First 1 -ExpandProperty InstallLocation)",
-      ],
-      { encoding: "utf8", windowsHide: true, timeout: 10_000 },
-    )
-    const location = String(result.stdout || "")
-      .split(/\r?\n/)
-      .map((line) => line.trim())
-      .filter(Boolean)
-      .at(-1)
-    if (location) {
-      const exe = path.join(location, "app", "resources", "codex.exe")
-      if (isExecutable(exe)) return exe
-    }
-  } catch {}
-  return ""
-}
-
 export function resolveCodexBinary(env: NodeJS.ProcessEnv = process.env): string {
-  const override = env.ATOOL_CODEX_BIN?.trim()
-  if (override && isExecutable(override)) return override
-  const fromEnv = env.CODEX_CLI_PATH?.trim()
-  if (fromEnv && isExecutable(fromEnv)) return fromEnv
-  const names = process.platform === "win32" ? ["codex.exe", "codex.cmd", "codex.bat", "codex"] : ["codex"]
-  const pathValue = env.PATH ?? env.Path ?? ""
-  for (const dir of pathValue.split(path.delimiter).filter(Boolean)) {
-    for (const name of names) {
-      const candidate = path.join(dir, name)
-      if (isExecutable(candidate)) return candidate
-    }
-  }
-  // The Codex app writes its own copy here, which can be older than the user's Codex CLI.
-  const fromConfig = codexCliPathFromConfig(env)
-  if (fromConfig) return fromConfig
-  const fromStore = windowsStoreCodexPath()
-  if (fromStore) return fromStore
-  return process.platform === "win32" ? "codex.cmd" : "codex"
-}
-
-function spawnCodexProcess(
-  binary: string,
-  args: string[],
-  options: Parameters<typeof spawn>[2],
-): ReturnType<typeof spawn> {
-  return spawnPortable(binary, args, options) as ReturnType<typeof spawn>
-}
-
-function killTree(child: ReturnType<typeof spawn>): void {
-  if (!child || child.exitCode !== null) return
-  try {
-    if (process.platform === "win32" && child.pid) {
-      spawn("taskkill", ["/pid", String(child.pid), "/t", "/f"], { windowsHide: true, stdio: "ignore" })
-    } else {
-      child.kill("SIGTERM")
-    }
-  } catch {}
+  return resolveCodexBinaryShared(env)
 }
 
 function parseCodexJsonl(stdout: string): {
@@ -235,7 +155,7 @@ export function runCodexDelegate(
     }
     if (options.signal?.aborted) throw new Error("Codex delegation was cancelled")
     const binary = options.binary ?? resolveCodexBinary(options.env)
-    const args = buildCodexDelegateArgs(input, workdir)
+    const args = buildCodexDelegateArgs(input, workdir, options.env ?? process.env)
     const model = typeof input.model === "string" ? input.model.trim() : ""
     const profile = typeof input.profile === "string" ? input.profile.trim() : ""
     const allowCommands = input.allowCommands === true

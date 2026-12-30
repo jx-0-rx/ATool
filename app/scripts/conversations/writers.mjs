@@ -10,7 +10,7 @@ import crypto from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
 import readline from "node:readline"
-import { HARNESS_NAMES, copiedReplyHeader, homeDir, isLocked, oneLine, readJson, replyText, sleep, stateDir, userText, writeJson } from "./common.mjs"
+import { HARNESS_NAMES, copiedReplyHeader, homeDir, isAlive, isLocked, oneLine, readJson, replyText, sleep, stateDir, userText, writeJson } from "./common.mjs"
 import { antigravityApp, antigravityCli, antigravityCliIsOpen, prepareSteps } from "./antigravity-app.mjs"
 import { claudeDir, claudeFile, claudeOpenSession, claudeSyncedFile, codexFile, openCodeRequest, readers } from "./readers.mjs"
 import { codexHomeDir, resolveCodexBinary, spawnCodexProcess } from "../codex-runtime.mjs"
@@ -136,11 +136,45 @@ const claudeListens = (id) => fs.existsSync(path.join(stateDir(), "claude", "lis
 /** Turns that were waiting for a prompt when Claude Code closed. */
 export const claudeHasLeftovers = (id) => fs.existsSync(claudeSyncedFile(id)) && !claudeOpenSession(id)
 
-function takeClaudeSynced(id) {
+// Serializes synced-file updates with the Claude Code hook, which claims the
+// file by rename under the same `<id>.json.lock` lock.
+async function withClaudeSyncedLock(id, task) {
   const file = claudeSyncedFile(id)
-  const { turns } = readJson(file, { turns: [] })
-  fs.rmSync(file, { force: true })
-  return turns.map((item) => item.turn).filter(Boolean)
+  const lock = `${file}.lock`
+  fs.mkdirSync(path.dirname(lock), { recursive: true, mode: 0o700 })
+  const token = `${process.pid}\n${crypto.randomUUID()}`
+  const deadline = Date.now() + 5000
+  for (;;) {
+    try {
+      fs.writeFileSync(lock, token, { flag: "wx", mode: 0o600 })
+      break
+    } catch (error) {
+      if (error?.code !== "EEXIST") throw error
+      try {
+        const owner = Number(fs.readFileSync(lock, "utf8").trim().split(/\s+/)[0])
+        const staleByAge = Date.now() - fs.statSync(lock).mtimeMs > 10_000
+        if ((owner && !isAlive(owner)) || staleByAge) fs.rmSync(lock, { force: true })
+      } catch {}
+      if (Date.now() > deadline) throw new Error("ATool is busy updating that Claude conversation. Try again in a moment.")
+      await sleep(25)
+    }
+  }
+  try {
+    return await task()
+  } finally {
+    try {
+      if (fs.readFileSync(lock, "utf8").trim() === token) fs.rmSync(lock, { force: true })
+    } catch {}
+  }
+}
+
+async function takeClaudeSynced(id) {
+  return withClaudeSyncedLock(id, () => {
+    const file = claudeSyncedFile(id)
+    const { turns } = readJson(file, { turns: [] })
+    fs.rmSync(file, { force: true })
+    return turns.map((item) => item.turn).filter(Boolean)
+  })
 }
 
 const claude = {
@@ -158,16 +192,18 @@ const claude = {
     if (claudeOpenSession(id)) {
       if (!claudeListens(id)) return false
       // The hook shows them now and gives them to Claude with the next prompt.
-      const file = claudeSyncedFile(id)
-      const waiting = readJson(file, { turns: [] }).turns
-      const added = turns.map((turn) => {
-        const app = HARNESS_NAMES[turn.from] || "another app"
-        return { app, preview: oneLine(userText(turn), 100), text: `User: ${userText(turn)}\n${app}: ${replyText(turn)}`, turn: { ...turn, images: [] } }
+      await withClaudeSyncedLock(id, () => {
+        const file = claudeSyncedFile(id)
+        const waiting = readJson(file, { turns: [] }).turns
+        const added = turns.map((turn) => {
+          const app = HARNESS_NAMES[turn.from] || "another app"
+          return { app, preview: oneLine(userText(turn), 100), text: `User: ${userText(turn)}\n${app}: ${replyText(turn)}`, turn: { ...turn, images: [] } }
+        })
+        writeJson(file, { turns: [...waiting, ...added] })
       })
-      writeJson(file, { turns: [...waiting, ...added] })
       return true
     }
-    const left = takeClaudeSynced(id)
+    const left = await takeClaudeSynced(id)
     const file = claudeFile(id)
     let parent = null
     let directory = ""
@@ -314,7 +350,7 @@ const codex = {
   async create({ title, directory, turns }) {
     const folder = usableDirectory(directory)
     // Codex imports Claude Code conversations, so ATool hands it one in that format.
-    const temp = path.join(claudeDir(), "projects", `atool-codex-import-${process.pid}`, `${crypto.randomUUID()}.jsonl`)
+    const temp = path.join(claudeDir(), "projects", `atool-codex-import-${process.pid}-${crypto.randomUUID()}`, `${crypto.randomUUID()}.jsonl`)
     fs.mkdirSync(path.dirname(temp), { recursive: true })
     try {
       const sessionId = path.basename(temp, ".jsonl")

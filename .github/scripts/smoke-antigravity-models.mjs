@@ -181,6 +181,43 @@ try {
   writeConfig()
   await until(() => ids().join() === google.join(), "return to Google")
 
+  // AcpGatewayRuntime (used by Codex app, Claude Code and gateway) must respawn
+  // `agy acp` with `--gemini_dir` if Antigravity switches to ATool's gateway while alive.
+  const { AcpGatewayRuntime, runAcpTurn } = await import("../../app/scripts/antigravity-harness.mjs")
+  const harnessRt = new AcpGatewayRuntime({
+    ...process.env,
+    ATOOL_ANTIGRAVITY_ACP_BIN: process.execPath,
+    ATOOL_ANTIGRAVITY_ACP_LAUNCHER_ARGS: JSON.stringify([fakeAgy]),
+  })
+  try {
+    writeConfig()
+    let seen1 = ""
+    await runAcpTurn(harnessRt, {
+      entry: { id: "antigravity/gemini-4-neon", upstreamId: "gemini-4-neon" },
+      cwd: work,
+      sessionKey: "switch-1",
+      mode: "accept-edits",
+      messages: [{ role: "user", content: "hi" }],
+      onUpdate: (u) => { if (u?.content?.text) seen1 += u.content.text },
+    })
+    assert.ok(seen1.length > 0, "AcpGatewayRuntime answers in Google mode")
+    writeConfig(openCode)
+    let seen2 = ""
+    await runAcpTurn(harnessRt, {
+      entry: { id: "antigravity/gemini-4-neon", upstreamId: "gemini-4-neon" },
+      cwd: work,
+      sessionKey: "switch-2",
+      mode: "accept-edits",
+      messages: [{ role: "user", content: "hi again" }],
+      onUpdate: (u) => { if (u?.content?.text) seen2 += u.content.text },
+    })
+    assert.ok(seen2.length > 0, "AcpGatewayRuntime respawns with --gemini_dir and stays on Google")
+    assert.equal(harnessRt.configSignature, googleDir)
+    writeConfig()
+  } finally {
+    harnessRt.dispose()
+  }
+
   // Removing the links must never remove the user's data.
   fs.rmSync(googleDir, { recursive: true, force: true })
   assert.ok(fs.existsSync(path.join(gemini, "antigravity-cli", "settings.json")))
@@ -188,5 +225,8 @@ try {
   console.log("OK Antigravity models stay on Google and follow mode changes")
 } finally {
   await bridge.dispose()
-  fs.rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+  // Process-tree kills are asynchronous on Windows; give child processes a
+  // moment to release the temporary home before deleting it.
+  await new Promise((resolve) => setTimeout(resolve, 750))
+  fs.rmSync(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 })
 }

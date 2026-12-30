@@ -976,6 +976,59 @@ function cliBinDir(env = process.env) {
   return path.join(home, ".local", "bin")
 }
 
+const UNIX_PATH_MARKER = "# Added by ATool"
+
+function shellRcFiles(env = process.env) {
+  const home = env.USERPROFILE || env.HOME || os.homedir()
+  const shell = path.basename(String(env.SHELL || "")).toLowerCase()
+  if (shell.includes("fish")) return [path.join(home, ".config", "fish", "config.fish")]
+  if (shell.includes("zsh")) return [path.join(home, ".zshrc")]
+  if (shell.includes("bash")) {
+    return process.platform === "darwin"
+      ? [path.join(home, ".bash_profile"), path.join(home, ".bashrc")]
+      : [path.join(home, ".bashrc")]
+  }
+  return process.platform === "darwin"
+    ? [path.join(home, ".zshrc"), path.join(home, ".bash_profile")]
+    : [path.join(home, ".bashrc"), path.join(home, ".profile")]
+}
+
+function unixPathLine(dir, rcFile) {
+  const escaped = String(dir).replace(/["$`\\]/g, "\\$&")
+  return rcFile.endsWith("config.fish") ? `set -x PATH "${escaped}" $PATH` : `export PATH="${escaped}:$PATH"`
+}
+
+/** Adds `dir` to PATH in the user's shell rc file (Linux/macOS), once. Best effort. */
+function ensureUnixPath(dir, env = process.env) {
+  if (process.platform === "win32" || env.ATOOL_NO_PATH_UPDATE === "1") return { added: false }
+  try {
+    const [rcFile] = shellRcFiles(env)
+    if (!rcFile) return { added: false }
+    const current = fs.existsSync(rcFile) ? fs.readFileSync(rcFile, "utf8") : ""
+    // Already present (e.g. from an earlier install): still report ownership
+    // so uninstall can remove the line again.
+    if (current.includes(dir) && current.includes("PATH")) return { added: true, file: rcFile, already: true }
+    fs.mkdirSync(path.dirname(rcFile), { recursive: true })
+    const separator = current && !current.endsWith("\n") ? "\n" : ""
+    fs.appendFileSync(rcFile, `${separator}${UNIX_PATH_MARKER}\n${unixPathLine(dir, rcFile)}\n`, "utf8")
+    return { added: true, file: rcFile }
+  } catch {
+    return { added: false }
+  }
+}
+
+function removeUnixPath(dir, env = process.env) {
+  if (process.platform === "win32") return
+  for (const rcFile of shellRcFiles(env)) {
+    try {
+      if (!fs.existsSync(rcFile)) continue
+      const lines = fs.readFileSync(rcFile, "utf8").split("\n")
+      const kept = lines.filter((line) => line.trim() !== UNIX_PATH_MARKER && !(line.includes(dir) && line.includes("PATH")))
+      if (kept.length !== lines.length) fs.writeFileSync(rcFile, kept.join("\n"), "utf8")
+    } catch {}
+  }
+}
+
 function isDirOnPath(dir, env = process.env) {
   const normalize = (value) => {
     const resolved = path.resolve(String(value).replace(/^"|"$/g, ""))
@@ -1038,7 +1091,24 @@ export function addWindowsUserPath(dir, env = process.env, key = "HKCU\\Environm
       timeout: 5000,
       env,
     })
-    return add.status === 0
+    if (add.status !== 0) return false
+    // Broadcast WM_SETTINGCHANGE so already-open Explorer windows and apps
+    // pick up the new PATH without a sign-out. Best effort only.
+    try {
+      const systemRoot = env.SystemRoot || env.windir || "C:\\Windows"
+      const powershell = path.join(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+      const script =
+        "Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; " +
+        "public static class Win32 { [DllImport(\"user32.dll\", SetLastError=true, CharSet=CharSet.Auto)] " +
+        "public static extern IntPtr SendMessageTimeout(IntPtr hWnd, uint Msg, IntPtr wParam, string lParam, uint fuFlags, uint uTimeout, out IntPtr lResult); }'; " +
+        "$r = [IntPtr]::Zero; [void][Win32]::SendMessageTimeout([IntPtr]0xffff, 0x001A, [IntPtr]::Zero, 'Environment', 2, 5000, [ref]$r)"
+      spawnSync(fs.existsSync(powershell) ? powershell : "powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], {
+        windowsHide: true,
+        timeout: 8000,
+        env,
+      })
+    } catch {}
+    return true
   } catch {
     return false
   } finally {
@@ -1082,14 +1152,20 @@ function installCliLink(target, configDir, options = {}) {
     }
     let onPath = isDirOnPath(dir)
     let addedPath = false
+    let shellRc
     if (!onPath && win) {
       addedPath = addWindowsUserPath(dir)
       onPath = addedPath
+    } else if (!onPath) {
+      const ensured = ensureUnixPath(dir)
+      addedPath = ensured.added
+      shellRc = ensured.file
+      onPath = isDirOnPath(dir)
     }
     const stateFile = path.join(configDir, CLI_LINK_STATE_FILE)
     fs.writeFileSync(
       stateFile,
-      `${JSON.stringify({ version: 1, command: shim, binDir: dir, script: scriptPath, target: path.resolve(target), addedToPath: addedPath }, null, 2)}\n`,
+      `${JSON.stringify({ version: 1, command: shim, binDir: dir, script: scriptPath, target: path.resolve(target), addedToPath: addedPath, ...(shellRc ? { shellRc } : {}) }, null, 2)}\n`,
       "utf8",
     )
     return { ok: true, path: shim, binDir: dir, onPath, addedPath, stateFile }
@@ -1147,6 +1223,9 @@ function removeCliLink(configDir) {
   try {
     fs.rmSync(stateFile, { force: true })
   } catch {}
+  if (state?.addedToPath && process.platform !== "win32") {
+    removeUnixPath(typeof state.binDir === "string" ? state.binDir : cliBinDir())
+  }
   return removed
 }
 
@@ -1507,6 +1586,45 @@ function restoreLegacyCodexBase(target) {
   if (result.status === 0 && /^Restored Codex base config/.test(output)) console.log(`[OK] ${output}`)
 }
 
+function sleepSync(ms) {
+  try {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Math.max(0, ms))
+  } catch {}
+}
+
+function describeCommandFailure(result) {
+  const detail = firstLine(result?.stderr || result?.stdout || result?.error?.message)
+  if (detail) return detail
+  const parts = []
+  if (result?.error?.code) parts.push(result.error.code)
+  if (result?.signal) parts.push(`signal ${result.signal}`)
+  if (result?.status !== null && result?.status !== undefined) parts.push(`exit ${result.status}`)
+  return parts.length > 0 ? parts.join(", ") : "unknown error"
+}
+
+function runGatewayConnectorStep(script, args, { retries = 1 } = {}) {
+  let result
+  for (let attempt = 0; attempt <= retries; attempt += 1) {
+    result = spawnSync(process.execPath, [script, ...args], {
+      encoding: "utf8",
+      windowsHide: true,
+      timeout: 120_000,
+      env: process.env,
+      maxBuffer: 4 * 1024 * 1024,
+    })
+    if (result.status === 0) return result
+    const transient =
+      !firstLine(result.stderr || result.stdout) ||
+      /ECONNREFUSED|ECONNRESET|ETIMEDOUT|not running|reloading|fetch failed/i.test(`${result.stderr || ""} ${result.stdout || ""}`)
+    if (attempt < retries && transient) {
+      sleepSync(1500)
+      continue
+    }
+    break
+  }
+  return result
+}
+
 // Default install behavior: connect the seven harnesses ATool supports. Missing apps are
 // skipped, credentials are read from OpenCode, and a failure never breaks the install.
 function autoConnectHarnesses(target, options) {
@@ -1527,20 +1645,14 @@ function autoConnectHarnesses(target, options) {
     if (connected.status === 0) {
       console.log("[OK] Codex app connected (restart it completely to see ATool's models in the menu).")
     } else {
-      const reason = firstLine(connected.stderr || connected.stdout || connected.error?.message) || "unknown error"
+      const reason = describeCommandFailure(connected)
       if (/not found|could not find/i.test(reason)) console.log("[i] Codex app not detected; skipped.")
       else console.log(`[!] Could not connect the Codex app: ${reason}`)
     }
   }
 
   if (commandAvailableOnPath("codex", process.env) || state.codexProfile) {
-    const result = spawnSync(process.execPath, [script, "--direct-codex"], {
-      encoding: "utf8",
-      windowsHide: true,
-      timeout: 120_000,
-      env: process.env,
-      maxBuffer: 4 * 1024 * 1024,
-    })
+    const result = runGatewayConnectorStep(script, ["--direct-codex"])
     if (result.status === 0) {
       const lines = String(result.stdout || "").split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
       const models = lines.find((line) => /^Models:/.test(line))
@@ -1549,7 +1661,7 @@ function autoConnectHarnesses(target, options) {
       )
       console.log("     plain codex keeps its own native models; the atool-opencode profile is opt-in")
     } else {
-      const reason = firstLine(result.stderr || result.stdout || result.error?.message) || "unknown error"
+      const reason = describeCommandFailure(result)
       console.log(`[!] Codex CLI profile not connected: ${reason}`)
       console.log("    Sign in to OpenCode, then run: atool gateway --direct-codex")
     }
@@ -1564,20 +1676,14 @@ function autoConnectHarnesses(target, options) {
       continue
     }
     const args = previous ? [`--refresh-${app}`] : [`--direct-${app}`, "--delegate"]
-    const result = spawnSync(process.execPath, [script, ...args], {
-      encoding: "utf8",
-      windowsHide: true,
-      timeout: 120_000,
-      env: process.env,
-      maxBuffer: 4 * 1024 * 1024,
-    })
+    const result = runGatewayConnectorStep(script, args)
     if (result.status === 0) {
       const lines = String(result.stdout || "").split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
       console.log(`[OK] ${lines[0] || `${label}: ${previous ? "up to date" : "connected"}`}`)
       for (const line of lines.slice(1, 5)) console.log(`     ${line}`)
       state = readGatewayStateForInstall()
     } else {
-      const reason = firstLine(result.stderr || result.stdout || result.error?.message) || "unknown error"
+      const reason = describeCommandFailure(result)
       console.log(`[!] Could not connect ${label}: ${reason}`)
       console.log(`    Sign in to OpenCode, then run: atool connect ${app} --direct --delegate`)
     }
@@ -1664,8 +1770,8 @@ function removeOwnedConversationsState(dir) {
   if (!files.some((name) => name.endsWith(".json")) && !fs.existsSync(path.join(dir, "claude", "listening"))) return false
   for (const name of files) fs.rmSync(path.join(dir, name), { force: true })
   for (const [app, names] of [
-    ["claude", ["messages", "synced", "listening"]],
-    ["antigravity", ["requests", "answers", "steps", "panel.json"]],
+    ["claude", ["messages", "synced", "listening", "models.json"]],
+    ["antigravity", ["requests", "answers", "steps", "panel.json", "models", "recent-models.json"]],
   ]) {
     for (const name of names) fs.rmSync(path.join(dir, app, name), { recursive: true, force: true })
     removeEmptyDir(path.join(dir, app))
@@ -1852,9 +1958,9 @@ function uninstall(options) {
     }
   } catch {}
 
-  const opencode = runCommand("opencode", ["--version"])
-  if ((opencode.ok || opencode.stdout.trim()) && !options.noReload) {
-    const reload = runCommand("opencode", ["reload"], { timeoutMs: 30_000 })
+  const opencodeInfo = resolveOpenCodeCli()
+  if (opencodeInfo && !options.noReload) {
+    const reload = runCommand(opencodeInfo.command, ["reload"], { timeoutMs: 30_000 })
     if (reload.ok) console.log("[OK] OpenCode reloaded.")
   }
 
@@ -2078,13 +2184,13 @@ function check(options) {
   }
 
   if (hasOpenCode) {
-    const plugins = runCommand("opencode", ["plugin", "list"], { timeoutMs: 30_000 })
+    const plugins = runCommand(opencodeInfo.command, ["plugin", "list"], { timeoutMs: 30_000 })
     if ((plugins.ok || plugins.stdout) && /antigravity-local/i.test(plugins.stdout)) {
       console.log("[OK] Plugin loaded in OpenCode.")
     } else {
       console.log("[!] Plugin does not appear yet in 'opencode plugin list'. Reload/restart OpenCode.")
     }
-    const models = runCommand("opencode", ["models"], { timeoutMs: 30_000 })
+    const models = runCommand(opencodeInfo.command, ["models"], { timeoutMs: 30_000 })
     const antigravityModels = models.stdout
       .split(/\r?\n/)
       .map((line) => line.trim())

@@ -1,6 +1,7 @@
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
+import { writeFileAtomic } from "./atomic-write.ts"
 
 export type AntigravityTransport = "acp" | "direct"
 
@@ -234,27 +235,6 @@ export interface WriteTransportResult {
   readonly configPath: string
   readonly transportPath: string
   readonly changed: boolean
-}
-
-function writeFileAtomic(file: string, content: string): void {
-  fs.mkdirSync(path.dirname(file), { recursive: true })
-  const tempPath = `${file}.tmp-${process.pid}-${Date.now()}`
-  try {
-    fs.writeFileSync(tempPath, content, "utf8")
-    try {
-      fs.renameSync(tempPath, file)
-    } catch {
-      fs.copyFileSync(tempPath, file)
-      try {
-        fs.unlinkSync(tempPath)
-      } catch {}
-    }
-  } catch (error) {
-    try {
-      fs.unlinkSync(tempPath)
-    } catch {}
-    throw error
-  }
 }
 
 /**

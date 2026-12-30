@@ -1,6 +1,7 @@
 import fs from "node:fs"
 import path from "node:path"
 import { defaultConfigPath, type AntigravityTransport } from "./mode.ts"
+import { writeFileAtomic } from "./atomic-write.ts"
 
 export const TASK_TRANSPORT_PLANS = [
   "direct",
@@ -224,24 +225,9 @@ export function writeTaskTransportState(
   options: { readonly stateFile?: string } = {},
 ): void {
   const file = options.stateFile ?? defaultTaskTransportStatePath()
-  fs.mkdirSync(path.dirname(file), { recursive: true })
-  const content = `${JSON.stringify(state, null, 2)}\n`
-  const tempPath = `${file}.tmp-${process.pid}-${Date.now()}`
   try {
-    fs.writeFileSync(tempPath, content, "utf8")
-    try {
-      fs.renameSync(tempPath, file)
-    } catch {
-      fs.copyFileSync(tempPath, file)
-      try {
-        fs.unlinkSync(tempPath)
-      } catch {}
-    }
-  } catch {
-    try {
-      fs.unlinkSync(tempPath)
-    } catch {}
-  }
+    writeFileAtomic(file, `${JSON.stringify(state, null, 2)}\n`)
+  } catch {}
 }
 
 export class TaskTransportStore {

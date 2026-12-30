@@ -692,8 +692,18 @@ function makeFakeBinary(name, scriptPath) {
 function gatewayEnv(overrides = {}) {
   const serviceFile = path.join(work, "service.json")
   fs.writeFileSync(serviceFile, JSON.stringify({ url: mockBase, password: servicePassword }), "utf8")
+  const baseEnv = { ...process.env }
+  for (const key of Object.keys(baseEnv)) {
+    if (
+      /^(ATOOL_OPENCODE_(?:GO_)?API_KEY(?:_\d+)?|OPENCODE_(?:GO_)?API_KEY|OPENAI_API_KEY|ANTHROPIC_API_KEY|GEMINI_API_KEY|GOOGLE_API_KEY|OPENROUTER_API_KEY|GROQ_API_KEY|XAI_API_KEY|DEEPSEEK_API_KEY|MISTRAL_API_KEY)$/i.test(
+        key,
+      )
+    ) {
+      delete baseEnv[key]
+    }
+  }
   return {
-    ...process.env,
+    ...baseEnv,
     ATOOL_OPENCODE_SERVICE_FILE: serviceFile,
     ATOOL_OPENCODE_GATEWAY_STATE: path.join(work, "gateway-state.json"),
     ATOOL_ANTIGRAVITY_CONFIG: path.join(work, "antigravity-config.json"),
@@ -1988,7 +1998,8 @@ process.exit(1)
   const directState = JSON.parse(fs.readFileSync(directStateFile, "utf8"))
   assert.equal(directState.mode, "direct")
   assert.equal(directState.directUrl, `${mockBase}/openai`)
-  assert.equal(directState.directToken, upstreamToken)
+  assert.equal(directState.directToken, undefined, "direct token is never stored in plaintext gateway state")
+  assert.match(directState.directTokenHash || "", /^[0-9a-f]{16}$/, "direct state stores only a token hash")
   assert.match(directState.directHeaders["x-opencode-session"], /^ses_atool_/)
   const directDoctorNoEnv = await runGateway(["--doctor", "--json"], directEnv)
   assert.equal(directDoctorNoEnv.status, 0, `--doctor (no env) failed: ${directDoctorNoEnv.stderr}`)

@@ -1,11 +1,11 @@
-import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from "node:child_process"
+import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { StringDecoder } from "node:string_decoder"
 import type { CatalogModelInfo } from "./model-meta.ts"
 import { agyProcessCwd, googleAgyArgs, withoutAtoolGatewayEnv } from "../scripts/agy-google-dir.mjs"
-import { spawnPortable } from "../scripts/windows-shim.mjs"
+import { killTree, spawnPortable } from "../scripts/windows-shim.mjs"
 
 export type AcpContentBlock =
   | { readonly type: "text"; readonly text: string }
@@ -511,7 +511,7 @@ export class AcpProcess {
     this.write({ jsonrpc: "2.0", method, params })
   }
 
-  initialize(): Promise<any> {
+  initialize(timeoutMs?: number): Promise<any> {
     const clientCapabilities: Record<string, unknown> = {}
     const fsCapabilities: Record<string, boolean> = {}
     if (this.options.onReadTextFile) fsCapabilities.readTextFile = true
@@ -530,12 +530,12 @@ export class AcpProcess {
       protocolVersion: 1,
       clientCapabilities,
       clientInfo: { name: "opencode-antigravity-local", version: "0.1.0" },
-    })
+    }, timeoutMs !== undefined ? { timeoutMs } : undefined)
   }
 
-  async authenticate(methodId = "oauth-personal"): Promise<any | undefined> {
+  async authenticate(methodId = "oauth-personal", timeoutMs = 15_000): Promise<any | undefined> {
     try {
-      return await this.request("authenticate", { methodId }, { timeoutMs: 15_000 })
+      return await this.request("authenticate", { methodId }, { timeoutMs })
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
       if (/Method not found|Unsupported client method|-32601/i.test(message)) return undefined
@@ -554,8 +554,13 @@ export class AcpProcess {
     return params
   }
 
-  newSession(cwd: string, mcpServers: readonly unknown[] = [], meta?: Record<string, unknown>): Promise<any> {
-    return this.request("session/new", this.sessionParams(cwd, mcpServers, meta), { timeoutMs: 30_000 })
+  newSession(
+    cwd: string,
+    mcpServers: readonly unknown[] = [],
+    meta?: Record<string, unknown>,
+    timeoutMs = 30_000,
+  ): Promise<any> {
+    return this.request("session/new", this.sessionParams(cwd, mcpServers, meta), { timeoutMs })
   }
 
   resumeSession(
@@ -592,16 +597,7 @@ export class AcpProcess {
   }
 
   killImmediate(): void {
-    if (this.proc.exitCode !== null || this.proc.signalCode !== null) return
-    const pid = this.proc.pid
-    if (pid !== undefined && process.platform === "win32") {
-      try {
-        spawnSync("taskkill", ["/PID", String(pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" })
-      } catch {}
-    }
-    try {
-      this.proc.kill("SIGKILL")
-    } catch {}
+    killTree(this.proc)
   }
 
   async dispose(): Promise<void> {
@@ -612,15 +608,7 @@ export class AcpProcess {
     try {
       this.proc.stdin.end()
     } catch {}
-    const pid = this.proc.pid
-    if (pid !== undefined && process.platform === "win32") {
-      try {
-        spawnSync("taskkill", ["/PID", String(pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" })
-      } catch {}
-    }
-    try {
-      this.proc.kill()
-    } catch {}
+    killTree(this.proc)
     for (const stream of [this.proc.stdin, this.proc.stdout, this.proc.stderr]) {
       try {
         ;(stream as unknown as { destroy?: () => void }).destroy?.()
@@ -759,9 +747,9 @@ export async function discoverModels(options: {
     extraArgs: googleAgyArgs(options.env),
   })
   try {
-    await proc.initialize()
-    const auth = await proc.authenticate("oauth-personal")
-    const session = await proc.newSession(options.cwd, [])
+    await proc.initialize(options.timeoutMs)
+    const auth = await proc.authenticate("oauth-personal", options.timeoutMs)
+    const session = await proc.newSession(options.cwd, [], undefined, options.timeoutMs)
     const models = buildCatalog(session)
     const tier = auth?._meta?.antigravity?.tier?.name
     return { models, ...(typeof tier === "string" ? { tier } : {}) }

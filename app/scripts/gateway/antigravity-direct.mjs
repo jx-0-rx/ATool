@@ -9,6 +9,7 @@ import {
   finishReasonToOpenAI,
   streamAntigravityDirect,
 } from "../provider-runtime/antigravity-direct.mjs"
+import { drained } from "../content-parts.mjs"
 import { sendJson } from "./http-util.mjs"
 
 function toolArgumentsText(input) {
@@ -133,7 +134,13 @@ export async function handleAntigravityDirectChat({ entry, body, res, sessionId,
         default:
           break
       }
+      await drained(res)
       if (finishEvent) break
+    }
+    if (!finishEvent) {
+      throw Object.assign(new Error("Antigravity direct stream ended before completion"), {
+        reason: { _tag: "Provider", problem: "incomplete-stream" },
+      })
     }
 
     const finishReason = finishReasonToOpenAI(finishEvent?.reason, hasToolCalls)
@@ -152,7 +159,7 @@ export async function handleAntigravityDirectChat({ entry, body, res, sessionId,
         object: "chat.completion.chunk",
         created,
         model: entry.id,
-        choices: [{ index: 0, delta: {}, finish_reason: finishReason }],
+        choices: [{ index: 0, delta: sentRole ? {} : { role: "assistant", content: "" }, finish_reason: finishReason }],
         ...(usage ? { usage } : {}),
       })
       writeChunk(res, "[DONE]")

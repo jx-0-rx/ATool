@@ -1,10 +1,11 @@
-import { spawnSync } from "node:child_process"
+import { spawn, spawnSync } from "node:child_process"
 import crypto from "node:crypto"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { defaultConfigPath, readConfigFile } from "./mode.ts"
+import { writeFileAtomic } from "./atomic-write.ts"
 import { resolveNodeBinary } from "./runtime.ts"
 import { extractArchive } from "../scripts/atool-archive.mjs"
 import { readLimitedBody } from "../scripts/atool-update.mjs"
@@ -307,27 +308,6 @@ export function resolveUpdateStageDir(options: UpdateOptions = {}): string {
   return path.join(resolveUpdateConfigDir(options), UPDATE_STAGE_DIR)
 }
 
-function writeFileAtomic(file: string, content: string): void {
-  fs.mkdirSync(path.dirname(file), { recursive: true })
-  const tempPath = `${file}.tmp-${process.pid}-${Date.now()}-${crypto.randomBytes(4).toString("hex")}`
-  try {
-    fs.writeFileSync(tempPath, content, "utf8")
-    try {
-      fs.renameSync(tempPath, file)
-    } catch {
-      fs.copyFileSync(tempPath, file)
-      try {
-        fs.unlinkSync(tempPath)
-      } catch {}
-    }
-  } catch (error) {
-    try {
-      fs.unlinkSync(tempPath)
-    } catch {}
-    throw error
-  }
-}
-
 function sanitizeLogText(value: unknown): string {
   return String(value ?? "")
     .replace(/[\r\n\t]+/g, " ")
@@ -373,41 +353,51 @@ export function readUpdateLog(options: UpdateOptions & { readonly maxBytes?: num
   }
 }
 
+function safeOptionalUpdateUrl(raw: unknown): string | undefined {
+  if (typeof raw !== "string" || !raw.trim()) return undefined
+  try {
+    return assertUpdateUrl(raw.trim()).toString()
+  } catch {
+    return undefined
+  }
+}
+
 export function openUpdateLog(options: UpdateOptions = {}): OpenUpdateLogResult {
   const file = resolveUpdateLogFile(options)
   try {
     if (!fs.existsSync(file)) appendUpdateLog({ action: "log", message: "ATool log created" }, options)
     if (!fs.existsSync(file)) return { opened: false, path: file }
     const platform = options.platform ?? process.platform
-    const spawn = options.spawn ?? spawnSync
-    if (platform === "win32") {
-      // explorer.exe opens the file with its default app without parsing the path
-      // through cmd.exe. Its exit code is unreliable, so only spawn errors matter.
-      const child = spawn("explorer.exe", [file], { windowsHide: true, stdio: "ignore", timeout: 10_000 })
-      return { opened: !child.error, path: file }
+    const opener = platform === "win32" ? "explorer.exe" : platform === "darwin" ? "open" : "xdg-open"
+    if (options.spawn) {
+      const child = options.spawn(opener, [file], { windowsHide: true, stdio: "ignore", timeout: 10_000 })
+      return { opened: platform === "win32" ? !child.error : !child.error && (child.status === 0 || child.status === null), path: file }
     }
-    const child =
-      platform === "darwin"
-        ? spawn("open", [file], { stdio: "ignore", timeout: 10_000 })
-        : spawn("xdg-open", [file], { stdio: "ignore", timeout: 10_000 })
-    return { opened: !child.error && (child.status === 0 || child.status === null), path: file }
+    const child = spawn(opener, [file], { detached: true, windowsHide: true, stdio: "ignore" })
+    child.on("error", () => {})
+    child.unref()
+    return { opened: true, path: file }
   } catch {
     return { opened: false, path: file }
   }
 }
 
-/** Opens a fixed https URL with the default browser. */
+/** Opens a validated https URL with the default browser without blocking the event loop. */
 export function openExternalUrl(url: string, options: { platform?: NodeJS.Platform; spawn?: typeof spawnSync } = {}): boolean {
   try {
+    const parsed = new URL(String(url ?? "").trim())
+    if (parsed.protocol !== "https:") return false
+    const safeUrl = parsed.toString()
     const platform = options.platform ?? process.platform
-    const spawn = options.spawn ?? spawnSync
-    const child =
-      platform === "win32"
-        ? spawn("explorer.exe", [url], { windowsHide: true, stdio: "ignore", timeout: 10_000 })
-        : platform === "darwin"
-          ? spawn("open", [url], { stdio: "ignore", timeout: 10_000 })
-          : spawn("xdg-open", [url], { stdio: "ignore", timeout: 10_000 })
-    return platform === "win32" ? !child.error : !child.error && (child.status === 0 || child.status === null)
+    const opener = platform === "win32" ? "explorer.exe" : platform === "darwin" ? "open" : "xdg-open"
+    if (options.spawn) {
+      const child = options.spawn(opener, [safeUrl], { windowsHide: true, stdio: "ignore", timeout: 10_000 })
+      return platform === "win32" ? !child.error : !child.error && (child.status === 0 || child.status === null)
+    }
+    const child = spawn(opener, [safeUrl], { detached: true, windowsHide: true, stdio: "ignore" })
+    child.on("error", () => {})
+    child.unref()
+    return true
   } catch {
     return false
   }
@@ -599,12 +589,13 @@ async function releaseRequest(options: UpdateOptions): Promise<{ release: Resolv
   const checksum = checksumNames
     .map((name) => assets.find((asset) => asset.name === name))
     .find((asset): asset is ReleaseAsset => Boolean(asset))
+  const releaseUrl = safeOptionalUpdateUrl(parsed.html_url)
   return {
     release: {
       tag,
       version,
       ...(typeof parsed.name === "string" && parsed.name.trim() ? { name: parsed.name.trim() } : {}),
-      ...(typeof parsed.html_url === "string" && parsed.html_url.trim() ? { url: parsed.html_url.trim() } : {}),
+      ...(releaseUrl ? { url: releaseUrl } : {}),
       ...(typeof parsed.published_at === "string" && parsed.published_at.trim()
         ? { publishedAt: parsed.published_at.trim() }
         : {}),
@@ -652,6 +643,24 @@ export function parseChecksum(text: string, archiveName: string): string | undef
   return undefined
 }
 
+async function fetchExpectedChecksum(
+  assetName: string,
+  checksumAsset: ReleaseAsset,
+  options: UpdateOptions,
+): Promise<string> {
+  const checksumUrl = assertUpdateUrl(checksumAsset.url)
+  const checksumResponse = await fetchCheckedBuffer(checksumUrl, options, 64 * 1024)
+  const checksumText = checksumResponse.body.toString("utf8")
+  if (!checksumResponse.ok) {
+    throw new Error(
+      `Could not download update checksum (HTTP ${checksumResponse.status}): ${responseErrorDetail(checksumResponse.status, checksumText)}`,
+    )
+  }
+  const expected = parseChecksum(checksumText, assetName)
+  if (!expected) throw new Error(`Checksum file does not contain an entry for ${assetName}`)
+  return expected
+}
+
 async function downloadArchive(
   asset: ReleaseAsset,
   checksumAsset: ReleaseAsset,
@@ -661,16 +670,7 @@ async function downloadArchive(
   if (asset.size !== undefined && asset.size > UPDATE_MAX_ARCHIVE_BYTES) {
     throw new Error(`Update archive ${asset.name} is larger than ${UPDATE_MAX_ARCHIVE_BYTES} bytes`)
   }
-  const checksumUrl = assertUpdateUrl(checksumAsset.url)
-  const checksumResponse = await fetchCheckedBuffer(checksumUrl, options, 64 * 1024)
-  const checksumText = checksumResponse.body.toString("utf8")
-  if (!checksumResponse.ok) {
-    throw new Error(
-      `Could not download update checksum (HTTP ${checksumResponse.status}): ${responseErrorDetail(checksumResponse.status, checksumText)}`,
-    )
-  }
-  const expected = parseChecksum(checksumText, asset.name)
-  if (!expected) throw new Error(`Checksum file does not contain an entry for ${asset.name}`)
+  const expected = await fetchExpectedChecksum(asset.name, checksumAsset, options)
 
   const archiveUrl = assertUpdateUrl(asset.url)
   const response = await fetchCheckedBuffer(archiveUrl, options, UPDATE_MAX_ARCHIVE_BYTES)
@@ -981,6 +981,50 @@ function timestampCompact(date = new Date()): string {
   )
 }
 
+const BRIDGES_SNAPSHOT_DIR = ".atool-bridges"
+
+function bridgeDestinations(installDir: string, options: UpdateOptions): Array<{ key: string; dest: string }> {
+  const env = envFor(options)
+  const home = (env.USERPROFILE || env.HOME || "").trim() || os.homedir()
+  const codexHome = env.CODEX_HOME?.trim() ? path.resolve(env.CODEX_HOME.trim()) : path.join(home, ".codex")
+  const entries = [
+    { key: "gemini-bridge", dest: path.join(home, ".gemini", "config", "plugins", "atool-opencode-bridge") },
+    { key: "claude-bridge", dest: path.join(home, ".claude", "skills", "atool-bridge") },
+  ]
+  try {
+    for (const name of fs.readdirSync(path.join(installDir, "codex-plugin", "skills"))) {
+      entries.push({ key: `codex-skill-${name}`, dest: path.join(codexHome, "skills", name) })
+    }
+  } catch {}
+  return entries
+}
+
+function snapshotBridges(backup: string, installDir: string, options: UpdateOptions): void {
+  try {
+    const root = path.join(backup, BRIDGES_SNAPSHOT_DIR)
+    for (const entry of bridgeDestinations(installDir, options)) {
+      if (!fs.existsSync(entry.dest)) continue
+      fs.mkdirSync(root, { recursive: true })
+      fs.cpSync(entry.dest, path.join(root, entry.key), { recursive: true })
+    }
+  } catch {}
+}
+
+function restoreBridges(backup: string, installDir: string, options: UpdateOptions): boolean {
+  const root = path.join(backup, BRIDGES_SNAPSHOT_DIR)
+  if (!fs.existsSync(root)) return false
+  let restored = false
+  for (const entry of bridgeDestinations(installDir, options)) {
+    const source = path.join(root, entry.key)
+    if (!fs.existsSync(source)) continue
+    cleanupPath(entry.dest)
+    fs.mkdirSync(path.dirname(entry.dest), { recursive: true })
+    fs.cpSync(source, entry.dest, { recursive: true })
+    restored = true
+  }
+  return restored
+}
+
 function createPersistentBackup(installDir: string, version: string, options: UpdateOptions): string {
   const root = resolveUpdateBackupDir(options)
   fs.mkdirSync(root, { recursive: true })
@@ -997,6 +1041,7 @@ function createPersistentBackup(installDir: string, version: string, options: Up
     cleanupPath(target)
     throw new Error(`Could not back up the installed ATool files before updating: ${errorMessage(error)}`)
   }
+  snapshotBridges(target, installDir, options)
   return target
 }
 
@@ -1082,6 +1127,7 @@ export async function installLatestUpdate(options: UpdateOptions = {}): Promise<
     let persistentBackup: string | undefined
     try {
       const staged = readStagedUpdate({ ...options, currentVersion })
+      let stagedVerified = false
       if (
         staged &&
         staged.version === release.version &&
@@ -1089,8 +1135,16 @@ export async function installLatestUpdate(options: UpdateOptions = {}): Promise<
         staged.archiveName === release.archive.name &&
         verifyStagedUpdate(staged, { ...options, currentVersion })
       ) {
-        fs.copyFileSync(staged.archivePath, archivePath)
-      } else {
+        const expectedSha = await fetchExpectedChecksum(release.archive.name, release.checksum, {
+          ...options,
+          currentVersion,
+        })
+        if (staged.sha256 === expectedSha) {
+          fs.copyFileSync(staged.archivePath, archivePath)
+          stagedVerified = true
+        }
+      }
+      if (!stagedVerified) {
         await downloadArchive(release.archive, release.checksum, archivePath, { ...options, currentVersion })
       }
       extractUpdateArchive(archivePath, extractDir, {
@@ -1291,6 +1345,8 @@ export function rollbackUpdate(options: UpdateOptions = {}): RollbackUpdateResul
   const installDir = resolveUpdateInstallDir(options)
   const fromVersion =
     readPackageVersion(installDir) ?? options.currentVersion ?? readUpdateState(options)?.currentVersion ?? "unknown"
+  if (installInFlight) throw new Error("An ATool update operation is already in progress")
+  installInFlight = true
   try {
     const candidate = resolveRollbackCandidate(options)
     if (!candidate) throw new Error("No previous ATool update backup is available to roll back to")
@@ -1314,6 +1370,10 @@ export function rollbackUpdate(options: UpdateOptions = {}): RollbackUpdateResul
           `Restored ATool folder is version ${installedVersion || "(missing)"}, expected ${candidate.version}`,
         )
       }
+      try {
+        restoreBridges(candidate.dir, installDir, options)
+      } catch {}
+      cleanupPath(path.join(installDir, BRIDGES_SNAPSHOT_DIR))
       cleanupPath(safetyDir)
       cleanupPath(candidate.dir)
       writeUpdateState({ version: 1, currentVersion: installedVersion, updatedAt: Date.now() }, options)
@@ -1343,6 +1403,8 @@ export function rollbackUpdate(options: UpdateOptions = {}): RollbackUpdateResul
       options,
     )
     throw error
+  } finally {
+    installInFlight = false
   }
 }
 
@@ -1390,6 +1452,8 @@ export function uninstallAtool(options: UpdateOptions = {}): UninstallAtoolResul
   const installDir = resolveUpdateInstallDir(options)
   const configPath = detectConfigPathInDir(configDir)
   const cliPath = path.join(configDir, "cli.json")
+  if (installInFlight) throw new Error("An ATool update operation is already in progress")
+  installInFlight = true
   try {
     const configExists = fs.existsSync(configPath)
     const config = configExists ? readConfigFile(configPath) : undefined
@@ -1461,7 +1525,9 @@ export function uninstallAtool(options: UpdateOptions = {}): UninstallAtoolResul
 
     // Remove the Antigravity OpenCode bridge plugin installed into Antigravity's
     // user plugin directory by install.mjs.
-    const agyBridgePlugin = path.join(os.homedir(), ".gemini", "config", "plugins", "atool-opencode-bridge")
+    const env = envFor(options)
+    const home = (env.USERPROFILE || env.HOME || "").trim() || os.homedir()
+    const agyBridgePlugin = path.join(home, ".gemini", "config", "plugins", "atool-opencode-bridge")
     if (fs.existsSync(agyBridgePlugin)) {
       fs.rmSync(agyBridgePlugin, { recursive: true, force: true })
       removedFiles.push(agyBridgePlugin)
@@ -1473,18 +1539,31 @@ export function uninstallAtool(options: UpdateOptions = {}): UninstallAtoolResul
     }
 
     try {
+      const stateEntries = new Set([
+        "antigravity-provider-sessions.json",
+        "antigravity-provider-stats.json",
+        "antigravity-model-catalog.json",
+        "antigravity-session-sync.json",
+        "antigravity-update-check.json",
+        "antigravity-update-state.json",
+        "antigravity-update-stage.json",
+        "antigravity-transport.json",
+        "antigravity-task-transport.json",
+        "antigravity-ui.json",
+        "antigravity-quota-baselines.json",
+        "atool-codex-cli.json",
+        "atool-opencode-gateway.json",
+        "atool-opencode-gateway-catalog.json",
+        "atool-opencode-gateway.log",
+        "antigravity-update-cache",
+        "antigravity-local-backups",
+        "atool-codex-app",
+        "atool-codex-turns",
+      ])
       for (const entry of fs.readdirSync(configDir)) {
-        if (
-          entry === "antigravity-provider-sessions.json" ||
-          entry === "antigravity-update-check.json" ||
-          entry === "antigravity-update-state.json" ||
-          entry === "antigravity-transport.json" ||
-          entry === "antigravity-task-transport.json" ||
-          entry === "antigravity-ui.json" ||
-          /^antigravity-permission-bridge-.*\.json$/.test(entry)
-        ) {
+        if (stateEntries.has(entry) || /^antigravity-permission-bridge-.*\.json$/.test(entry)) {
           const file = path.join(configDir, entry)
-          fs.rmSync(file, { force: true })
+          fs.rmSync(file, { recursive: true, force: true })
           removedFiles.push(file)
         }
       }
@@ -1513,6 +1592,8 @@ export function uninstallAtool(options: UpdateOptions = {}): UninstallAtoolResul
   } catch (error) {
     appendUpdateLog({ action: "uninstall", ok: false, message: errorMessage(error) }, options)
     throw error
+  } finally {
+    installInFlight = false
   }
 }
 
@@ -1524,11 +1605,12 @@ function parseReleaseNote(parsed: any): ReleaseNote | undefined {
   if (!tag || !parseVersion(version)) return undefined
   const notes =
     typeof parsed.body === "string" && parsed.body.trim() ? parsed.body.trim().slice(0, 6000) : undefined
+  const releaseUrl = safeOptionalUpdateUrl(parsed.html_url)
   return {
     tag,
     version,
     ...(typeof parsed.name === "string" && parsed.name.trim() ? { name: parsed.name.trim() } : {}),
-    ...(typeof parsed.html_url === "string" && parsed.html_url.trim() ? { url: parsed.html_url.trim() } : {}),
+    ...(releaseUrl ? { url: releaseUrl } : {}),
     ...(typeof parsed.published_at === "string" && parsed.published_at.trim()
       ? { publishedAt: parsed.published_at.trim() }
       : {}),
