@@ -2673,59 +2673,48 @@ After the tool returns, verify the game files exist and reply with the tool's an
     return `<div class="hub-main-head"><div><h3>${esc(title)}</h3><div class="hub-kind">${esc(sub)}</div></div><span class="badge warning">Simulation</span></div>`;
   }
 
+  function hubTermShell(title, body, inputText, foot) {
+    return `<div class="hub-term-frame"><div class="hub-term-bar"><span>${esc(title)}</span><span class="badge warning">Simulation</span></div><div class="hub-term-body">${body}</div><div class="hub-term-input"><span aria-hidden="true">❯</span><span class="hub-term-text">${esc(inputText)}</span><span class="hub-model-pill">${esc(hubModelLabel(state.hubModel))}</span></div><div class="hub-term-foot">${foot.map((f) => `<span>${esc(f)}</span>`).join("")}</div></div>`;
+  }
+
+  function hubTLine(kind, glyph, body) {
+    return `<div class="hub-tline ${kind}"><span class="hub-tglyph${kind === "assistant" ? " acc" : ""}">${esc(glyph)}</span><span>${body}</span></div>`;
+  }
+
   function hubUiTui() {
     const lines = hubTerminalLines("tui").join("\n");
-    return `<div class="hub-ui hub-ui-tui">
-      <div class="hub-main">
-        ${hubMainHead("OpenCode TUI", "Terminal session · demo-project")}
-        <div class="hub-scroll">
-          <pre class="hub-pre hub-term">${esc(lines)}</pre>
-          ${hubModelMenu("")}
-          <div class="hub-term-keys"><span>ctrl+k commands</span><span>/atool-status</span><span>/atool-mode</span><span>/model</span><span>esc close</span></div>
-        </div>
-        ${hubComposer("Type a message or /command…", hubModelLabel(state.hubModel))}
-      </div>
-    </div>`;
+    const body =
+      `<pre class="hub-pre hub-term">${esc(lines)}</pre>` +
+      hubModelMenu("") +
+      `<div class="hub-term-keys"><span>ctrl+p commands</span><span>tab switch agent</span><span>/model</span><span>/atool-status</span></div>`;
+    return hubTermShell("OpenCode TUI · demo-project", body, "Type a message or /command…", ["ctrl+p commands", "tab switch agent", "/model", "/atool-status"]);
   }
 
   function hubUiClaude() {
     const model = state.hubModel;
-    return `<div class="hub-ui">
-      ${hubSide([["New session", false], ["demo-project", true], ["Review this diff", false], ["Synced history", false]], "Claude Code · simulated")}
-      <div class="hub-main">
-        ${hubMainHead("Claude Code", "CLI / app session · demo-project")}
-        <div class="hub-scroll">
-          ${hubMsg("user", "You", "/use " + esc(model) + " review this diff")}
-          ${hubMsg("assistant", "Claude Code", "Answered with <b>" + esc(hubModelLabel(model)) + "</b> through OpenCode. Host prompt and tools preserved — this turn made no host-model request.")}
-          ${hubMsg("tool", "Tool", "Read demo file · done")}
-          ${hubModelMenu("")}
-        </div>
-        ${hubComposer("/use " + model + " …", hubModelLabel(model))}
-      </div>
-    </div>`;
+    const body =
+      hubTLine("user", "❯", esc("/use " + model + " review this diff")) +
+      hubTLine("assistant", "⏺", "Answered with <b>" + esc(hubModelLabel(model)) + "</b> through OpenCode. Host prompt and tools preserved — this turn made no host-model request.") +
+      hubTLine("tool", "⎿", esc("Read(demo file) · done")) +
+      hubModelMenu("");
+    return hubTermShell("Claude Code · demo-project", body, "/use " + model + " …", ["⏵⏵ permissions: demo", hubModelLabel(model), "ctrl+c interrupt", "? shortcuts"]);
   }
 
   function hubUiCodex() {
     const model = state.hubModel;
-    return `<div class="hub-ui">
-      ${hubSide([["Threads", true], ["demo-project", false], ["atool-opencode profile", false]], "plain codex stays native")}
-      <div class="hub-main">
-        ${hubMainHead("Codex", "atool codex bridge · demo-project")}
-        <div class="hub-scroll">
-          ${hubMsg("user", "You", "Ask with the shared model")}
-          ${hubMsg("assistant", "Codex", "Native account models stay first; ATool models are appended in <b>/model</b> below. Choosing one never changes plain Codex's saved default.")}
-          ${hubModelMenu("Codex native models — listed first")}
-          <div class="hub-skillrow"><span class="hub-tag">Skills</span><span class="hub-chip static">$atool-intro</span><span class="hub-chip static">$opencode-delegate</span><span class="hub-chip static">$atool-conversations</span></div>
-        </div>
-        ${hubComposer("Ask Codex anything…", hubModelLabel(model))}
-      </div>
-    </div>`;
+    const body =
+      hubTLine("user", "›", "Ask with the shared model") +
+      hubTLine("assistant", "•", "Native account models stay first; ATool models are appended in <b>/model</b>. Picking one never changes plain Codex's saved default.") +
+      hubModelMenu("Codex native models — listed first") +
+      `<div class="hub-skillrow"><span class="hub-tag">Skills</span><span class="hub-chip static">$atool-intro</span><span class="hub-chip static">$opencode-delegate</span><span class="hub-chip static">$atool-conversations</span></div>`;
+    return hubTermShell("Codex · atool-opencode profile", body, "Ask Codex anything…", ["tab switch model", "/ commands", "esc close", "profile: atool-opencode"]);
   }
 
   function hubUiAntigravity() {
     const model = state.hubModel;
     const google = state.hubAgMode === "google";
     return `<div class="hub-ui hub-ui-ag">
+      <div class="hub-actbar" aria-hidden="true"><span>▤</span><span>⌕</span><span>⑂</span><span class="active">▣</span><span>⚙</span></div>
       <aside class="hub-side">
         <div class="hub-side-cap">Explorer</div>
         <span class="hub-side-item">SPEC.md</span>
@@ -2741,6 +2730,7 @@ After the tool returns, verify the game files exist and reply with the tool's an
         <div class="hub-scroll">
           ${hubMsg("user", "You", "Answer with the shared model, please")}
           ${hubMsg("assistant", "Antigravity", "/use routed this turn to OpenCode with <b>" + esc(hubModelLabel(model)) + "</b>. Antigravity itself stays on Google.")}
+          ${hubMsg("tool", "Editor · index.html", `<pre class="hub-code">${esc("<!-- demo file -->\n<main>\n  Hello from demo-project\n</main>")}</pre>`)}
           ${hubMsg("tool", "Synced", "This thread also appears in OpenCode, Claude Code and Codex.")}
         </div>
         ${hubComposer("Message Antigravity…", hubModelLabel(model))}
@@ -2759,7 +2749,17 @@ After the tool returns, verify the game files exist and reply with the tool's an
     </div>`;
   }
 
+  function hubUiPi() {
+    const model = state.hubModel;
+    const body =
+      hubTLine("user", "❯", "Review this change with the shared model") +
+      hubTLine("assistant", "•", "Done — answered with <b>" + esc(hubModelLabel(model)) + "</b>. The same thread is synced to the other apps.") +
+      hubModelMenu("");
+    return hubTermShell("pi · demo-project", body, "Message Pi…", ["model: " + hubModelLabel(model), "tokens: demo", "/model switch", "/help"]);
+  }
+
   function hubUiConnector(client) {
+    if (client === "pi") return hubUiPi();
     const harness = HARNESSES.find((h) => h.client === client);
     const name = harness ? harness.name : client;
     const on = state.hubDelegate[client] !== false;

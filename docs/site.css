@@ -893,3 +893,43 @@ button.hub-menu-item:hover { background: var(--card-3); color: var(--text); }
   .hub-main { min-height: 0; }
   .hub-msg { max-width: 100%; }
 }
+
+/* ---------- Faithful terminal recreations ---------- */
+.hub-term-frame {
+  border: 1px solid var(--line-2); border-radius: var(--radius); overflow: hidden;
+  background: #05080f; color: #dbe7f5; font-family: var(--mono); box-shadow: var(--shadow);
+}
+.hub-term-bar {
+  display: flex; justify-content: space-between; align-items: center; gap: 12px;
+  padding: 10px 14px; border-bottom: 1px solid #1e293b; color: #cbd5e1; font-size: 12.5px;
+}
+.hub-term-body { padding: 14px; display: flex; flex-direction: column; gap: 11px; }
+.hub-tline { display: flex; gap: 9px; font-size: 13px; line-height: 1.55; }
+.hub-tglyph { flex: none; color: #7dd3fc; }
+.hub-tglyph.acc { color: #a5b4fc; }
+.hub-tline.tool { color: #94a3b8; }
+.hub-term-input {
+  margin: 0 14px 10px; border: 1px solid #334155; border-radius: 10px; padding: 10px 12px;
+  display: flex; gap: 10px; align-items: center; font-size: 13px; background: #0a1120;
+}
+.hub-term-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #94a3b8; }
+.hub-term-frame .hub-model-pill { background: #0a1120; border-color: #334155; color: #7dd3fc; }
+.hub-term-frame .hub-menu { background: #0a1120; border-color: #1e293b; }
+.hub-term-frame .hub-menu-item { color: #cbd5e1; }
+.hub-term-frame .hub-menu-item:hover { background: #13233c; color: #fff; }
+.hub-term-frame .hub-pre { background: #0a1120; border-color: #1e293b; color: #cbd5e1; }
+.hub-term-foot {
+  display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  padding: 0 14px 12px; color: #64748b; font-size: 11.5px;
+}
+.hub-actbar {
+  display: flex; flex-direction: column; align-items: center; gap: 6px;
+  padding: 10px 0; border-right: 1px solid var(--line); background: var(--bg-2); color: var(--muted);
+}
+.hub-actbar span { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 9px; font-size: 14px; }
+.hub-actbar span.active { background: var(--card-3); color: var(--accent); }
+.hub-code { margin: 0; font-family: var(--mono); font-size: 12px; line-height: 1.6; color: var(--muted-2); white-space: pre-wrap; }
+.hub-ui-ag { grid-template-columns: 44px 200px minmax(0, 1fr) 260px; }
+@media (max-width: 900px) {
+  .hub-actbar { flex-direction: row; border-right: 0; border-bottom: 1px solid var(--line); padding: 8px 10px; }
+}
