@@ -2649,6 +2649,151 @@ After the tool returns, verify the game files exist and reply with the tool's an
     ];
   }
 
+  function hubMsg(role, title, body) {
+    return `<div class="hub-msg ${role}"><div class="hub-msg-title">${esc(title)}</div><div>${body}</div></div>`;
+  }
+
+  function hubModelMenu(nativeLabel) {
+    const native = nativeLabel
+      ? `<div class="hub-menu-cap">${esc(nativeLabel)}</div><div class="hub-menu-row static"><span>Your account models</span><span class="hub-tag">Native · listed first</span></div>`
+      : "";
+    const items = HUB_MODELS.map(([id, label]) => `<button type="button" class="hub-menu-item${state.hubModel === id ? " active" : ""}" data-action="hub-model" data-model="${esc(id)}" aria-pressed="${state.hubModel === id ? "true" : "false"}"><span>${esc(label)}</span><span class="hub-tag">${state.hubModel === id ? "Selected · " : ""}ATool</span></button>`).join("");
+    return `<div class="hub-menu">${native}<div class="hub-menu-cap">ATool models (shared everywhere)</div>${items}</div>`;
+  }
+
+  function hubComposer(text, modelText) {
+    return `<div class="hub-composer"><div class="hub-input">${esc(text)}</div><span class="hub-model-pill">${esc(modelText)}</span><span class="hub-send" aria-hidden="true">↑</span></div>`;
+  }
+
+  function hubSide(items, foot) {
+    return `<aside class="hub-side"><div class="hub-side-brand"><span class="hub-mono sm" aria-hidden="true">A</span><span>demo-project</span></div>${items.map(([label, active]) => `<span class="hub-side-item${active ? " active" : ""}">${esc(label)}</span>`).join("")}<div class="hub-side-foot">${esc(foot)}</div></aside>`;
+  }
+
+  function hubMainHead(title, sub) {
+    return `<div class="hub-main-head"><div><h3>${esc(title)}</h3><div class="hub-kind">${esc(sub)}</div></div><span class="badge warning">Simulation</span></div>`;
+  }
+
+  function hubUiTui() {
+    const lines = hubTerminalLines("tui").join("\n");
+    return `<div class="hub-ui hub-ui-tui">
+      <div class="hub-main">
+        ${hubMainHead("OpenCode TUI", "Terminal session · demo-project")}
+        <div class="hub-scroll">
+          <pre class="hub-pre hub-term">${esc(lines)}</pre>
+          ${hubModelMenu("")}
+          <div class="hub-term-keys"><span>ctrl+k commands</span><span>/atool-status</span><span>/atool-mode</span><span>/model</span><span>esc close</span></div>
+        </div>
+        ${hubComposer("Type a message or /command…", hubModelLabel(state.hubModel))}
+      </div>
+    </div>`;
+  }
+
+  function hubUiClaude() {
+    const model = state.hubModel;
+    return `<div class="hub-ui">
+      ${hubSide([["New session", false], ["demo-project", true], ["Review this diff", false], ["Synced history", false]], "Claude Code · simulated")}
+      <div class="hub-main">
+        ${hubMainHead("Claude Code", "CLI / app session · demo-project")}
+        <div class="hub-scroll">
+          ${hubMsg("user", "You", "/use " + esc(model) + " review this diff")}
+          ${hubMsg("assistant", "Claude Code", "Answered with <b>" + esc(hubModelLabel(model)) + "</b> through OpenCode. Host prompt and tools preserved — this turn made no host-model request.")}
+          ${hubMsg("tool", "Tool", "Read demo file · done")}
+          ${hubModelMenu("")}
+        </div>
+        ${hubComposer("/use " + model + " …", hubModelLabel(model))}
+      </div>
+    </div>`;
+  }
+
+  function hubUiCodex() {
+    const model = state.hubModel;
+    return `<div class="hub-ui">
+      ${hubSide([["Threads", true], ["demo-project", false], ["atool-opencode profile", false]], "plain codex stays native")}
+      <div class="hub-main">
+        ${hubMainHead("Codex", "atool codex bridge · demo-project")}
+        <div class="hub-scroll">
+          ${hubMsg("user", "You", "Ask with the shared model")}
+          ${hubMsg("assistant", "Codex", "Native account models stay first; ATool models are appended in <b>/model</b> below. Choosing one never changes plain Codex's saved default.")}
+          ${hubModelMenu("Codex native models — listed first")}
+          <div class="hub-skillrow"><span class="hub-tag">Skills</span><span class="hub-chip static">$atool-intro</span><span class="hub-chip static">$opencode-delegate</span><span class="hub-chip static">$atool-conversations</span></div>
+        </div>
+        ${hubComposer("Ask Codex anything…", hubModelLabel(model))}
+      </div>
+    </div>`;
+  }
+
+  function hubUiAntigravity() {
+    const model = state.hubModel;
+    const google = state.hubAgMode === "google";
+    return `<div class="hub-ui hub-ui-ag">
+      <aside class="hub-side">
+        <div class="hub-side-cap">Explorer</div>
+        <span class="hub-side-item">SPEC.md</span>
+        <span class="hub-side-item active">index.html</span>
+        <span class="hub-side-item">demo-project</span>
+        <div class="hub-side-cap">Sessions</div>
+        <span class="hub-side-item active">Synced conversation</span>
+        <span class="hub-side-item">Review with shared model</span>
+        <div class="hub-side-foot">Antigravity · simulated</div>
+      </aside>
+      <div class="hub-main">
+        ${hubMainHead("Antigravity", "Chat · demo-project")}
+        <div class="hub-scroll">
+          ${hubMsg("user", "You", "Answer with the shared model, please")}
+          ${hubMsg("assistant", "Antigravity", "/use routed this turn to OpenCode with <b>" + esc(hubModelLabel(model)) + "</b>. Antigravity itself stays on Google.")}
+          ${hubMsg("tool", "Synced", "This thread also appears in OpenCode, Claude Code and Codex.")}
+        </div>
+        ${hubComposer("Message Antigravity…", hubModelLabel(model))}
+      </div>
+      <aside class="hub-right">
+        <div class="hub-side-cap">ATool Providers panel</div>
+        <div class="hub-panel-actions">
+          <button type="button" class="hub-chip${google ? " active" : ""}" data-action="hub-ag-mode" data-mode="google" aria-pressed="${google ? "true" : "false"}">Google</button>
+          <button type="button" class="hub-chip${google ? "" : " active"}" data-action="hub-ag-mode" data-mode="all" aria-pressed="${google ? "false" : "true"}">All providers</button>
+        </div>
+        <div class="hub-prov-row${google ? " active" : ""}"><span>Google</span><span class="hub-tag">Antigravity models</span></div>
+        <div class="hub-prov-row${google ? "" : " active"}"><span>OpenCode providers</span><span class="hub-tag">via ATool</span></div>
+        <p class="hub-panel-note">${google ? "Google mode: the app stays on Google; /use answers in OpenCode." : "All providers: every OpenCode provider appears in the panel."}</p>
+        <div class="hub-prov-row static"><span>Conversations sync</span><span class="hub-tag">On</span></div>
+      </aside>
+    </div>`;
+  }
+
+  function hubUiConnector(client) {
+    const harness = HARNESSES.find((h) => h.client === client);
+    const name = harness ? harness.name : client;
+    const on = state.hubDelegate[client] !== false;
+    const logs = [
+      "connected · live catalog (simulated)",
+      "refresh · model = " + state.hubModel,
+      on ? "delegation · stdio MCP (4 tools) ready" : "delegation · paused (direct models only)",
+    ].join("\n");
+    return `<div class="hub-ui">
+      ${hubSide([["Providers", true], ["Models", false], ["Delegation", false], ["Logs", false]], name + " · direct HTTPS")}
+      <div class="hub-main">
+        ${hubMainHead(name, "Agent console · direct connector")}
+        <div class="hub-scroll">
+          <div class="hub-card-lite">
+            <div class="hub-field"><span>Endpoint</span><code>your OpenCode Go endpoint</code></div>
+            <div class="hub-field"><span>Transport</span><span>Direct HTTPS · no localhost</span></div>
+            <div class="hub-field"><span>API key</span><code>env: ATOOL_OPENCODE_GO_API_KEY</code></div>
+            <div class="hub-field"><span>Catalog</span><span>Live · auto-refresh</span></div>
+          </div>
+          <div>
+            <div class="hub-panel-label">Shared model</div>
+            <div class="hub-chips">${hubModelChips()}</div>
+          </div>
+          <div class="hub-panel-actions">
+            <button type="button" class="hub-chip${on ? " active" : ""}" data-action="hub-delegate" data-client="${esc(client)}" aria-pressed="${on ? "true" : "false"}">MCP delegation ${on ? "on" : "off"}</button>
+            <span class="hub-panel-note">${on ? "Delegates to OpenCode, Claude, Antigravity and Codex over stdio MCP." : "Direct models only — delegation paused in this simulation."}</span>
+          </div>
+          <pre class="hub-pre">${esc(logs)}</pre>
+          <details class="hub-config"><summary>View generated config</summary><pre class="hub-pre">${esc(hubConnectorSnippet(client).join("\n"))}</pre></details>
+        </div>
+      </div>
+    </div>`;
+  }
+
   function renderHubPanel() {
     const mount = $("#harness-mount");
     if (!mount) return;
@@ -2657,28 +2802,11 @@ After the tool returns, verify the game files exist and reply with the tool's an
       mount.innerHTML = "";
       return;
     }
-    const meta = LAB_CLIENTS[client];
-    const harness = HARNESSES.find((h) => h.client === client);
-    const name = harness ? harness.name : meta.label;
-    let extra = "";
-    if (client === "antigravity") {
-      extra = `<div class="hub-panel-actions">
-        <button type="button" class="hub-chip${state.hubAgMode === "google" ? " active" : ""}" data-action="hub-ag-mode" data-mode="google" aria-pressed="${state.hubAgMode === "google" ? "true" : "false"}">Google</button>
-        <button type="button" class="hub-chip${state.hubAgMode === "all" ? " active" : ""}" data-action="hub-ag-mode" data-mode="all" aria-pressed="${state.hubAgMode === "all" ? "true" : "false"}">All providers</button>
-        <span class="hub-panel-note">Antigravity's own models stay on Google; ATool models answer through /use.</span>
-      </div>`;
-    }
-    if (client === "hermes" || client === "openclaw" || client === "pi") {
-      const on = state.hubDelegate[client] !== false;
-      extra += `<div class="hub-panel-actions"><button type="button" class="hub-chip${on ? " active" : ""}" data-action="hub-delegate" data-client="${esc(client)}" aria-pressed="${on ? "true" : "false"}">MCP delegation ${on ? "on" : "off"}</button><span class="hub-panel-note">${on ? "Delegates to OpenCode, Claude, Antigravity and Codex over stdio MCP." : "Direct models only — delegation paused in this simulation."}</span></div><pre class="hub-pre">${esc(hubConnectorSnippet(client).join("\n"))}</pre>`;
-    } else {
-      extra += `<pre class="hub-pre">${esc(hubTerminalLines(client).join("\n"))}</pre>`;
-    }
-    mount.innerHTML = `<div class="hub-panel">
-      <div class="hub-panel-head"><div><h3>${esc(name)}</h3><div class="hub-kind">${esc(meta.note)}</div></div><span class="badge warning">Simulation</span></div>
-      <div class="hub-panel-model"><span class="hub-panel-label">Shared model</span><div class="hub-chips">${hubModelChips()}</div></div>
-      ${extra}
-    </div>`;
+    if (client === "tui") mount.innerHTML = hubUiTui();
+    else if (client === "claude") mount.innerHTML = hubUiClaude();
+    else if (client === "codex") mount.innerHTML = hubUiCodex();
+    else if (client === "antigravity") mount.innerHTML = hubUiAntigravity();
+    else mount.innerHTML = hubUiConnector(client);
   }
 
   // ---------- Full render ----------
