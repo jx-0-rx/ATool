@@ -4,8 +4,11 @@ All notable changes to ATool are documented in this file.
 
 ## [Unreleased]
 
+## [0.6.8] - 2026-12-30
+
 ### Fixed
 
+- **CI reliability:** the platform simulator now runs under Node 24 in the installer matrix (Ubuntu/Windows/macOS) and skips only the TypeScript-import notification check on Node < 22.6, with child stderr surfaced on failure; full smoke suite green on Windows, Linux (WSL) and a real macOS CI runner.
 - **Cross-platform simulator:** added `.github/scripts/smoke-platform-sim.mjs` (+ preload) that runs discovery, install/check/uninstall, persisted-env (launchctl), desktop notifications (osascript) and gateway-doctor flows under a simulated macOS on any host, and runs in CI on Ubuntu/Windows/macOS; verified locally 19/19 under WSL.
 - **Linux/macOS install experience:** the installer now adds `~/.local/bin` to PATH in the user's shell rc file (`.bashrc`/`.zshrc`/`.bash_profile`/fish config, idempotent, removed on uninstall) instead of only warning; OpenCode binary discovery on macOS also checks `~/.local/bin` and Homebrew paths; CI now runs the full smoke suite on Ubuntu, Windows and macOS (installer matrix), not only on Ubuntu.
 - **Supply-chain, bundle and residual hardening (audit waves 4–6):** online installers (`install-online.ps1/.sh`, `install.cmd`, `ATool-Setup.exe`) now refuse plain HTTP, verify the release SHA-256 (archive checksum asset / bootstrap release digest, `ATOOL_BOOTSTRAP_SHA256` override), and use unpredictable temp paths; the Antigravity catalog bundle was rebuilt from this repo and a validate-audit guard checks bundle freshness/foreign paths; gateway launchers extracted to `gateway/launchers.mjs` and `directHeaderMap` centralized in `gateway/util.mjs`; plugin rollback now snapshots/restores bridge plugins like the CLI rollback; shared atomic file writer for `app/src` state files; Claude/Anthropic streaming block sequencing, direct-provider probe-model selection, `removePi` MCP cleanup, and Hermes delegation flow-expansion fixes.

@@ -4,8 +4,8 @@
   },
   "data": {
     "directory": "/demo\\plugins\\antigravity-local\\gui",
-    "manifest": "#:schema ../plugin.schema.json\nid = \"antigravity-local\"\nname = \"ATool\"\nversion = \"0.6.7\"\ncontract = \"1.22\"\ndescription = \"Google Antigravity inside OpenCode: limits, Direct/ACP mode and provider status\"\nentry = \"init.js\"\ncapabilities = [\"server-rpc\"]\nauthors = [\"ATool contributors\"]\nhomepage = \"https://jx-0-rx.github.io/ATool/\"\nlicense = \"MIT\"\n\n[[stores]]\nname = \"prefs\"\n",
-    "revision": "atool-demo-0.6.7",
+    "manifest": "#:schema ../plugin.schema.json\nid = \"antigravity-local\"\nname = \"ATool\"\nversion = \"0.6.8\"\ncontract = \"1.22\"\ndescription = \"Google Antigravity inside OpenCode: limits, Direct/ACP mode and provider status\"\nentry = \"init.js\"\ncapabilities = [\"server-rpc\"]\nauthors = [\"ATool contributors\"]\nhomepage = \"https://jx-0-rx.github.io/ATool/\"\nlicense = \"MIT\"\n\n[[stores]]\nname = \"prefs\"\n",
+    "revision": "atool-demo-0.6.8",
     "options": {
       "companionOnly": true,
       "models": "all",
@@ -15,7 +15,7 @@
     "files": [
       {
         "path": "plugin.toml",
-        "content": "#:schema ../plugin.schema.json\nid = \"antigravity-local\"\nname = \"ATool\"\nversion = \"0.6.7\"\ncontract = \"1.22\"\ndescription = \"Google Antigravity inside OpenCode: limits, Direct/ACP mode and provider status\"\nentry = \"init.js\"\ncapabilities = [\"server-rpc\"]\nauthors = [\"ATool contributors\"]\nhomepage = \"https://jx-0-rx.github.io/ATool/\"\nlicense = \"MIT\"\n\n[[stores]]\nname = \"prefs\"\n"
+        "content": "#:schema ../plugin.schema.json\nid = \"antigravity-local\"\nname = \"ATool\"\nversion = \"0.6.8\"\ncontract = \"1.22\"\ndescription = \"Google Antigravity inside OpenCode: limits, Direct/ACP mode and provider status\"\nentry = \"init.js\"\ncapabilities = [\"server-rpc\"]\nauthors = [\"ATool contributors\"]\nhomepage = \"https://jx-0-rx.github.io/ATool/\"\nlicense = \"MIT\"\n\n[[stores]]\nname = \"prefs\"\n"
       },
       {
         "path": "format.js",
