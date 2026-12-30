@@ -375,6 +375,10 @@ After the tool returns, verify the game files exist and reply with the tool's an
       heroMode: "apps",
       demoMode: "real",
       labClient: "app",
+      hubModel: "demo-model-a-medium",
+      hubAgMode: "all",
+      hubDelegate: { hermes: true, openclaw: true, pi: true },
+      hubTurns: 2,
       startMenuOpen: false,
       notices: [],
       session: {
@@ -422,6 +426,13 @@ After the tool returns, verify the game files exist and reply with the tool's an
   const LAB_CLIENTS = {
     app: { label: "OpenCode App", task: "OpenCode App · official UI", note: "Official OpenCode Web UI · synthetic data" },
     remote: { label: "OpenCode Web · Phone", task: "OpenCode Web · phone layout", note: "Official OpenCode UI · phone width" },
+    tui: { label: "OpenCode TUI", task: "OpenCode TUI · terminal simulation", note: "Lightweight simulation · shared model state" },
+    claude: { label: "Claude Code", task: "Claude Code · simulation", note: "Lightweight simulation · shared model state" },
+    codex: { label: "Codex", task: "Codex · simulation", note: "Lightweight simulation · shared model state" },
+    antigravity: { label: "Antigravity", task: "Antigravity · simulation", note: "Lightweight simulation · shared model state" },
+    hermes: { label: "Hermes Agent", task: "Hermes Agent · simulation", note: "Direct connector · simulated" },
+    openclaw: { label: "OpenClaw", task: "OpenClaw · simulation", note: "Direct connector · simulated" },
+    pi: { label: "Pi", task: "Pi · simulation", note: "Direct connector · simulated" },
   };
 
   const realDemo = {
@@ -441,7 +452,11 @@ After the tool returns, verify the game files exist and reply with the tool's an
   };
 
   function normalizeLabClient(client) {
-    return client === "remote" ? "remote" : "app";
+    return Object.prototype.hasOwnProperty.call(LAB_CLIENTS, client) ? client : "app";
+  }
+
+  function isOpenCodeClient(client) {
+    return client === "app" || client === "remote";
   }
 
   function realDemoSupportReason() {
@@ -483,6 +498,10 @@ After the tool returns, verify the game files exist and reply with the tool's an
   }
 
   function refreshLabStatus() {
+    if (!isOpenCodeClient(normalizeLabClient(state.labClient))) {
+      applyRealStatus("ready", "Simulation · " + LAB_CLIENTS[normalizeLabClient(state.labClient)].label);
+      return;
+    }
     if (!realDemo.supported || realDemo.state === "blocked") applyRealStatus("error", "Not supported");
     else if (realDemo.state === "ready") applyRealStatus("ready", "Ready · local mock backend");
     else if (realDemo.state === "error") applyRealStatus("error", "Load error");
@@ -525,10 +544,11 @@ After the tool returns, verify the game files exist and reply with the tool's an
     const startBtn = $("#lab-start-btn");
     if (startBtn) startBtn.setAttribute("aria-expanded", state.startMenuOpen ? "true" : "false");
 
-    const showLoading = realDemo.supported && realDemo.state !== "ready" && realDemo.state !== "error" && realDemo.state !== "blocked";
+    const harnessClient = !isOpenCodeClient(client);
+    const showLoading = !harnessClient && realDemo.supported && realDemo.state !== "ready" && realDemo.state !== "error" && realDemo.state !== "blocked";
     const loading = $("#real-demo-loading");
     if (loading) loading.classList.toggle("hidden", !showLoading);
-    const showBlocked = !realDemo.supported || realDemo.state === "error" || realDemo.state === "blocked";
+    const showBlocked = !harnessClient && (!realDemo.supported || realDemo.state === "error" || realDemo.state === "blocked");
     const blocked = $("#real-demo-blocked");
     if (blocked) blocked.classList.toggle("hidden", !showBlocked);
     const showFrame = realDemo.state === "ready";
@@ -537,6 +557,9 @@ After the tool returns, verify the game files exist and reply with the tool's an
       frame.hidden = !showFrame;
       frame.style.visibility = showFrame ? "visible" : "hidden";
     }
+    const harnessStage = $("#harness-stage");
+    if (harnessStage) harnessStage.classList.toggle("hidden", !harnessClient);
+    if (harnessClient) renderHubPanel();
     refreshLabStatus();
   }
 
@@ -789,6 +812,7 @@ After the tool returns, verify the game files exist and reply with the tool's an
 
   function maybeStartRealUi() {
     if (state.demoMode !== "real" || !realDemo.supported) return;
+    if (!isOpenCodeClient(normalizeLabClient(state.labClient))) return;
     if (!realDemo.inView) return;
     ensureRealDemo();
   }
@@ -2500,6 +2524,163 @@ After the tool returns, verify the game files exist and reply with the tool's an
     });
   }
 
+  // ---------- Multi-harness hub (grid, capabilities, conversations, lab panels) ----------
+  const HUB_MODELS = DELEGATION_MODELS;
+  const HARNESSES = [
+    { id: "opencode", client: "app", name: "OpenCode", mono: "OC", kind: "Desktop app · Web · TUI", blurb: "The hub itself. Every provider's models, the ATool panel, delegation tools and synced conversations — in the official UI or the terminal.", caps: { models: true, menu: true, use: false, delegate: true, sync: true } },
+    { id: "antigravity", client: "antigravity", name: "Antigravity", mono: "AG", kind: "App · IDE · CLI (agy)", blurb: "/use asks OpenCode to answer with any model while the app stays on Google; the Providers panel switches to every OpenCode provider.", caps: { models: true, menu: true, use: true, delegate: true, sync: true } },
+    { id: "claude", client: "claude", name: "Claude Code", mono: "CC", kind: "CLI · Claude app · Remote Control", blurb: "/use and a Model menu above the message box put OpenCode and Antigravity models inside Claude — without a localhost port.", caps: { models: true, menu: true, use: true, delegate: true, sync: true } },
+    { id: "codex", client: "codex", name: "Codex", mono: "CX", kind: "CLI · Codex app (Windows)", blurb: "atool codex lists Codex's own models first, then ATool's; the opt-in profile and app menu add every model without touching plain codex.", caps: { models: true, menu: true, use: false, delegate: true, sync: true } },
+    { id: "hermes", client: "hermes", name: "Hermes Agent", mono: "HM", kind: "Agent app · direct HTTPS", blurb: "Native provider config with the live ATool catalog: direct HTTPS without localhost, keys in a user env var, MCP delegation on tap.", caps: { models: true, menu: false, use: false, delegate: true, sync: false } },
+    { id: "openclaw", client: "openclaw", name: "OpenClaw", mono: "OW", kind: "Agent app · direct HTTPS", blurb: "JSONC-tolerant connector with per-model harness metadata, auto-refresh and stdio MCP delegation to all four core apps.", caps: { models: true, menu: false, use: false, delegate: true, sync: false } },
+    { id: "pi", client: "pi", name: "Pi", mono: "PI", kind: "Agent app · direct HTTPS", blurb: "Direct or hybrid gateway connection with org/session headers, plus delegation back to OpenCode, Claude, Antigravity and Codex.", caps: { models: true, menu: false, use: false, delegate: true, sync: false } },
+  ];
+  const HUB_TURNS = [
+    { from: "OpenCode", text: "Can you review this change with the selected model?" },
+    { from: "Codex", text: "Done — the shared model answered and the tests pass." },
+    { from: "Claude Code", text: "Picked up the same thread here, no copy-paste." },
+    { from: "Antigravity", text: "Synced to every app. One history, everywhere." },
+  ];
+  const HUB_CONV_APPS = ["OpenCode", "Antigravity", "Claude Code", "Codex"];
+
+  function hubModelLabel(id) {
+    const found = HUB_MODELS.find((m) => m[0] === id);
+    return found ? found[1] : id;
+  }
+
+  function hubModelChips() {
+    return HUB_MODELS.map(([id, label]) => `<button type="button" class="hub-chip${state.hubModel === id ? " active" : ""}" data-action="hub-model" data-model="${esc(id)}" aria-pressed="${state.hubModel === id ? "true" : "false"}">${esc(label)}</button>`).join("");
+  }
+
+  function renderHub() {
+    const grid = $("#hub-grid");
+    if (grid) {
+      grid.innerHTML = HARNESSES.map((h) => {
+        const extraBtns =
+          h.id === "opencode"
+            ? `<button type="button" class="btn small ghost" data-action="hub-open" data-client="remote">Phone layout</button><button type="button" class="btn small ghost" data-action="hub-open" data-client="tui">TUI</button>`
+            : "";
+        return `<article class="card hub-card">
+          <div class="hub-card-top"><span class="hub-mono" aria-hidden="true">${esc(h.mono)}</span><div><h3>${esc(h.name)}</h3><div class="hub-kind">${esc(h.kind)}</div></div></div>
+          <p>${esc(h.blurb)}</p>
+          <div class="hub-card-actions"><button type="button" class="btn small primary" data-action="hub-open" data-client="${esc(h.client)}">Open in Lab</button>${extraBtns}</div>
+        </article>`;
+      }).join("");
+    }
+    const capBody = $("#capabilities-body");
+    if (capBody) {
+      const cell = (v) => (v ? '<span class="cap-yes">Yes</span>' : '<span class="cap-no">—</span>');
+      capBody.innerHTML = HARNESSES.map((h) => `<tr><th scope="row">${esc(h.name)}</th><td>${cell(h.caps.models)}</td><td>${cell(h.caps.menu)}</td><td>${cell(h.caps.use)}</td><td>${cell(h.caps.delegate)}</td><td>${cell(h.caps.sync)}</td></tr>`).join("");
+    }
+    const conv = $("#hub-conversations");
+    if (conv) {
+      const shown = HUB_TURNS.slice(0, Math.max(1, Math.min(state.hubTurns, HUB_TURNS.length)));
+      conv.innerHTML = HUB_CONV_APPS.map((app) => `<div class="conv-window"><div class="conv-head">${esc(app)}</div><div class="conv-msgs">${shown.map((t) => `<p><b>${esc(t.from)}:</b> ${esc(t.text)}</p>`).join("")}</div></div>`).join("");
+    }
+    const status = $("#hub-model-status");
+    if (status) status.textContent = `Shared model: ${hubModelLabel(state.hubModel)} — change it in any Lab harness panel.`;
+  }
+
+  function hubTerminalLines(client) {
+    const model = state.hubModel;
+    const menuLine = HUB_MODELS.map((m) => (m[0] === model ? "[" + m[1] + "]" : m[1])).join(" · ");
+    if (client === "tui") {
+      return [
+        "$ opencode",
+        "ATool v" + VERSION + " · shared model: " + model,
+        "/atool-status",
+        "  transport: direct · turns run in the calling app",
+        "/use " + model + " review the last change",
+        "  answered by OpenCode — host prompt and tools preserved",
+      ];
+    }
+    if (client === "claude") {
+      return [
+        "You: /use " + model + " review this diff",
+        "Claude Code: answered with " + hubModelLabel(model) + " (host tools preserved)",
+        "Model menu: " + menuLine,
+      ];
+    }
+    if (client === "codex") {
+      return [
+        "/model",
+        "  Codex native models (your account) — listed first",
+        "  ATool models appended: " + menuLine,
+        "Skills: $atool-intro · $opencode-delegate · $atool-conversations",
+      ];
+    }
+    if (client === "antigravity") {
+      return [
+        "You: answer with the shared model, please",
+        "Antigravity: /use routed this turn to OpenCode with " + hubModelLabel(model),
+        state.hubAgMode === "all" ? "Providers panel: All providers (every OpenCode provider)" : "Providers panel: Google (the app stays on Google)",
+      ];
+    }
+    return [];
+  }
+
+  function hubConnectorSnippet(client) {
+    if (client === "hermes") {
+      return [
+        "provider:",
+        "  atool:",
+        "    base_url: <your OpenCode Go endpoint>",
+        "    model: " + state.hubModel,
+        "    key_env: ATOOL_OPENCODE_GO_API_KEY",
+        "delegation: { mcp: atool (4 tools) }",
+      ];
+    }
+    if (client === "openclaw") {
+      return [
+        "{",
+        '  "provider": { "atool": {',
+        '    "baseUrl": "<your OpenCode Go endpoint>",',
+        '    "apiKey": "${ATOOL_OPENCODE_GO_API_KEY}",',
+        '    "model": "' + state.hubModel + '"',
+        "  } }",
+        "}",
+      ];
+    }
+    return [
+      "# Pi provider (direct)",
+      "baseUrl: <your OpenCode Go endpoint>",
+      "apiKey: ${ATOOL_OPENCODE_GO_API_KEY}",
+      "model: " + state.hubModel,
+    ];
+  }
+
+  function renderHubPanel() {
+    const mount = $("#harness-mount");
+    if (!mount) return;
+    const client = normalizeLabClient(state.labClient);
+    if (isOpenCodeClient(client)) {
+      mount.innerHTML = "";
+      return;
+    }
+    const meta = LAB_CLIENTS[client];
+    const harness = HARNESSES.find((h) => h.client === client);
+    const name = harness ? harness.name : meta.label;
+    let extra = "";
+    if (client === "antigravity") {
+      extra = `<div class="hub-panel-actions">
+        <button type="button" class="hub-chip${state.hubAgMode === "google" ? " active" : ""}" data-action="hub-ag-mode" data-mode="google" aria-pressed="${state.hubAgMode === "google" ? "true" : "false"}">Google</button>
+        <button type="button" class="hub-chip${state.hubAgMode === "all" ? " active" : ""}" data-action="hub-ag-mode" data-mode="all" aria-pressed="${state.hubAgMode === "all" ? "true" : "false"}">All providers</button>
+        <span class="hub-panel-note">Antigravity's own models stay on Google; ATool models answer through /use.</span>
+      </div>`;
+    }
+    if (client === "hermes" || client === "openclaw" || client === "pi") {
+      const on = state.hubDelegate[client] !== false;
+      extra += `<div class="hub-panel-actions"><button type="button" class="hub-chip${on ? " active" : ""}" data-action="hub-delegate" data-client="${esc(client)}" aria-pressed="${on ? "true" : "false"}">MCP delegation ${on ? "on" : "off"}</button><span class="hub-panel-note">${on ? "Delegates to OpenCode, Claude, Antigravity and Codex over stdio MCP." : "Direct models only — delegation paused in this simulation."}</span></div><pre class="hub-pre">${esc(hubConnectorSnippet(client).join("\n"))}</pre>`;
+    } else {
+      extra += `<pre class="hub-pre">${esc(hubTerminalLines(client).join("\n"))}</pre>`;
+    }
+    mount.innerHTML = `<div class="hub-panel">
+      <div class="hub-panel-head"><div><h3>${esc(name)}</h3><div class="hub-kind">${esc(meta.note)}</div></div><span class="badge warning">Simulation</span></div>
+      <div class="hub-panel-model"><span class="hub-panel-label">Shared model</span><div class="hub-chips">${hubModelChips()}</div></div>
+      ${extra}
+    </div>`;
+  }
+
   // ---------- Full render ----------
   function renderAll() {
     applyTheme();
@@ -2519,6 +2700,7 @@ After the tool returns, verify the game files exist and reply with the tool's an
     renderDelegation();
     renderInstall();
     renderHero();
+    renderHub();
     const demoWindow = $("#demo-window");
     if (demoWindow) demoWindow.classList.toggle("density-compact", state.prefs.density === "compact");
     savePersisted();
@@ -2580,6 +2762,29 @@ After the tool returns, verify the game files exist and reply with the tool's an
     "lab-start-menu": () => {
       state.startMenuOpen = !state.startMenuOpen;
       syncLabVisibility();
+    },
+    "hub-open": (d) => {
+      setLabClient(d.client);
+      const demo = $("#demo");
+      if (demo) demo.scrollIntoView({ behavior: "smooth", block: "start" });
+    },
+    "hub-model": (d) => {
+      state.hubModel = d.model;
+      renderHub();
+      syncLabVisibility();
+    },
+    "hub-send-turn": () => {
+      state.hubTurns = state.hubTurns >= HUB_TURNS.length ? 2 : state.hubTurns + 1;
+      renderHub();
+    },
+    "hub-ag-mode": (d) => {
+      state.hubAgMode = d.mode === "google" ? "google" : "all";
+      renderHubPanel();
+    },
+    "hub-delegate": (d) => {
+      const key = d.client;
+      if (state.hubDelegate[key] !== undefined) state.hubDelegate[key] = !state.hubDelegate[key];
+      renderHubPanel();
     },
     "hero-mode": (d) => {
       state.heroMode = d.mode;

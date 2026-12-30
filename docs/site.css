@@ -747,3 +747,71 @@ h1 .grad { background: linear-gradient(90deg, #7dd3fc, #93c5fd 45%, #c4b5fd); -w
   .vm-status #real-demo-status-text { display: none; }
   .vm-status { max-width: none; overflow: visible; }
 }
+
+/* ---------- Multi-harness hub ---------- */
+.lab-clients { flex-wrap: wrap; }
+.harness-stage {
+  position: absolute; inset: 0; z-index: 2; overflow: auto; padding: 20px 18px;
+  background:
+    radial-gradient(900px 520px at 80% 0%, rgba(37, 99, 235, 0.16), transparent 60%),
+    linear-gradient(160deg, var(--bg-2), var(--bg));
+}
+.harness-mount { max-width: 880px; margin: 0 auto; }
+.hub-panel {
+  background: linear-gradient(180deg, var(--card-2), var(--card));
+  border: 1px solid var(--line-2); border-radius: var(--radius);
+  box-shadow: var(--shadow); padding: 20px;
+}
+.hub-panel-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.hub-panel-head h3 { margin: 0; font-size: 20px; }
+.hub-kind { color: var(--muted); font-size: 12.5px; margin-top: 2px; }
+.hub-panel-model { margin: 16px 0 4px; }
+.hub-panel-label { display: block; font-size: 11.5px; letter-spacing: 0.09em; text-transform: uppercase; color: var(--muted); margin-bottom: 8px; }
+.hub-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.hub-chip {
+  border: 1px solid var(--line-2); background: var(--bg-3); color: var(--muted-2);
+  border-radius: 999px; padding: 6px 12px; font-size: 12.5px; cursor: pointer;
+}
+.hub-chip:hover { border-color: var(--accent-2); color: var(--text); }
+.hub-chip.active { background: linear-gradient(135deg, var(--blue), var(--accent-2)); border-color: transparent; color: #fff; font-weight: 700; }
+.hub-panel-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 12px 0 4px; }
+.hub-panel-note { color: var(--muted); font-size: 13px; }
+.hub-pre {
+  margin: 12px 0 0; background: var(--bg); border: 1px solid var(--line); border-radius: 12px;
+  padding: 14px 16px; overflow-x: auto; font-family: var(--mono); font-size: 13px; line-height: 1.6;
+  color: var(--muted-2); white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.hub-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 14px; margin: 18px 0 6px; }
+.hub-grid > * { min-width: 0; }
+.hub-card h3 { margin: 0; font-size: 17px; }
+.hub-card p { color: var(--muted-2); font-size: 14px; }
+.hub-card-top { display: flex; gap: 12px; align-items: center; margin-bottom: 8px; }
+.hub-mono {
+  flex: none; width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center;
+  background: linear-gradient(135deg, var(--blue), var(--accent-2)); color: #fff; font-weight: 800; font-size: 14px;
+}
+.hub-card-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.hub-h { margin: 30px 0 10px; font-size: 20px; }
+.hub-sub { color: var(--muted); max-width: 760px; margin: 0 0 14px; }
+.cap-scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); }
+.cap-table { width: 100%; border-collapse: collapse; min-width: 640px; }
+.cap-table th, .cap-table td { padding: 11px 14px; text-align: left; border-bottom: 1px solid var(--line); font-size: 14px; }
+.cap-table thead th { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; }
+.cap-table tbody th { font-weight: 700; }
+.cap-table tbody tr:last-child th, .cap-table tbody tr:last-child td { border-bottom: 0; }
+.cap-yes { color: var(--green); font-weight: 700; }
+.cap-no { color: var(--muted); }
+.hub-conv-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.hub-conv-grid > * { min-width: 0; }
+.conv-window { border: 1px solid var(--line); border-radius: 14px; background: var(--card); padding: 12px 14px; }
+.conv-head { font-weight: 800; font-size: 13px; letter-spacing: 0.04em; margin-bottom: 8px; color: var(--accent); }
+.conv-msgs p { margin: 0 0 8px; font-size: 13.5px; color: var(--muted-2); }
+.conv-msgs p:last-child { margin-bottom: 0; }
+.hub-actions { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; margin-top: 14px; }
+.hub-status { color: var(--muted); font-size: 13px; }
+@media (max-width: 720px) {
+  .lab-clients { display: flex; flex-wrap: nowrap; overflow-x: auto; max-width: 100%; padding-bottom: 4px; }
+  .lab-client { flex: 0 0 auto; }
+  .harness-stage { padding: 12px; }
+  .hub-panel { padding: 14px; }
+}

@@ -4,6 +4,10 @@ All notable changes to ATool are documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **Website multi-harness redesign:** the Visual Lab now simulates all seven harnesses (OpenCode App/Phone/TUI, Claude Code, Codex, Antigravity, Hermes Agent, OpenClaw, Pi) with one shared model state, plus a "One hub, seven doors" section with a capabilities matrix and a synced-conversations demo; hero copy shortened. Verified in a real browser (tab switching, shared-model sync, connector toggles, real OpenCode UI regression) and `smoke-site` (263 checks).
+
 ## [0.6.8] - 2026-12-30
 
 ### Fixed

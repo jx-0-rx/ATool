@@ -26,6 +26,7 @@
       <span class="brand-ver">v0.6.8</span>
     </a>
     <nav class="nav-links" aria-label="Main navigation">
+      <a href="#hub">Hub</a>
       <a href="#demo">Beta demo</a>
       <a href="#delegation">Delegation</a>
       <a href="#tui">TUI</a>
@@ -47,9 +48,9 @@
 
   <section class="hero" aria-label="Introduction">
     <div>
-      <div class="eyebrow"><span class="dot"></span> v0.6.8 · four apps · /use in Claude &amp; Antigravity · agy optional</div>
-      <h1>Four coding agents. <span class="grad">One shared history.</span> Try it in your browser.</h1>
-      <p class="lead">ATool v0.6.8 connects <strong>OpenCode V2, Google Antigravity, Claude Code and Codex</strong>, plus <strong>Hermes Agent, OpenClaw and Pi</strong>: the four core apps share models and conversations and can use each other's models, while the three agent apps use direct HTTPS without localhost or the gateway, and delegate through MCP without a port. The gateway now has native Anthropic, OpenAI Responses and Gemini passthrough plus a 4×4 conformance matrix, a live local JSONC/JSON5 catalog with snapshot fallback and hot reload, tolerant connectors with per-model harness metadata and a strict model-only Codex bridge — alongside <code>/use</code> in Claude Code, the Claude app, Remote Control and Antigravity chat, the model menu in the Claude and Codex apps, and the ATool Providers panel. It works on Windows, Linux and macOS, in desktop apps and CLIs, with <strong>ACP</strong> (<code>agy acp</code>) as the default. Node.js 18+ is the only hard requirement; <code>agy</code> is optional. A local server opens only for the modes that need one. This site is your playground — the <strong>Visual Lab Beta</strong> runs the <strong>official OpenCode V2 web UI</strong> with the <strong>real ATool desktop plugin</strong> in desktop and phone layouts on one in-browser mock backend: no install, no server, no credentials, and no preloaded chats or quota data. Explore the ATool panel, guided walkthroughs, the 5-hop delegation chain and an install configurator.</p>
+      <div class="eyebrow"><span class="dot"></span> v0.6.8 · seven harnesses · /use everywhere · agy optional</div>
+      <h1>Seven coding agents. <span class="grad">One shared history.</span> Try it in your browser.</h1>
+      <p class="lead">ATool v0.6.8 connects <strong>OpenCode, Antigravity, Claude Code and Codex</strong> — plus <strong>Hermes Agent, OpenClaw and Pi</strong> — so every app can use every model and share one conversation history, on Windows, Linux and macOS. Switch harnesses in the Visual Lab below, change the model once, and watch it follow everywhere. No install, no server, no credentials: the simulations run locally in your browser.</p>
       <div class="actions">
         <a class="btn primary" href="#demo">▶ Open the Visual Lab Beta</a>
         <a class="btn" href="#install">Install locally</a>
@@ -92,8 +93,8 @@
       </article>
       <article class="card">
         <div class="card-kicker">01 · Visual Lab · Beta</div>
-        <h3>Official OpenCode UI · App &amp; phone layouts</h3>
-        <p>The unmodified OpenCode V2 web UI + real ATool plugin run in your browser against an empty-by-default mock backend, in desktop App and phone layouts. No preloaded chats, no quota data, no install, server or model calls.</p>
+        <h3>Seven harnesses · one shared model</h3>
+        <p>The unmodified OpenCode V2 web UI + real ATool plugin run in your browser (desktop App and phone layouts), alongside simulated TUI, Claude Code, Codex, Antigravity and agent-connector surfaces — all sharing one mock model state. No preloaded chats, quota data, install, server or model calls.</p>
         <div class="actions" style="margin-top:8px"><a class="btn small primary" href="#demo">Open Visual Lab</a></div>
       </article>
       <article class="card">
@@ -123,12 +124,38 @@
     </div>
   </section>
 
+  <section class="section" id="hub" aria-label="One hub, seven harnesses">
+    <div class="section-head">
+      <div>
+        <div class="section-kicker">The hub · v0.6.8</div>
+        <h2>One hub, seven doors</h2>
+        <p>OpenCode, Antigravity, Claude Code, Codex, Hermes Agent, OpenClaw and Pi all connect to one local hub, so every app can use every model. Pick a door to open it in the Visual Lab — the model you choose follows you everywhere. Surfaces labeled “Simulation” are lightweight recreations, not the official apps.</p>
+      </div>
+      <div class="badge-row"><span class="badge success">Shared model state</span><span class="badge">Simulated where noted</span></div>
+    </div>
+    <div class="hub-grid" id="hub-grid"></div>
+    <h3 class="hub-h">Capabilities at a glance</h3>
+    <div class="cap-scroll">
+      <table class="cap-table">
+        <thead><tr><th scope="col">Harness</th><th scope="col">Every model</th><th scope="col">Model menu / panel</th><th scope="col">/use answers</th><th scope="col">Delegates to other apps</th><th scope="col">Synced conversations</th></tr></thead>
+        <tbody id="capabilities-body"></tbody>
+      </table>
+    </div>
+    <h3 class="hub-h">One conversation, four apps</h3>
+    <p class="hub-sub">Conversations import, send and sync across OpenCode, Antigravity, Claude Code and Codex — the same thread everywhere, answered by the currently selected model.</p>
+    <div class="hub-conv-grid" id="hub-conversations"></div>
+    <div class="hub-actions">
+      <button type="button" class="btn small primary" data-action="hub-send-turn">Send the next turn everywhere</button>
+      <span class="hub-status" id="hub-model-status" role="status"></span>
+    </div>
+  </section>
+
   <section class="section" id="demo" aria-label="Beta demo">
     <div class="section-head">
       <div>
         <div class="section-kicker">Beta • Demo</div>
-        <h2>OpenCode Visual Lab: official App UI, desktop and phone layout</h2>
-        <p>The Visual Lab runs the <strong>official OpenCode V2.6.6 web UI</strong> with the <strong>real ATool desktop plugin</strong> against one in-browser mock backend. Switch between the desktop <strong>OpenCode App</strong> layout and the official responsive <strong>OpenCode Web</strong> phone layout. No install, no server, no credentials, no model calls. The public mock starts with <strong>no chat history and no quota data</strong>; anything you create lives only in this tab until you reset.</p>
+        <h2>Visual Lab: seven harnesses, one shared model</h2>
+        <p>The Visual Lab runs the <strong>official OpenCode V2.6.6 web UI</strong> with the <strong>real ATool desktop plugin</strong> against one in-browser mock backend, plus lightweight simulations of the TUI, Claude Code, Codex, Antigravity and the Hermes/OpenClaw/Pi connectors. Switch harnesses in the window bar and change the model once — every surface follows. No install, no server, no credentials, no model calls. The public mock starts with <strong>no chat history and no quota data</strong>; anything you create lives only in this tab until you reset.</p>
       </div>
       <div class="badge-row">
         <span class="badge accent">Beta • Demo</span>
@@ -141,8 +168,8 @@
     <div class="demo-mode-bar" role="tablist" aria-label="Demo modes">
       <button type="button" class="demo-mode-btn active" role="tab" aria-selected="true" aria-controls="demo-mode-real" id="demo-tab-real" data-action="demo-mode" data-mode="real">
         <span class="dm-kicker">VISUAL LAB · BETA</span>
-        <span class="dm-title">OpenCode App &amp; Web · official UI</span>
-        <span class="dm-desc">Real OpenCode V2 UI + real ATool plugin · desktop App and official phone layout · empty mock fixtures</span>
+        <span class="dm-title">Visual Lab · all harnesses</span>
+        <span class="dm-desc">Real OpenCode V2 UI + real ATool plugin · App, Phone, TUI, Claude, Codex, Antigravity, Hermes, OpenClaw, Pi · empty mock fixtures</span>
       </button>
       <button type="button" class="demo-mode-btn" role="tab" aria-selected="false" aria-controls="demo-mode-sim" id="demo-tab-sim" data-action="demo-mode" data-mode="sim">
         <span class="dm-kicker">LIGHTWEIGHT SIMULATION</span>
@@ -159,7 +186,7 @@
               <div class="win-dots" aria-hidden="true"><i></i><i></i><i></i></div>
               <div class="lab-brand"><span class="vm-logo">A</span><span class="lab-brand-name">ATool Visual Lab</span><span class="lab-brand-sub">Beta</span></div>
             </div>
-            <div class="lab-clients" role="tablist" aria-label="OpenCode client">
+            <div class="lab-clients" role="tablist" aria-label="Visual Lab harness">
               <button type="button" class="lab-client active" role="tab" aria-selected="true" id="lab-client-app" data-action="lab-client" data-client="app" title="OpenCode App · official desktop web UI + real ATool plugin">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.2"/><path d="M9 4v16M12.5 8.2h5M12.5 12h5"/></svg>
                 <span class="lab-client-text"><b><span class="lc-long">OpenCode App</span><span class="lc-short">App</span></b><small>Official UI</small></span>
@@ -167,6 +194,34 @@
               <button type="button" class="lab-client" role="tab" aria-selected="false" id="lab-client-remote" data-action="lab-client" data-client="remote" title="OpenCode Web · official OpenCode UI in a phone layout (not the native Android app)">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2.4"/><path d="M10.5 5.6h3M11 18.4h2"/></svg>
                 <span class="lab-client-text"><b><span class="lc-long">OpenCode Web · Phone</span><span class="lc-short">Phone</span></b><small>Official UI</small></span>
+              </button>
+              <button type="button" class="lab-client" role="tab" aria-selected="false" id="lab-client-tui" data-action="lab-client" data-client="tui" title="OpenCode TUI · terminal simulation">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.2"/><path d="M7 9l3.2 3L7 15M12.5 15.2h4.5"/></svg>
+                <span class="lab-client-text"><b><span class="lc-long">OpenCode TUI</span><span class="lc-short">TUI</span></b><small>Simulation</small></span>
+              </button>
+              <button type="button" class="lab-client" role="tab" aria-selected="false" id="lab-client-claude" data-action="lab-client" data-client="claude" title="Claude Code · /use and Model menu simulation">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="12" rx="3"/><path d="M8 17v3l4.5-3"/></svg>
+                <span class="lab-client-text"><b><span class="lc-long">Claude Code</span><span class="lc-short">Claude</span></b><small>Simulation</small></span>
+              </button>
+              <button type="button" class="lab-client" role="tab" aria-selected="false" id="lab-client-codex" data-action="lab-client" data-client="codex" title="Codex · /model menu simulation">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 8L5 12l3.5 4M15.5 8L19 12l-3.5 4"/></svg>
+                <span class="lab-client-text"><b><span class="lc-long">Codex</span><span class="lc-short">Codex</span></b><small>Simulation</small></span>
+              </button>
+              <button type="button" class="lab-client" role="tab" aria-selected="false" id="lab-client-antigravity" data-action="lab-client" data-client="antigravity" title="Antigravity · chat and Providers panel simulation">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.9 6.1L20 11l-6.1 1.9L12 19l-1.9-6.1L4 11l6.1-1.9z"/></svg>
+                <span class="lab-client-text"><b><span class="lc-long">Antigravity</span><span class="lc-short">Antigravity</span></b><small>Simulation</small></span>
+              </button>
+              <button type="button" class="lab-client" role="tab" aria-selected="false" id="lab-client-hermes" data-action="lab-client" data-client="hermes" title="Hermes Agent · direct connector simulation">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/></svg>
+                <span class="lab-client-text"><b><span class="lc-long">Hermes Agent</span><span class="lc-short">Hermes</span></b><small>Simulation</small></span>
+              </button>
+              <button type="button" class="lab-client" role="tab" aria-selected="false" id="lab-client-openclaw" data-action="lab-client" data-client="openclaw" title="OpenClaw · direct connector simulation">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7.5"/><path d="M12 4.8c1.8 2.4 1.8 4.8 0 7.2-1.8-2.4-1.8-4.8 0-7.2z"/></svg>
+                <span class="lab-client-text"><b><span class="lc-long">OpenClaw</span><span class="lc-short">OpenClaw</span></b><small>Simulation</small></span>
+              </button>
+              <button type="button" class="lab-client" role="tab" aria-selected="false" id="lab-client-pi" data-action="lab-client" data-client="pi" title="Pi · direct connector simulation">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5h12M9 5v14M15 5v14"/></svg>
+                <span class="lab-client-text"><b><span class="lc-long">Pi</span><span class="lc-short">Pi</span></b><small>Simulation</small></span>
               </button>
             </div>
             <div class="lab-actions">
@@ -198,6 +253,10 @@
               <div class="frame-viewport">
                 <iframe id="real-demo-frame" class="vm-iframe" title="Official OpenCode V2 UI + ATool plugin — in-browser mock backend" hidden></iframe>
               </div>
+            </div>
+
+            <div class="harness-stage hidden" id="harness-stage">
+              <div class="harness-mount" id="harness-mount"></div>
             </div>
 
             <div class="vm-loading" id="real-demo-loading" role="status" aria-live="polite">
@@ -236,9 +295,16 @@
             <div class="lab-start-wrap">
               <button type="button" class="lab-start-btn" id="lab-start-btn" data-action="lab-start-menu" aria-haspopup="menu" aria-expanded="false" aria-controls="lab-start-menu"><span>⊞</span> Start</button>
               <div class="lab-start-menu hidden" id="lab-start-menu" role="menu" aria-label="Visual Lab menu">
-                <div class="lab-menu-caption">OpenCode clients</div>
+                <div class="lab-menu-caption">Visual Lab harnesses</div>
                 <button type="button" class="lab-menu-item active" role="menuitem" data-action="lab-client" data-client="app"><span class="mi-icon">▣</span><span><b>OpenCode App</b><small>Official desktop UI · ATool plugin</small></span></button>
                 <button type="button" class="lab-menu-item" role="menuitem" data-action="lab-client" data-client="remote"><span class="mi-icon">▯</span><span><b>OpenCode Web · Phone</b><small>Official UI · phone layout</small></span></button>
+                <button type="button" class="lab-menu-item" role="menuitem" data-action="lab-client" data-client="tui"><span class="mi-icon">›_</span><span><b>OpenCode TUI</b><small>Terminal simulation</small></span></button>
+                <button type="button" class="lab-menu-item" role="menuitem" data-action="lab-client" data-client="claude"><span class="mi-icon">C</span><span><b>Claude Code</b><small>/use + Model menu simulation</small></span></button>
+                <button type="button" class="lab-menu-item" role="menuitem" data-action="lab-client" data-client="codex"><span class="mi-icon">&lt;/&gt;</span><span><b>Codex</b><small>/model menu simulation</small></span></button>
+                <button type="button" class="lab-menu-item" role="menuitem" data-action="lab-client" data-client="antigravity"><span class="mi-icon">A</span><span><b>Antigravity</b><small>Chat + Providers panel simulation</small></span></button>
+                <button type="button" class="lab-menu-item" role="menuitem" data-action="lab-client" data-client="hermes"><span class="mi-icon">H</span><span><b>Hermes Agent</b><small>Direct connector simulation</small></span></button>
+                <button type="button" class="lab-menu-item" role="menuitem" data-action="lab-client" data-client="openclaw"><span class="mi-icon">O</span><span><b>OpenClaw</b><small>Direct connector simulation</small></span></button>
+                <button type="button" class="lab-menu-item" role="menuitem" data-action="lab-client" data-client="pi"><span class="mi-icon">π</span><span><b>Pi</b><small>Direct connector simulation</small></span></button>
                 <div class="lab-menu-sep"></div>
                 <button type="button" class="lab-menu-item" role="menuitem" data-action="demo-mode" data-mode="sim"><span class="mi-icon">◇</span><span><b>Lightweight simulation</b><small>Guided tour + playground</small></span></button>
               </div>
@@ -254,7 +320,7 @@
         <div class="real-demo-guide">
           <div class="card">
             <h4>1 · Pick a layout</h4>
-            <p>Both layouts run the <strong>official OpenCode V2 web UI</strong> + real ATool plugin: <strong>OpenCode App</strong> is the desktop layout and <strong>OpenCode Web · Phone</strong> is the same official UI at phone width. The native CLI and Android app are separate apps and are not emulated here.</p>
+            <p>Every harness shares one mock model. <strong>OpenCode App</strong> and <strong>OpenCode Web · Phone</strong> run the <strong>official OpenCode V2 web UI</strong> + real ATool plugin; the TUI, Claude Code, Codex, Antigravity and the agent connectors are lightweight simulations. The native CLI and Android app are separate apps and are not emulated here.</p>
           </div>
           <div class="card">
             <h4>2 · Enable ATool once</h4>
