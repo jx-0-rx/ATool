@@ -191,7 +191,8 @@ check(js.includes("const QUOTA_GROUPS = [];") && js.includes("const CONVERSATION
 check(js.includes("No chat history is preloaded in this public demo") && js.includes("Quota data is not included in this public demo"), "lightweight simulation empty states must explain the absence of chats and quota data");
 check(html.includes('<div class="chat" id="chat" aria-live="polite"></div>') && html.includes("Direct · public demo") && !html.includes("70.0%") && !html.includes(">Hola<"), "lightweight simulation HTML must render an empty chat and no quota values");
 const publicDemoSources = [html, js, mockApi, mockFixtures, read("demo/opencode/fixtures/plugin-gui.json")].join("\n");
-check(!/C:\\Users|C:\/Users|\/Users\/[A-Za-z0-9._-]+\/|(?:ghp_|github_pat_|sk-)[A-Za-z0-9_-]{8,}/.test(publicDemoSources), "public demo sources must stay free of real chats, quota values/plans, personal paths and account-specific model catalogs");
+check(!/C:\\Users|C:\/Users|\/Users\/[A-Za-z0-9._-]+\/|(?:ghp_|github_pat_|sk-)[A-Za-z0-9_-]{8,}/.test(publicDemoSources), "public demo sources must stay free of personal paths and credentials");
+check(!/gemini-4-neon|claude-sonnet-5-5|71\.2%|60\.3%/.test(publicDemoSources), "public demo sources must stay free of real quota values and account-specific model catalogs");
 check(js.includes("antigravity_delegate") && js.includes("opencode-delegate"), "lightweight simulation keeps the delegation explainer and chain");
 check(html.includes("demo/opencode/LICENSE-OpenCode.txt") && html.includes("demo/opencode/README.md"), "page links the OpenCode license and bundle notes");
 
