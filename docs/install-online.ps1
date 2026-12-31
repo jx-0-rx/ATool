@@ -1,6 +1,43 @@
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
 
+function Get-AToolChecksumUrl {
+  param([string]$ArchiveUrl)
+  if ($ArchiveUrl -notmatch '^https://') { return "" }
+  $probe = $ArchiveUrl
+  $tag = ""
+  for ($hop = 0; $hop -lt 6 -and $probe; $hop++) {
+    if ($probe -match '/releases/download/([^/]+)/') { $tag = $Matches[1]; break }
+    try {
+      $req = [System.Net.HttpWebRequest]::Create($probe)
+      $req.Method = "HEAD"
+      $req.AllowAutoRedirect = $false
+      $req.Timeout = 20000
+      $req.UserAgent = "ATool-online-installer"
+      $resp = $req.GetResponse()
+      $location = $resp.Headers["Location"]
+      $resp.Close()
+      if (-not $location) { break }
+      $probe = (New-Object System.Uri((New-Object System.Uri($probe)), $location)).AbsoluteUri
+    } catch { break }
+  }
+  if (-not $tag -and $ArchiveUrl -match '^https://github\.com/([^/]+)/([^/]+)/releases/') {
+    $owner = $Matches[1]
+    $repo = $Matches[2]
+    try {
+      $api = Invoke-WebRequest -Uri "https://api.github.com/repos/$owner/$repo/releases/latest" -UseBasicParsing -TimeoutSec 20 -Headers @{ "User-Agent" = "ATool-online-installer"; "Accept" = "application/vnd.github+json" }
+      $tag = [string](($api.Content | ConvertFrom-Json).tag_name)
+      if ($tag) {
+        $asset = Split-Path -Leaf ($ArchiveUrl -replace '\?.*$', '')
+        $probe = "https://github.com/$owner/$repo/releases/download/$tag/$asset"
+      }
+    } catch {}
+  }
+  if (-not $tag) { return "" }
+  $dir = $probe -replace '/[^/]*$', ''
+  return "$dir/ATool-$tag.sha256"
+}
+
 $ArchiveUrl = if ($env:ATOOL_ARCHIVE_URL) { $env:ATOOL_ARCHIVE_URL } else { "https://github.com/jx-0-rx/ATool/releases/latest/download/ATool.zip" }
 $NoReload = $env:ATOOL_NO_RELOAD -eq "1"
 
@@ -43,14 +80,7 @@ try {
     $skipChecksum = $env:ATOOL_SKIP_CHECKSUM -eq "1"
     $checksumUrl = $env:ATOOL_CHECKSUM_URL
     if (-not $checksumUrl) {
-      try {
-        $head = Invoke-WebRequest -Uri $ArchiveUrl -Method Head -UseBasicParsing -MaximumRedirection 5
-        $finalUrl = $head.BaseResponse.ResponseUri.AbsoluteUri
-        if ($finalUrl -match '/download/([^/]+)/') {
-          $tag = $Matches[1]
-          $checksumUrl = ($finalUrl -replace '/[^/]+$', '') + "/ATool-$tag.sha256"
-        }
-      } catch {}
+      $checksumUrl = Get-AToolChecksumUrl -ArchiveUrl $ArchiveUrl
     }
     if ($checksumUrl) {
       try {

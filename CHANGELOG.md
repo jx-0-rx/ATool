@@ -2,6 +2,11 @@
 
 All notable changes to ATool are documented in this file.
 
+## [Unreleased]
+
+### Fixed
+
+- **Online installers when GitHub redirects to its CDN:** `docs/install-online.ps1` and `docs/install-online.sh` now derive the release checksum asset by following the `github.com` redirect chain (`/releases/download/<tag>/...`) instead of inspecting the final CDN URL, with the GitHub API as a fallback. Previously, a fresh install from `releases/latest/download/ATool.zip` or `ATool.tar.gz` could fail with "Could not determine the checksum URL".
 
 ## [0.6.8] - 2026-12-30
 

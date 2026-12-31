@@ -3,6 +3,48 @@ set -euo pipefail
 
 ARCHIVE_URL="${ATOOL_ARCHIVE_URL:-https://github.com/jx-0-rx/ATool/releases/latest/download/ATool.tar.gz}"
 
+# Derive the release checksum asset from the archive URL. GitHub redirects
+# `releases/latest/download/*` through github.com (which names the tag) to a
+# signed CDN URL; follow only the redirect chain (without -L) so the tag is not
+# lost, with the GitHub API as a fallback.
+derive_checksum_url() {
+  local url="$1" probe="$1" tag="" loc="" owner="" repo="" api="" asset=""
+  local hop
+  for hop in 1 2 3 4 5 6; do
+    [ -z "$probe" ] && break
+    case "$probe" in http://*|https://*) ;; *) break ;; esac
+    if [[ "$probe" =~ /releases/download/([^/]+)/ ]]; then
+      tag="${BASH_REMATCH[1]}"
+      break
+    fi
+    loc=""
+    if command -v curl >/dev/null 2>&1; then
+      loc="$(curl -fsSI -o /dev/null -w '%{redirect_url}' "$probe" 2>/dev/null || true)"
+    elif command -v wget >/dev/null 2>&1; then
+      loc="$(wget --server-response --spider --max-redirect=0 "$probe" 2>&1 | awk 'tolower($1)=="location:"{print $2}' | tr -d '\r' | tail -n 1 || true)"
+    fi
+    [ -z "$loc" ] && break
+    case "$loc" in
+      /*) loc="$(printf '%s' "$probe" | sed -E 's#^(https?://[^/]+).*#\1#')$loc" ;;
+    esac
+    probe="$loc"
+  done
+  if [ -z "$tag" ] && [[ "$url" =~ ^https://github\.com/([^/]+)/([^/]+)/releases/ ]]; then
+    owner="${BASH_REMATCH[1]}"
+    repo="${BASH_REMATCH[2]}"
+    if command -v curl >/dev/null 2>&1; then
+      api="$(curl -fsSL -H 'User-Agent: ATool-online-installer' -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$owner/$repo/releases/latest" 2>/dev/null || true)"
+    fi
+    tag="$(printf '%s' "$api" | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)"
+    if [ -n "$tag" ]; then
+      asset="$(basename "${url%%\?*}")"
+      probe="https://github.com/$owner/$repo/releases/download/$tag/$asset"
+    fi
+  fi
+  [ -z "$tag" ] && return 1
+  printf '%s\n' "$(printf '%s' "$probe" | sed 's#/[^/]*$##')/ATool-$tag.sha256"
+}
+
 echo "== ATool online installer =="
 echo "Archive: $ARCHIVE_URL"
 
@@ -22,7 +64,6 @@ trap 'rm -rf "$WORK_DIR"' EXIT
 
 ARCHIVE="$WORK_DIR/$(basename "${ARCHIVE_URL%%\?*}")"
 IS_REMOTE=0
-EFFECTIVE_URL=""
 case "$ARCHIVE_URL" in
   http://*)
     if [ "${ATOOL_ALLOW_HTTP:-0}" != "1" ]; then
@@ -37,7 +78,7 @@ case "$ARCHIVE_URL" in
 esac
 if [ "$IS_REMOTE" = "1" ]; then
   if command -v curl >/dev/null 2>&1; then
-    EFFECTIVE_URL="$(curl -fsSL -o "$ARCHIVE" -w '%{url_effective}' "$ARCHIVE_URL")"
+    curl -fsSL -o "$ARCHIVE" "$ARCHIVE_URL"
   elif command -v wget >/dev/null 2>&1; then
     wget -qO "$ARCHIVE" "$ARCHIVE_URL"
   else
@@ -56,15 +97,8 @@ fi
 
 if [ "$IS_REMOTE" = "1" ]; then
   CHECKSUM_URL="${ATOOL_CHECKSUM_URL:-}"
-  if [ -z "$CHECKSUM_URL" ] && [ -n "$EFFECTIVE_URL" ]; then
-    case "$EFFECTIVE_URL" in
-      */download/*/*)
-        TAG="$(printf '%s' "$EFFECTIVE_URL" | sed -n 's#.*/download/\([^/]*\)/.*#\1#p')"
-        if [ -n "$TAG" ]; then
-          CHECKSUM_URL="$(printf '%s' "$EFFECTIVE_URL" | sed 's#/[^/]*$##')/ATool-$TAG.sha256"
-        fi
-        ;;
-    esac
+  if [ -z "$CHECKSUM_URL" ]; then
+    CHECKSUM_URL="$(derive_checksum_url "$ARCHIVE_URL" || true)"
   fi
   ARCHIVE_NAME="$(basename "$ARCHIVE")"
   if [ -n "$CHECKSUM_URL" ]; then

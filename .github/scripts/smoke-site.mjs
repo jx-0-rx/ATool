@@ -135,6 +135,14 @@ check(!/https?:\/\//i.test(game), "docs/demo/minecraft.html must stay fully offl
 check(game.includes("<canvas") && game.includes("requestAnimationFrame") && game.includes("hotbar"), "generated game demo looks incomplete");
 check(sh.includes("ATOOL_TRANSPORT") && sh.includes('--transport "$ATOOL_TRANSPORT"'), "docs/install-online.sh must forward ATOOL_TRANSPORT");
 check(ps1.includes("$env:ATOOL_TRANSPORT") && ps1.includes('"--transport", $env:ATOOL_TRANSPORT'), "docs/install-online.ps1 must forward ATOOL_TRANSPORT");
+check(
+  sh.includes("derive_checksum_url()") && sh.includes("releases/download/([^/]+)/") && sh.includes("api.github.com/repos/") && sh.includes("curl -fsSI -o /dev/null -w '%{redirect_url}'"),
+  "docs/install-online.sh must derive the checksum URL from the GitHub redirect chain (not the CDN URL) with an API fallback",
+);
+check(
+  ps1.includes("Get-AToolChecksumUrl") && ps1.includes("AllowAutoRedirect = $false") && ps1.includes("/releases/download/([^/]+)/") && ps1.includes("api.github.com/repos/"),
+  "docs/install-online.ps1 must derive the checksum URL from the GitHub redirect chain (not the CDN URL) with an API fallback",
+);
 for (const name of ["ATOOL_NATIVE_ONLY", "ATOOL_NO_CONNECT", "ATOOL_CODEX_APP", "ATOOL_NO_CLI_LINK"]) {
   check(sh.includes(name) && ps1.includes(name), `installers must forward ${name}`);
 }
