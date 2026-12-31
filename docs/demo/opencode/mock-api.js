@@ -22,7 +22,7 @@ importScripts("./mock-fixtures.js");
     mode: "direct",
     task: { plan: "", pending: "", sessionID: "" },
     sync: { enabled: false, scope: "off", stores: [], overwrite: false, links: 0, paused: 0, watcher: false, baselineAt: F.now, updatedAt: F.now },
-    updates: { installed: "0.6.8", previous: "", rollbackAvailable: false, staged: "", latest: "0.6.8", checked: null, message: "" },
+    updates: { installed: "0.6.9", previous: "", rollbackAvailable: false, staged: "", latest: "0.6.9", checked: null, message: "" },
     introShown: false,
     orchestrator: {
       current: { plannerLabel: "", executorLabel: "", plannerModelID: "", plannerEffort: "", executorModelID: "", executorEffort: "" },
@@ -40,7 +40,7 @@ importScripts("./mock-fixtures.js");
     state.mode = "direct";
     state.task = { plan: "", pending: "", sessionID: "" };
     state.sync = { enabled: false, scope: "off", stores: [], overwrite: false, links: 0, paused: 0, watcher: false, baselineAt: F.now, updatedAt: F.now };
-    state.updates = { installed: "0.6.8", previous: "", rollbackAvailable: false, staged: "", latest: "0.6.8", checked: null, message: "" };
+    state.updates = { installed: "0.6.9", previous: "", rollbackAvailable: false, staged: "", latest: "0.6.9", checked: null, message: "" };
     state.introShown = false;
     state.orchestrator.current = { plannerLabel: "", executorLabel: "", plannerModelID: "", plannerEffort: "", executorModelID: "", executorEffort: "" };
     state.imported = [];
@@ -243,10 +243,10 @@ importScripts("./mock-fixtures.js");
   function releaseNotes() {
     return [
       {
-        tag: "v0.6.8",
-        version: "0.6.8",
-        name: "ATool v0.6.8 - Public release notes (simulated feed)",
-        url: "https://github.com/jx-0-rx/ATool/releases/tag/v0.6.8",
+        tag: "v0.6.9",
+        version: "0.6.9",
+        name: "ATool v0.6.9 - Public release notes (simulated feed)",
+        url: "https://github.com/jx-0-rx/ATool/releases/tag/v0.6.9",
         publishedAt: new Date(F.now).toISOString(),
         prerelease: false,
         notes: "Simulated release notes for the browser demo. No download or installation happens in this demo.",
@@ -256,7 +256,7 @@ importScripts("./mock-fixtures.js");
 
   function logText() {
     return [
-      "2026-01-01T00:00:00Z [update] OK version=0.6.8 source=demo",
+      "2026-01-01T00:00:00Z [update] OK version=0.6.9 source=demo",
       "2026-01-01T00:00:00Z [mode] OK transport=direct",
       "2026-01-01T00:00:00Z [demo] INFO in-browser mock backend (no real commands were executed)",
     ].join("\n");

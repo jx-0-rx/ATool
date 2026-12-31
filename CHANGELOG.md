@@ -2,7 +2,11 @@
 
 All notable changes to ATool are documented in this file.
 
-## [Unreleased]
+## [0.6.9] - 2026-12-31
+
+### Added
+
+- **Website Visual Lab for all seven harnesses:** the interactive lab now covers OpenCode App/Phone/TUI, Claude Code, Codex, Antigravity, Hermes Agent, OpenClaw and Pi with faithful terminal/IDE recreations and one shared model state, plus a "One hub, seven doors" section with a capabilities matrix and synced-conversations demo; the hero copy is shorter and the site now ships the installer fixes below.
 
 ### Fixed
 
