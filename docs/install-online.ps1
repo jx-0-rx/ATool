@@ -26,7 +26,8 @@ function Get-AToolChecksumUrl {
     $repo = $Matches[2]
     try {
       $api = Invoke-WebRequest -Uri "https://api.github.com/repos/$owner/$repo/releases/latest" -UseBasicParsing -TimeoutSec 20 -Headers @{ "User-Agent" = "ATool-online-installer"; "Accept" = "application/vnd.github+json" }
-      $tag = [string](($api.Content | ConvertFrom-Json).tag_name)
+      $apiText = if ($api.Content -is [byte[]]) { [System.Text.Encoding]::UTF8.GetString($api.Content) } else { [string]$api.Content }
+      $tag = [string](($apiText | ConvertFrom-Json).tag_name)
       if ($tag) {
         $asset = Split-Path -Leaf ($ArchiveUrl -replace '\?.*$', '')
         $probe = "https://github.com/$owner/$repo/releases/download/$tag/$asset"
@@ -84,7 +85,8 @@ try {
     }
     if ($checksumUrl) {
       try {
-        $checksumText = (Invoke-WebRequest -Uri $checksumUrl -UseBasicParsing).Content
+        $checksumResponse = Invoke-WebRequest -Uri $checksumUrl -UseBasicParsing
+        $checksumText = if ($checksumResponse.Content -is [byte[]]) { [System.Text.Encoding]::UTF8.GetString($checksumResponse.Content) } else { [string]$checksumResponse.Content }
         $entry = ($checksumText -split "\r?\n" | Where-Object { $_ -match '(?i)\bATool\.zip\s*$' } | Select-Object -First 1)
         $expected = if ($entry) { (($entry -split '\s+')[0]).Trim().ToLowerInvariant() } else { "" }
         if (-not $expected) { throw "Checksum file has no entry for ATool.zip: $checksumUrl" }
