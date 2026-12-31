@@ -97,6 +97,7 @@ import {
   directUpstreamModels,
   listDirectProviderIds,
   resolveDirectConnection,
+  upstreamModelId,
 } from "./gateway/direct-provider.mjs"
 import { closeServer, createGatewayServer, listen } from "./gateway/server.mjs"
 import { parseArgs, usage } from "./gateway/args.mjs"
@@ -278,7 +279,8 @@ function savedDirectSelection(providerId) {
 function chooseDirectModels(providerId, available, options) {
   const prefix = `${providerId}/`
   const requested = uniqueStrings(options.modelsFilter).map((id) => (id.startsWith(prefix) ? id.slice(prefix.length) : id))
-  const pick = (ids) => available.filter((model) => ids.includes(String(model?.id ?? "")))
+  const idOf = (model) => upstreamModelId(model) || String(model?.id ?? "")
+  const pick = (ids) => available.filter((model) => ids.includes(idOf(model)) || ids.includes(String(model?.id ?? "")))
   if (requested.includes("all") || requested.includes("*")) return { models: available, selection: null }
   if (requested.length > 0) {
     const models = pick(requested)
@@ -286,7 +288,7 @@ function chooseDirectModels(providerId, available, options) {
     if (models.length > MAX_ANTIGRAVITY_MODELS) {
       throw new Error(`Antigravity accepts up to ${MAX_ANTIGRAVITY_MODELS} models and ${models.length} are selected.`)
     }
-    return { models, selection: models.map((model) => String(model.id)) }
+    return { models, selection: models.map(idOf) }
   }
   const saved = savedDirectSelection(providerId)
   const models = saved ? pick(saved) : []
@@ -312,7 +314,7 @@ async function runDirectModelsCommand(options) {
         entry.direct = true
         const scoped = { ...options, provider: id, modelsFilter: [] }
         const upstream = await directUpstreamModels(connection, scoped)
-        entry.models = upstream.map((model) => ({ id: String(model.id), name: String(model.name || model.id) }))
+        entry.models = upstream.map((model) => ({ id: upstreamModelId(model), name: String(model.name || upstreamModelId(model)) }))
         const usable = entry.selection?.filter((id) => entry.models.some((model) => model.id === id)) || []
         entry.selection = usable.length > 0 ? usable : null
       } catch (error) {
@@ -341,10 +343,11 @@ function directCatalogModels(providerId, credentials, models, options) {
   const seen = new Set()
   const mapped = []
   for (const model of models) {
-    const modelId = String(model?.id ?? "").trim()
+    const modelId = upstreamModelId(model)
     if (!modelId || seen.has(modelId)) continue
     seen.add(modelId)
-    const antigravity = mapAntigravityModel(providerId, model)
+    const normalized = modelId !== model.id ? { ...model, id: modelId } : model
+    const antigravity = mapAntigravityModel(providerId, normalized)
     mapped.push({ ...antigravity, modelId })
     if (mapped.length >= Math.min(options.maxModels, MAX_ANTIGRAVITY_MODELS)) break
   }
@@ -405,7 +408,6 @@ function writeDirectAntigravityConfig({ credentials, models, selection, options 
   if (!wasManaged || (previousEnv !== undefined && previousEnv !== previousHeadersJson)) {
     directEnvPrevious = previousEnv
   }
-  const envResult = setPersistedUserEnv(DIRECT_HEADER_ENV, headersJson)
   let backup
   if (fs.existsSync(file)) {
     backup = `${file}.atool-${timestamp()}.bak`
@@ -430,6 +432,7 @@ function writeDirectAntigravityConfig({ credentials, models, selection, options 
     },
   }
   writePrivateJson(file, next)
+  const envResult = setPersistedUserEnv(DIRECT_HEADER_ENV, headersJson)
   const directSelection = { ...saved.directSelection }
   if (selection) directSelection[credentials.provider] = selection
   // "all" is stored as "*" so it also overrides the all-provider selection.
@@ -669,20 +672,28 @@ function prepareDirectKeyEnv(providerId, token, saved) {
   const baseName = directApiKeyEnvName(providerId)
   const tokenText = String(token)
   const existingEnvs = isObject(saved.directApiKeyEnvs) ? { ...saved.directApiKeyEnvs } : {}
+  const belongsToBase = (name) =>
+    name === baseName || (name.startsWith(`${baseName}_`) && /^\d+$/.test(name.slice(baseName.length + 1)))
   let envName = ""
   let owned = true
-  // Reuse a variable ATool already manages for this provider.
+  // Reuse a variable ATool already manages for this provider (not another provider's collision).
   for (const name of Object.keys(existingEnvs)) {
-    if (name === baseName || (name.startsWith(`${baseName}_`) && /^\d+$/.test(name.slice(baseName.length + 1)))) {
-      envName = name
-      owned = existingEnvs[name]?.owned !== false
-      break
-    }
+    if (!belongsToBase(name)) continue
+    const info = existingEnvs[name]
+    if (info && typeof info.provider === "string" && info.provider !== providerId) continue
+    envName = name
+    owned = info?.owned !== false
+    break
   }
   if (!envName) {
     const candidates = [baseName]
     for (let suffix = 2; suffix <= 20; suffix += 1) candidates.push(`${baseName}_${suffix}`)
     for (const candidate of candidates) {
+      const managedByOther =
+        existingEnvs[candidate] &&
+        typeof existingEnvs[candidate].provider === "string" &&
+        existingEnvs[candidate].provider !== providerId
+      if (managedByOther) continue
       const current = readPersistedUserEnv(candidate)
       if (current === undefined || current === null || current === "") {
         envName = candidate
@@ -702,6 +713,7 @@ function prepareDirectKeyEnv(providerId, token, saved) {
         envState: isObject(saved.directApiKeyEnvs) ? existingEnvs : undefined,
         keyHash: keyFingerprint(token),
         useEnv: false,
+        created: false,
       }
     }
   }
@@ -717,16 +729,17 @@ function prepareDirectKeyEnv(providerId, token, saved) {
   } else {
     result = setPersistedUserEnv(envName, tokenText)
   }
-  if (!result.ok && !result.skipped) {
+  if (!result.ok) {
     return {
       envName,
       envResult: result,
       envState: isObject(saved.directApiKeyEnvs) ? existingEnvs : undefined,
       keyHash: keyFingerprint(token),
       useEnv: false,
+      created: false,
     }
   }
-  existingEnvs[envName] = { owned }
+  existingEnvs[envName] = { owned, provider: providerId }
   try {
     process.env[envName] = tokenText
   } catch {}
@@ -736,7 +749,18 @@ function prepareDirectKeyEnv(providerId, token, saved) {
     envState: existingEnvs,
     keyHash: keyFingerprint(token),
     useEnv: true,
+    created: owned && !alreadyStored && !result.skipped,
   }
+}
+
+function rollbackDirectKeyEnv(keyEnv) {
+  if (!keyEnv?.created || !keyEnv.envName) return
+  try {
+    removePersistedUserEnv(keyEnv.envName)
+  } catch {}
+  try {
+    delete process.env[keyEnv.envName]
+  } catch {}
 }
 
 function cleanupDirectKeyEnvs(nextState) {
@@ -946,17 +970,23 @@ async function configureDirectAgentConnector(app, options, { announce = true } =
   const baseURL = directOpenAiV1BaseUrl(credentials)
   const keyEnv = prepareDirectKeyEnv(providerId, credentials.token, saved)
   const previousInfo = saved[connector.stateKey]
-  const result = connector.configure({
-    models,
-    defaultModel,
-    baseURL,
-    token: credentials.token,
-    tokenEnv: keyEnv.useEnv ? keyEnv.envName : undefined,
-    headers,
-    delegate: delegateOptionFor(options, app),
-    previousInfo,
-    env: process.env,
-  })
+  let result
+  try {
+    result = connector.configure({
+      models,
+      defaultModel,
+      baseURL,
+      token: credentials.token,
+      tokenEnv: keyEnv.useEnv ? keyEnv.envName : undefined,
+      headers,
+      delegate: delegateOptionFor(options, app),
+      previousInfo,
+      env: process.env,
+    })
+  } catch (error) {
+    rollbackDirectKeyEnv(keyEnv)
+    throw error
+  }
   const nextState = {
     ...readGatewayState(),
     directAgentSessions: sessions,
@@ -1057,18 +1087,24 @@ async function configureHybridAgentConnector(app, options, { announce = true } =
   const gatewayBaseURL = `${gatewayBaseUrl(host, port)}/v1`
   const keyEnv = prepareDirectKeyEnv(providerId, credentials.token, saved)
   const previousInfo = saved[connector.stateKey]
-  const result = connector.configure({
-    models: directPick.models,
-    defaultModel: directPick.defaultModel,
-    baseURL,
-    token: credentials.token,
-    tokenEnv: keyEnv.useEnv ? keyEnv.envName : undefined,
-    headers,
-    gateway: { models: gatewayPick.models, baseURL: gatewayBaseURL, token },
-    delegate: delegateOptionFor(options, app),
-    previousInfo,
-    env: process.env,
-  })
+  let result
+  try {
+    result = connector.configure({
+      models: directPick.models,
+      defaultModel: directPick.defaultModel,
+      baseURL,
+      token: credentials.token,
+      tokenEnv: keyEnv.useEnv ? keyEnv.envName : undefined,
+      headers,
+      gateway: { models: gatewayPick.models, baseURL: gatewayBaseURL, token },
+      delegate: delegateOptionFor(options, app),
+      previousInfo,
+      env: process.env,
+    })
+  } catch (error) {
+    rollbackDirectKeyEnv(keyEnv)
+    throw error
+  }
   const nextState = {
     ...readGatewayState(),
     token,
@@ -1154,8 +1190,8 @@ async function refreshAgentConnector(app, options) {
     ...options,
     provider: oldInfo.provider || options.provider,
     agentModel: options.agentModel || oldInfo.model || "",
-    delegate: Boolean(oldInfo.delegated),
-    noDelegate: false,
+    delegate: options.delegate || (!options.noDelegate && Boolean(oldInfo.delegated)),
+    noDelegate: Boolean(options.noDelegate),
   }
   if (oldInfo.hybrid) await configureHybridAgentConnector(app, refreshOptions, { announce: false })
   else if (oldInfo.direct) await configureDirectAgentConnector(app, refreshOptions, { announce: false })

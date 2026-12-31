@@ -202,18 +202,23 @@ function writeJsonPrivate(file, value, { eol = "\n", bom = "", trailingNewline =
 
 function backUpFile(file) {
   if (!fs.existsSync(file)) return null
-  const backup = `${file}.atool-${timestamp()}.bak`
-  try {
-    fs.copyFileSync(file, backup)
-    if (process.platform !== "win32") {
-      try {
-        fs.chmodSync(backup, 0o600)
-      } catch {}
+  const base = `${file}.atool-${timestamp()}`
+  for (let n = 0; n < 1000; n += 1) {
+    const backup = n === 0 ? `${base}.bak` : `${base}-${n}.bak`
+    try {
+      fs.copyFileSync(file, backup, fs.constants.COPYFILE_EXCL)
+      if (process.platform !== "win32") {
+        try {
+          fs.chmodSync(backup, 0o600)
+        } catch {}
+      }
+      return backup
+    } catch (error) {
+      if (error && error.code === "EEXIST") continue
+      return null
     }
-    return backup
-  } catch {
-    return null
   }
+  return null
 }
 
 function readJsonDocument(file, { missing = {} } = {}) {
@@ -1214,6 +1219,16 @@ export function configurePi({
   const modelsConfig = modelsDocument.value
   const settings = settingsDocument.value
   const prior = isPlainObject(previousInfo?.snapshot) ? previousInfo.snapshot : null
+  // Validate the MCP file before writing models/settings: a malformed mcp.json must not
+  // leave the other two files overwritten without a saved restore baseline.
+  const delegationTarget =
+    delegate && typeof delegate === "object" ? mcpFile : isPlainObject(prior?.mcp) ? prior.mcp.file || mcpFile : null
+  if (delegationTarget && fs.existsSync(delegationTarget)) {
+    const mcpDocument = readJsonDocument(delegationTarget, { missing: { mcpServers: {} } })
+    if (mcpDocument.value.mcpServers !== undefined && !isPlainObject(mcpDocument.value.mcpServers)) {
+      throw new Error(`Expected "mcpServers" to be an object in ${delegationTarget}`)
+    }
+  }
   let snapshot
   if (prior) {
     snapshot = {

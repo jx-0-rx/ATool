@@ -307,7 +307,14 @@ export function readLocalProviderConfig(env = process.env) {
 }
 
 function isTemplateValue(value) {
-  return typeof value === "string" && (/^\{(?:env|ENV):[^}]+\}$/.test(value.trim()) || /^\$\{[^}]+\}$/.test(value.trim()) || value === "***" || value === "")
+  if (typeof value !== "string") return false
+  const trimmed = value.trim()
+  if (trimmed === "***" || trimmed === "") return true
+  if (/^\{(?:env|ENV):[^}]+\}$/.test(trimmed) || /^\$\{[^}]+\}$/.test(trimmed)) return true
+  // Mixed forms like "Bearer {env:KEY}" or "Token ${KEY}" are safe to keep (only a scheme + templates).
+  return /^(?:(?:Bearer|Basic|Token|Bot)\s+)?(?:\{(?:env|ENV):[^}]+\}|\$\{[^}]+\})(?:\s+(?:\{(?:env|ENV):[^}]+\}|\$\{[^}]+\}))*$/i.test(
+    trimmed,
+  )
 }
 
 function sanitizeForSnapshot(value, key = "") {

@@ -247,14 +247,19 @@ export async function answerWithChosenModel(input) {
   if (!asked && !choice?.model) return {}
   try {
     // Antigravity can wake up without a new message, for example when a command ends.
-    // The transcript can also be a moment behind.
+    // The transcript can also be a moment behind: wait for the message, and if it never
+    // shows up, treat this as the new turn instead of mistaking the previous reply for it.
     let turns = []
-    for (let tries = 0; tries < 10; tries += 1) {
+    let matched = false
+    for (let tries = 0; tries < 20; tries += 1) {
       turns = await (input.transcriptPath ? readAntigravityTranscript(input.transcriptPath) : readers.antigravity.read(id).then((conversation) => conversation.turns)).catch(() => [])
-      if (turns.length && oneLine(turns.at(-1).user, 60) === oneLine(input.lastUserInput, 60)) break
-      await sleep(100)
+      if (turns.length && oneLine(turns.at(-1).user, 60) === oneLine(input.lastUserInput, 60)) {
+        matched = true
+        break
+      }
+      await sleep(150)
     }
-    const turn = turns.at(-1)
+    const turn = matched ? turns.at(-1) : undefined
     if (turn && (turn.id === choice?.handled || turn.from)) return asked ? { terminationBehavior: "terminate" } : {}
     const save = (changes) => writeJson(file, (choice = { ...choice, ...changes, handled: turn?.id }))
 

@@ -90,7 +90,14 @@ function withAttachments(content, attachments) {
   for (const item of Array.isArray(attachments) ? attachments : []) {
     try {
       if (!item.file_path || fs.statSync(item.file_path).size > MAX_FILE_BYTES) throw new Error("not readable")
-      parts.push({ type: "image", source: { type: "base64", media_type: item.media_type || "image/png", data: fs.readFileSync(item.file_path).toString("base64") } })
+      const mime = String(item.media_type || "").trim() || (item.type === "document" ? "application/pdf" : "image/png")
+      const data = fs.readFileSync(item.file_path).toString("base64")
+      if (mime.toLowerCase().startsWith("image/")) {
+        parts.push({ type: "image", source: { type: "base64", media_type: mime, data } })
+      } else {
+        // Text/PDF/other files must not become ACP image blocks (they require an image/* MIME type).
+        parts.push({ type: "document", source: { type: "base64", media_type: mime, data } })
+      }
     } catch {
       parts.push({ type: "text", text: `[The user attached ${item.type === "document" ? "a document" : "an image"} that Claude Code does not pass on. Ask for its path if you need it.]` })
     }

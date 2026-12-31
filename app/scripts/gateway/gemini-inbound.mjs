@@ -413,7 +413,11 @@ async function relayNativeGeminiRequest(req, res, body, { entry, stream, altSse 
       signal: controller.signal,
     })
   } catch (error) {
-    if (controller.signal.aborted) return true
+    if (controller.signal.aborted) {
+      if (res.destroyed || res.writableEnded) return true
+      sendGeminiError(res, 504, `Upstream ${entry.providerLabel || entry.providerId} did not respond in time.`)
+      return true
+    }
     sendGeminiError(res, 502, `Could not reach ${entry.providerLabel || entry.providerId}: ${error instanceof Error ? error.message : String(error)}`)
     return true
   } finally {

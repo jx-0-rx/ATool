@@ -309,7 +309,31 @@ assert.ok(claudeMod && fs.existsSync(claudeMod), "Claude Code mod points at the 
 
   // Uninstall removes the app, provider and companion plugin but keeps unrelated config.
   fs.writeFileSync(introMarker, '{"version":1,"shown":true,"shownVersion":"0.5.2"}\n', "utf8")
+  // Leftovers that older uninstalls kept: state files/caches, backups, and the CODEX_CLI_PATH snapshot.
+  const staleStateFiles = ["antigravity-model-catalog.json", "atool-codex-cli.json", "atool-opencode-gateway.log"]
+  for (const name of staleStateFiles) fs.writeFileSync(path.join(configDir, name), "{}\n", "utf8")
+  const staleConfigBackup = path.join(configDir, "opencode.json.atool-20250101-000000.bak")
+  fs.writeFileSync(staleConfigBackup, "{}\n", "utf8")
+  const staleBackupDir = path.join(configDir, "antigravity-local-backups")
+  fs.mkdirSync(staleBackupDir, { recursive: true })
+  fs.writeFileSync(path.join(staleBackupDir, "old.txt"), "old", "utf8")
+  const codexConfigToml = path.join(fakeHome, ".codex", "config.toml")
+  fs.mkdirSync(path.dirname(codexConfigToml), { recursive: true })
+  fs.writeFileSync(
+    codexConfigToml,
+    `model = "keep-me"\n[mcp_servers.node_repl.env]\nCODEX_CLI_PATH = '${path.join(configDir, "atool-codex-app", "codex.exe")}'\n`,
+    "utf8",
+  )
+  const codexAtoolBackup = path.join(fakeHome, ".codex", "config.toml.atool-20250101-000000.bak")
+  fs.writeFileSync(codexAtoolBackup, "old backup", "utf8")
   const uninstall = run(["uninstall", "--config-dir", configDir, "--no-reload"])
+  for (const name of staleStateFiles) assert.ok(!fs.existsSync(path.join(configDir, name)), `uninstall removes ${name}`)
+  assert.ok(!fs.existsSync(staleConfigBackup), "uninstall removes ATool config backups")
+  assert.ok(!fs.existsSync(staleBackupDir), "uninstall removes old install backups/caches")
+  assert.ok(!fs.existsSync(codexAtoolBackup), "uninstall removes ATool connector backup files")
+  const cleanedCodexToml = fs.readFileSync(codexConfigToml, "utf8")
+  assert.match(cleanedCodexToml, /keep-me/, "uninstall keeps the rest of Codex's config.toml")
+  assert.ok(!cleanedCodexToml.includes("CODEX_CLI_PATH"), "uninstall removes the CODEX_CLI_PATH snapshot from Codex's config.toml")
   assert.match(uninstall.stdout, /OpenCode Codex provider removed/, "uninstall reports the OpenCode Codex provider cleanup")
   assert.ok(fs.existsSync(introMarker) && fs.readFileSync(introMarker, "utf8").includes("0.5.2"), "uninstall keeps the intro marker so reinstalling does not show the intro again")
   const cleaned = JSON.parse(fs.readFileSync(configPath, "utf8"))

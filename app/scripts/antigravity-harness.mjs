@@ -396,16 +396,17 @@ const AGY_AGENT = {
     })
   },
   notFound: (env) => `Antigravity CLI (${resolveAgyBinary(env)}) was not found. Install it and sign in with "agy".`,
-  async prepare(runtime, session, { mode }) {
-    if (session.lastMode === mode) return
-    const change = { sessionId: session.acpSessionId, modeId: mode }
-    try {
-      await runtime.request("session/set_mode", change, { timeoutMs: 10_000 })
-    } catch (error) {
-      // Editing when read-only was asked for would be worse than failing.
-      if (mode === "plan") throw error
-    }
-    session.lastMode = mode
+  async prepare(runtime, session, { mode, fullAccess }) {
+    // "default" is the calling harness's asking mode; agy only knows plan/accept-edits/auto.
+    const base = resolveAntigravityAcpMode(mode === "default" || !mode ? undefined : mode, runtime.env)
+    const requested = fullAccess && base !== "plan" ? "auto" : base
+    if (session.lastMode === requested) return
+    await runtime.request(
+      "session/set_mode",
+      { sessionId: session.acpSessionId, modeId: requested },
+      { timeoutMs: 10_000 },
+    )
+    session.lastMode = requested
   },
 }
 

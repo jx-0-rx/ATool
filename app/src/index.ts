@@ -1000,7 +1000,7 @@ export default Plugin.define({
     if (ctx.tool && typeof (ctx.tool as any).hook === "function") {
       try {
         await (ctx.tool as any).hook("execute.before", (event: any) => {
-          if (gatewayBridge.has(String(event?.sessionID || ""))) {
+          if (gatewayBridge.has(String(event?.sessionID || "")) || gatewayBridge.isGatewaySession(String(event?.sessionID || ""))) {
             throw new Error("ATool gateway tool execution is delegated back to the calling harness.")
           }
         })

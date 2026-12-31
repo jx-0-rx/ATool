@@ -404,7 +404,16 @@ function createGatewayServer({ token, options, catalog, loadCatalog }) {
             signal: controller.signal,
           })
         } catch (error) {
-          if (controller.signal.aborted) return
+          if (controller.signal.aborted) {
+            if (res.destroyed || res.writableEnded) return
+            sendJson(res, 504, {
+              error: {
+                message: `Upstream ${entry.providerLabel || entry.providerId} did not respond in time.`,
+                type: "upstream_timeout",
+              },
+            })
+            return
+          }
           sendJson(res, 502, {
             error: {
               message: `Could not reach ${entry.providerLabel || entry.providerId} upstream: ${

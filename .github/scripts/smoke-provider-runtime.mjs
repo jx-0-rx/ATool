@@ -10,6 +10,48 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", ".
 const contract = await import(pathToFileURL(path.join(ROOT, "app", "scripts", "provider-runtime", "contract.mjs")).href)
 const antigravityDirect = await import(pathToFileURL(path.join(ROOT, "app", "scripts", "provider-runtime", "antigravity-direct.mjs")).href)
 const descriptors = await import(pathToFileURL(path.join(ROOT, "app", "scripts", "gateway", "descriptors.mjs")).href)
+const directProvider = await import(pathToFileURL(path.join(ROOT, "app", "scripts", "gateway", "direct-provider.mjs")).href)
+const localProviders = await import(pathToFileURL(path.join(ROOT, "app", "scripts", "gateway", "local-providers.mjs")).href)
+
+// Direct provider model IDs use the upstream name and base URLs keep their version path.
+assert.equal(directProvider.upstreamModelId({ id: "coder", modelID: "upstream-coder" }), "upstream-coder")
+assert.equal(directProvider.upstreamModelId({ id: "only-id" }), "only-id")
+for (const [input, expected] of [
+  ["https://api.example.com", "https://api.example.com/v1"],
+  ["https://api.example.com/", "https://api.example.com/v1"],
+  ["https://opencode.ai/inference/go/openai/v1", "https://opencode.ai/inference/go/openai/v1"],
+  ["https://open.bigmodel.cn/api/paas/v4", "https://open.bigmodel.cn/api/paas/v4"],
+  ["https://generativelanguage.googleapis.com/v1beta/openai", "https://generativelanguage.googleapis.com/v1beta/openai"],
+  ["https://api.example.com/v1/chat/completions", "https://api.example.com/v1"],
+  ["https://x.test/inference/openai/v1/responses", "https://x.test/inference/openai/v1"],
+]) {
+  assert.equal(directProvider.directOpenAiV1BaseUrl({ baseURL: input }), expected, `direct V1 base for ${input}`)
+}
+
+// Catalog snapshots keep template auth headers (including mixed "Bearer {env:KEY}") but never literals.
+const snapshotFile = path.join(ROOT, ".tmp-snapshot-test.json")
+try {
+  fs.rmSync(snapshotFile, { force: true })
+  localProviders.writeCatalogSnapshot(
+    {
+      providers: [
+        { id: "templated", headers: { Authorization: "Bearer {env:SECRET_KEY}", "x-api-key": "${OTHER_KEY}" } },
+        { id: "literal", headers: { Authorization: "Bearer sk-live-secret", "x-api-key": "plain-secret" } },
+      ],
+      models: [],
+      configDocs: [],
+    },
+    { ATOOL_OPENCODE_GATEWAY_CATALOG: snapshotFile },
+  )
+  const snap = JSON.parse(fs.readFileSync(snapshotFile, "utf8"))
+  assert.equal(snap.providers[0].headers.Authorization, "Bearer {env:SECRET_KEY}")
+  assert.equal(snap.providers[0].headers["x-api-key"], "${OTHER_KEY}")
+  assert.equal(snap.providers[1].headers.Authorization, undefined)
+  assert.equal(snap.providers[1].headers["x-api-key"], undefined)
+  assert.equal(fs.readFileSync(snapshotFile, "utf8").includes("sk-live-secret"), false)
+} finally {
+  fs.rmSync(snapshotFile, { force: true })
+}
 
 // ---- contract ----
 const caps = contract.createCapabilities({ tools: true, images: true })

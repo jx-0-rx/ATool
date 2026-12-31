@@ -34,17 +34,38 @@ export function directApiKeyEnvName(providerId) {
   return `ATOOL_${id.replace(/[^a-z0-9]+/g, "_").toUpperCase()}_API_KEY`
 }
 
+/** The model name the upstream endpoint expects. OpenCode catalog `id` may be a display key. */
+export function upstreamModelId(model) {
+  return String(model?.modelID || model?.id || "").trim()
+}
+
+function stripChatEndpoint(baseURL) {
+  return String(baseURL || "")
+    .replace(/\/+$/, "")
+    .replace(/\/(chat\/completions|responses)$/i, "")
+}
+
+function openAiV1UrlFromBase(baseURL) {
+  const base = stripChatEndpoint(baseURL)
+  if (!base) return ""
+  // Already versioned (/v1, /v4, /v1beta...), an OpenAI-compatible subpath
+  // (.../v1beta/openai, .../go/openai) or a multi-segment /v1/<vendor> path.
+  if (/\/v\d+(?:[a-z0-9._-]*)?$/i.test(base)) return base
+  if (/\/openai$/i.test(base)) return base
+  if (/\/v1\/[^/]+$/i.test(base)) return base
+  return `${base}/v1`
+}
+
 export function directOpenAiBaseUrl(credentials) {
   if (credentials?.endpoints?.openaiBaseUrl) return credentials.endpoints.openaiBaseUrl
-  const base = String(credentials?.baseURL || "").replace(/\/+$/, "")
-  return base.replace(/\/v1beta$/i, "").replace(/\/v1$/i, "")
+  return stripChatEndpoint(credentials?.baseURL)
+    .replace(/\/v1beta$/i, "")
+    .replace(/\/v1$/i, "")
 }
 
 export function directOpenAiV1BaseUrl(credentials) {
   if (credentials?.endpoints?.openaiV1Url) return credentials.endpoints.openaiV1Url
-  const raw = String(credentials?.baseURL || "").replace(/\/+$/, "")
-  if (/\/v1\/[^/]+$/i.test(raw)) return raw
-  return `${directOpenAiBaseUrl(credentials)}/v1`
+  return openAiV1UrlFromBase(credentials?.baseURL)
 }
 
 export function directAnthropicBaseUrl(credentials) {
@@ -77,11 +98,11 @@ function endpointError(providerId, destination, protocol, descriptor) {
 
 function decorateConnection(connection) {
   const endpoints = {}
-  const rawBase = String(connection.baseURL || "").replace(/\/+$/, "")
+  const rawBase = stripChatEndpoint(connection.baseURL)
   if (connection.protocol === "openai-chat") {
     endpoints.openaiBaseUrl = rawBase.replace(/\/v1beta$/i, "").replace(/\/v1$/i, "")
-    // Preserve provider paths that already embed `/v1/...` (e.g. DeepInfra `/v1/openai`).
-    endpoints.openaiV1Url = /\/v1\/[^/]+$/i.test(rawBase) ? rawBase : `${endpoints.openaiBaseUrl}/v1`
+    // Preserve provider paths that already embed `/v1/...` (e.g. DeepInfra `/v1/openai`) or another version.
+    endpoints.openaiV1Url = openAiV1UrlFromBase(rawBase)
     if (PROVIDER_DEFAULTS[connection.provider]) {
       const base = endpoints.openaiBaseUrl
       if (/\/openai$/i.test(base)) endpoints.anthropicBaseUrl = base.replace(/\/openai$/i, "/anthropic")
@@ -106,6 +127,11 @@ export async function resolveDirectConnection(providerId, destination, options =
   }
   if (PROVIDER_DEFAULTS[id]) {
     const credentials = await resolveProviderCredentials(id)
+    if (credentials.credentialType === "oauth") {
+      throw new Error(
+        `Provider '${id}' is signed in to OpenCode with an OAuth session whose access token expires; direct native mode would copy that token statically and stop working when it expires. Use the local gateway (or --hybrid) instead, or set an API key in ATOOL_OPENCODE_GATEWAY_API_KEY.`,
+      )
+    }
     const descriptor = describeProvider(id)
     if (!descriptor.direct?.[destination]) {
       throw new Error(endpointError(id, destination, credentials.protocol || "openai-chat", descriptor))
@@ -205,6 +231,11 @@ export async function resolveDirectConnection(providerId, destination, options =
       `Provider '${id}' has no static endpoint/key OpenCode can share (missing key, unresolved env template, or refreshed OAuth); use the local gateway.`,
     )
   }
+  if (route.protocol === "openai-chat" && route.authType && route.authType !== "bearer") {
+    throw new Error(
+      `Provider '${id}' uses '${route.authType}' authentication, which the direct connectors cannot send (they send the key as Bearer). Use the local gateway instead.`,
+    )
+  }
   const baseURL = String(route.baseURL || "").replace(/\/+$/, "")
   if (!baseURL) throw new Error(`Provider '${id}' has no baseURL configured for direct native mode.`)
   const descriptor = describeProvider(id, {
@@ -215,6 +246,15 @@ export async function resolveDirectConnection(providerId, destination, options =
   if (!descriptor.direct?.[destination]) {
     throw new Error(endpointError(id, destination, route.protocol, descriptor))
   }
+  // Only expose models that resolve through the same protocol as the probe; a mixed provider
+  // may have some models on a different route the direct destination cannot use.
+  const compatibleModels = rawModels.filter((model) => {
+    try {
+      return detectProviderProtocol(id, providerConfig || {}, configProvider, model).protocol === protocolInfo.protocol
+    } catch {
+      return false
+    }
+  })
   return decorateConnection({
     provider: id,
     label: providerConfig?.name || configProvider?.name || descriptor.label || id,
@@ -224,7 +264,7 @@ export async function resolveDirectConnection(providerId, destination, options =
     headers: isObject(route.headers) ? route.headers : {},
     body: isObject(route.body) ? route.body : {},
     source: "opencode-catalog",
-    models: rawModels,
+    models: compatibleModels.length > 0 ? compatibleModels : rawModels,
     generic: true,
     descriptor,
   })

@@ -265,6 +265,15 @@ export function disconnectCodexApp(env = process.env) {
   try {
     fs.rmSync(codexAppDir(env), { recursive: true, force: true })
   } catch {}
+  if (fs.existsSync(codexAppDir(env))) {
+    // The running app still holds its launcher open: delete the folder once it closes.
+    try {
+      const script =
+        "const fs=require('node:fs');const d=process.argv[1];let n=0;const t=setInterval(()=>{try{fs.rmSync(d,{recursive:true,force:true})}catch{}if(!fs.existsSync(d)||++n>1800){clearInterval(t)}},500);"
+      const child = spawn(process.execPath, ["-e", script, codexAppDir(env)], { detached: true, stdio: "ignore", windowsHide: true })
+      child.unref()
+    } catch {}
+  }
   return { changed }
 }
 

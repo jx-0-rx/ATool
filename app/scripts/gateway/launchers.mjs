@@ -29,7 +29,7 @@ import {
   MAX_ANTIGRAVITY_MODELS,
   PREFERRED_DEFAULT_MODEL,
 } from "./constants.mjs"
-import { directOpenAiBaseUrl, directOpenAiV1BaseUrl, directUpstreamModels, resolveDirectConnection } from "./direct-provider.mjs"
+import { directOpenAiBaseUrl, directOpenAiV1BaseUrl, directUpstreamModels, resolveDirectConnection, upstreamModelId } from "./direct-provider.mjs"
 import { listenOnSafePort } from "../opencode-gateway-adapters.mjs"
 import { claudeSettingsFile } from "./persisted-env.mjs"
 import { mapAntigravityModel } from "./providers.mjs"
@@ -68,7 +68,7 @@ export function directAgyEnv({ credentials, models }) {
   env.AGY_LLM_GATEWAY_URL = directOpenAiBaseUrl(credentials)
   env.AGY_LLM_GATEWAY_API_KEY = credentials.token
   env.AGY_LLM_GATEWAY_WIRE_PROTOCOL = "openai"
-  env.AGY_LLM_GATEWAY_MODELS = models.slice(0, MAX_ANTIGRAVITY_MODELS).map((model) => String(model.id)).join(",")
+  env.AGY_LLM_GATEWAY_MODELS = models.slice(0, MAX_ANTIGRAVITY_MODELS).map(upstreamModelId).join(",")
   env[DIRECT_HEADER_ENV] = JSON.stringify(directHeaderMap(credentials, sessionId))
   return env
 }
@@ -141,8 +141,9 @@ export async function writeDirectCodexProfile(options) {
   if (models.length === 0) throw new Error(`OpenCode provider '${providerId}' returned no supported chat models.`)
   // The remote endpoint takes OpenCode's own model IDs, without a provider prefix.
   const catalog = models.map((model) => {
-    const id = String(model.id)
-    return { id: `${providerId}/${id}`, upstreamId: id, providerId, antigravity: { ...mapAntigravityModel(providerId, model), modelId: id } }
+    const id = upstreamModelId(model)
+    const normalized = id !== model.id ? { ...model, id } : model
+    return { id: `${providerId}/${id}`, upstreamId: id, providerId, antigravity: { ...mapAntigravityModel(providerId, normalized), modelId: id } }
   })
   const result = writeCodexProfile({
     token: credentials.token,

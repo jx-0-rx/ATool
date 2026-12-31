@@ -488,7 +488,16 @@ async function relayNativeResponsesRequest(req, res, body, entry) {
       signal: controller.signal,
     })
   } catch (error) {
-    if (controller.signal.aborted) return true
+    if (controller.signal.aborted) {
+      if (res.destroyed || res.writableEnded) return true
+      sendJson(res, 504, {
+        error: {
+          type: "api_error",
+          message: `Upstream ${entry.providerLabel || entry.providerId} did not respond in time.`,
+        },
+      })
+      return true
+    }
     sendJson(res, 502, {
       error: {
         type: "api_error",

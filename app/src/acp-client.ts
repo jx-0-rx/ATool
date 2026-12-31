@@ -245,8 +245,8 @@ export function createAcpClientSurface(options: AcpClientSurfaceOptions): AcpCli
     const state = terminals.get(id)
     if (!state) throw new Error(`Unknown terminal: ${id || "(missing)"}`)
     const callerSession = String(params.sessionId ?? "")
-    if (callerSession && state.sessionId && callerSession !== state.sessionId) {
-      throw new Error(`Terminal ${id} does not belong to ACP session ${callerSession}`)
+    if (state.sessionId && callerSession !== state.sessionId) {
+      throw new Error(`Terminal ${id} does not belong to ACP session ${callerSession || "(missing)"}`)
     }
     return state
   }

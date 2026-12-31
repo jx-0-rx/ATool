@@ -1,8 +1,9 @@
 // Claude Code direct/gateway settings & modelPicker management.
 
 import crypto from "node:crypto"
+import fs from "node:fs"
 import { CLAUDE_DIRECT_ENV_KEYS, PREFERRED_DEFAULT_MODEL } from "./constants.mjs"
-import { directAnthropicBaseUrl } from "./direct-provider.mjs"
+import { directAnthropicBaseUrl, upstreamModelId } from "./direct-provider.mjs"
 import { isTextOnlyBridge } from "./catalog.mjs"
 import { claudeSettingsFile, readJsonFileSafe } from "./persisted-env.mjs"
 import {
@@ -67,7 +68,7 @@ export function gatewayClaudeModelPicker(entries) {
 export function directClaudeModelPicker(models) {
   return buildClaudeModelPicker(
     models.map((model) => {
-      const id = String(model?.id ?? "").trim()
+      const id = upstreamModelId(model)
       const label = typeof model?.name === "string" && model.name.trim() ? model.name.trim() : id
       return { model: id, label }
     }),
@@ -76,7 +77,7 @@ export function directClaudeModelPicker(models) {
 
 export function writeDirectClaudeSettings({ credentials, models, options }) {
   const anthropicUrl = directAnthropicBaseUrl(credentials)
-  const modelIds = models.map((model) => String(model?.id ?? "").trim()).filter(Boolean)
+  const modelIds = models.map(upstreamModelId).filter(Boolean)
   if (modelIds.length === 0) throw new Error("No OpenCode chat models were found to configure for Claude Code.")
   const requested = String(options.directModel || "").trim()
   if (requested && !modelIds.includes(requested)) {
@@ -155,6 +156,7 @@ export function writeDirectClaudeSettings({ credentials, models, options }) {
       baseURL: anthropicUrl,
       model: defaultModel,
       envKeys: [...CLAUDE_DIRECT_ENV_KEYS],
+      existed: exists,
       previous,
       previousModelPicker,
       appliedAt: new Date().toISOString(),
@@ -250,6 +252,7 @@ export function writeClaudeGatewaySettings({ host, port, token, catalog, options
       baseURL,
       model: defaultModel,
       envKeys: [...CLAUDE_DIRECT_ENV_KEYS],
+      existed: exists,
       previous,
       previousModelPicker,
       appliedAt: new Date().toISOString(),
@@ -290,14 +293,16 @@ export function removeDirectClaudeSettings() {
   if (info || oursWithoutState) {
     const previous = info?.previous && typeof info.previous === "object" ? info.previous : {}
     for (const key of keys) {
-      if (!Object.prototype.hasOwnProperty.call(env, key)) continue
-      if (info && Object.prototype.hasOwnProperty.call(previous, key)) {
-        if (previous[key] === null) delete env[key]
-        else env[key] = previous[key]
-      } else {
-        delete env[key]
+      const present = Object.prototype.hasOwnProperty.call(env, key)
+      const hadPrevious = Object.prototype.hasOwnProperty.call(previous, key)
+      if (present) {
+        if (hadPrevious && previous[key] !== null) env[key] = previous[key]
+        else delete env[key]
+        envChanged = true
+      } else if (hadPrevious && previous[key] !== null) {
+        env[key] = previous[key]
+        envChanged = true
       }
-      envChanged = true
     }
   }
   const next = { ...settings }
@@ -329,7 +334,12 @@ export function removeDirectClaudeSettings() {
         backup = undefined
       }
     }
-    writePrivateJson(file, next)
+    if (info && info.existed === false && Object.keys(next).length === 0) {
+      // ATool created this file and nothing is left in it.
+      fs.rmSync(file, { force: true })
+    } else {
+      writePrivateJson(file, next)
+    }
   }
   if (info) {
     const nextState = { ...saved }

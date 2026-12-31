@@ -214,16 +214,25 @@ export async function setupInProcessProviders(ctx: any): Promise<InProcessProvid
     })
   }
 
+  // Only intercept providers this plugin actually registered: an explicit user provider
+  // with the same id (for example their own loopback server) must keep working untouched.
+  let codexActive = false
+  let chatGptActive = false
+  const oldAtoolGatewayProvider = (existing: any, discoveryPath: string) =>
+    existing?.package === "@opencode/ai/providers/openai-compatible" &&
+    /^http:\/\/(127\.0\.0\.1|localhost):\d+/i.test(String(existing?.settings?.baseURL ?? "")) &&
+    existing?.discovery?.path === discoveryPath
+
   const disposeProviderTransform = await ctx.provider.transform((editor: any) => {
     if (codexEntries.length > 0) {
       const existing = typeof editor.get === "function" ? editor.get(CODEX_INPROCESS_PROVIDER_ID) : undefined
-      // Respect an explicit user-configured non-ATool provider, while seamlessly
-      // replacing an older ATool localhost-gateway Codex provider with in-process stdio.
-      const existingBaseUrl = String(existing?.settings?.baseURL ?? "")
-      const isOldAtoolGateway =
-        existing?.package === "@opencode/ai/providers/openai-compatible" &&
-        /^http:\/\/(127\.0\.0\.1|localhost):\d+/i.test(existingBaseUrl)
-      if (!existing || existing.package === CODEX_INPROCESS_PACKAGE || isOldAtoolGateway) {
+      // Respect an explicit user-configured provider, while replacing ATool's own older
+      // localhost-gateway Codex provider (identified by its discovery path) with in-process stdio.
+      if (
+        !existing ||
+        existing.package === CODEX_INPROCESS_PACKAGE ||
+        oldAtoolGatewayProvider(existing, "/v1/codex-models")
+      ) {
         editor.remove(CODEX_INPROCESS_PROVIDER_ID)
         editor.add({
           info: {
@@ -238,15 +247,18 @@ export async function setupInProcessProviders(ctx: any): Promise<InProcessProvid
             entries: codexEntries,
           }),
         })
+        codexActive = true
+      } else {
+        codexActive = false
       }
     }
     if (chatGptEntries.length > 0) {
       const existing = typeof editor.get === "function" ? editor.get(CHATGPT_INPROCESS_PROVIDER_ID) : undefined
-      const existingBaseUrl = String(existing?.settings?.baseURL ?? "")
-      const isOldAtoolGateway =
-        existing?.package === "@opencode/ai/providers/openai-compatible" &&
-        /^http:\/\/(127\.0\.0\.1|localhost):\d+/i.test(existingBaseUrl)
-      if (!existing || existing.package === CHATGPT_INPROCESS_PACKAGE || isOldAtoolGateway) {
+      if (
+        !existing ||
+        existing.package === CHATGPT_INPROCESS_PACKAGE ||
+        oldAtoolGatewayProvider(existing, "/v1/chatgpt-models")
+      ) {
         editor.remove(CHATGPT_INPROCESS_PROVIDER_ID)
         editor.add({
           info: {
@@ -261,6 +273,9 @@ export async function setupInProcessProviders(ctx: any): Promise<InProcessProvid
             entries: chatGptEntries,
           }),
         })
+        chatGptActive = true
+      } else {
+        chatGptActive = false
       }
     }
   })
@@ -268,10 +283,11 @@ export async function setupInProcessProviders(ctx: any): Promise<InProcessProvid
   const disposeHooks: Array<() => Promise<void> | void> = []
   pushDisposer(disposeHooks, disposeProviderTransform)
 
-  const registerHooks = async (providerID: string, factory: (model: any) => any) => {
+  const registerHooks = async (providerID: string, factory: (model: any) => any, isActive: () => boolean) => {
     const d1 = await ctx.aisdk.hook(
       "sdk",
       (input: any) => {
+        if (!isActive()) return
         input.sdk = {
           languageModel: (id: string) => factory({ ...(input.model as any), id, modelID: id }),
         }
@@ -281,6 +297,7 @@ export async function setupInProcessProviders(ctx: any): Promise<InProcessProvid
     const d2 = await ctx.aisdk.hook(
       "language",
       (input: any) => {
+        if (!isActive()) return
         input.language = factory(input.model)
       },
       { providerID },
@@ -289,8 +306,8 @@ export async function setupInProcessProviders(ctx: any): Promise<InProcessProvid
     pushDisposer(disposeHooks, d2)
   }
 
-  await registerHooks(CODEX_INPROCESS_PROVIDER_ID, createCodexModel)
-  await registerHooks(CHATGPT_INPROCESS_PROVIDER_ID, createChatGptModel)
+  await registerHooks(CODEX_INPROCESS_PROVIDER_ID, createCodexModel, () => codexActive)
+  await registerHooks(CHATGPT_INPROCESS_PROVIDER_ID, createChatGptModel, () => chatGptActive)
 
   // Background discovery: refreshes the synchronously seeded cache with live
   // model metadata without slowing down OpenCode startup or opening any port.

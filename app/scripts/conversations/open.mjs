@@ -31,6 +31,9 @@ export async function openConversation({ harness, id }) {
   if (!readers[harness] || !isSafeConversationId(id)) throw new Error("Invalid conversation reference.")
   const { directory } = await readers[harness].summary(id)
   const command = commandsFor(harness, id)
+  if (command.length === 0 || !command[0]) {
+    throw new Error(`Could not find the ${harness} CLI to open this conversation.`)
+  }
   if (process.platform !== "win32") return { command: command.map(quoteArg).join(" ") }
   const env = { ...process.env }
   // The new window must not think it runs inside this panel or another agent.

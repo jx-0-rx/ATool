@@ -84,7 +84,7 @@ async function resolveProviderCredentials(provider, options = {}) {
   let token = envToken
   let headers = {}
   let orgId = process.env.ATOOL_OPENCODE_GATEWAY_ORG_ID?.trim() || process.env.OPENCODE_ORG_ID?.trim() || ""
-  let source = envToken || envBase ? "environment" : "opencode-service"
+  let credentialType = envToken ? "environment" : "opencode-service"
 
   if (!envToken) {
     const service = await readOpenCodeService()
@@ -102,6 +102,7 @@ async function resolveProviderCredentials(provider, options = {}) {
       : []
     const credential = active.find((entry) => entry.value?.type === "key" && entry.value?.key) || active[0]
     const value = credential?.value
+    credentialType = value?.type === "oauth" ? "oauth" : "key"
     token =
       value?.type === "oauth"
         ? typeof value.access === "string"
@@ -139,7 +140,8 @@ async function resolveProviderCredentials(provider, options = {}) {
     baseURL,
     token,
     headers,
-    source,
+    source: envToken || envBase ? "environment" : "opencode-service",
+    credentialType,
   }
 }
 
@@ -240,7 +242,7 @@ function filterUpstreamModels(models, options) {
   const wanted = Array.isArray(options.modelsFilter) ? options.modelsFilter.map((item) => String(item).trim()).filter(Boolean) : []
   if (wanted.length === 0) return chatOnly
   const wantedSet = new Set(wanted.map((item) => item.replace(/^opencode-go\//, "").replace(/^opencode\//, "")))
-  return chatOnly.filter((model) => wantedSet.has(String(model?.id ?? "")))
+  return chatOnly.filter((model) => wantedSet.has(String(model?.id ?? "")) || wantedSet.has(String(model?.modelID ?? "")))
 }
 
 async function fetchUpstreamModels(creds, options) {

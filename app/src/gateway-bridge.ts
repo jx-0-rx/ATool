@@ -140,6 +140,7 @@ function convertOpenAIMessages(rawMessages: readonly Record<string, any>[]): {
 
 export class GatewayContextBridge {
   private readonly overrides = new Map<string, StoredOverride>()
+  private readonly gatewaySessions = new Set<string>()
   private readonly dynamicTools = new Map<string, { readonly description: string; readonly input: Record<string, unknown> }>()
   private readonly hostToolNames = new Set<string>()
 
@@ -164,9 +165,16 @@ export class GatewayContextBridge {
     return true
   }
 
+  /** Whether this session was ever registered by the ATool gateway (even after its context expired). */
+  isGatewaySession(sessionID: string): boolean {
+    const id = String(sessionID || "").trim()
+    return Boolean(id) && this.gatewaySessions.has(id)
+  }
+
   set(payload: GatewayContextPayload): { needsToolReload: boolean } {
     const sessionID = String(payload?.sessionID || "").trim()
     if (!sessionID) throw new Error("sessionID is required")
+    this.gatewaySessions.add(sessionID)
     this.prune()
     const converted = convertOpenAIMessages(Array.isArray(payload.messages) ? payload.messages : [])
     const extraSystem = Array.isArray(payload.system)
@@ -256,6 +264,10 @@ export class GatewayContextBridge {
     const entry = sessionID ? this.overrides.get(sessionID) : undefined
     if (!entry || entry.expiresAt <= Date.now()) {
       if (entry) this.overrides.delete(sessionID)
+      // A gateway-owned session must never silently fall back to OpenCode's own prompt and tools.
+      if (sessionID && this.gatewaySessions.has(sessionID)) {
+        throw new Error("ATool gateway context for this session expired or was evicted. Retry the request.")
+      }
       // Hide gateway-only dynamic tools from normal OpenCode user sessions.
       if (isRecord(event?.tools) && this.dynamicTools.size > 0) {
         for (const name of this.dynamicTools.keys()) {

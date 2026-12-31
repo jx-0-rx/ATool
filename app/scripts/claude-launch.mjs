@@ -170,23 +170,39 @@ function readSettings(file) {
 export function keepClaudeDefaultModel({ file, isAtoolModel, onChosen }) {
   const initial = readSettings(file)?.model
   const previous = isAtoolModel(initial) ? undefined : initial
+  const pause = (ms) => {
+    try {
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
+    } catch {}
+  }
   const check = () => {
-    const settings = readSettings(file)
+    let settings = readSettings(file)
     if (!settings || !isAtoolModel(settings.model)) return
     onChosen(settings.model)
-    if (previous === undefined) delete settings.model
-    else settings.model = previous
-    const temp = `${file}.atool-${process.pid}-${crypto.randomBytes(4).toString("hex")}.tmp`
-    try {
-      fs.writeFileSync(temp, `${JSON.stringify(settings, null, 2)}\n`, { encoding: "utf8", mode: 0o600 })
-      if (process.platform !== "win32") {
+    for (let attempt = 0; attempt < 6; attempt += 1) {
+      if (attempt > 0) settings = readSettings(file)
+      if (!settings || !isAtoolModel(settings.model)) return
+      const next = { ...settings }
+      if (previous === undefined) delete next.model
+      else next.model = previous
+      const temp = `${file}.atool-${process.pid}-${crypto.randomBytes(4).toString("hex")}.tmp`
+      try {
+        fs.writeFileSync(temp, `${JSON.stringify(next, null, 2)}\n`, { encoding: "utf8", mode: 0o600 })
+        if (process.platform !== "win32") {
+          try {
+            fs.chmodSync(temp, 0o600)
+          } catch {}
+        }
+        fs.renameSync(temp, file)
+        return
+      } catch (error) {
         try {
-          fs.chmodSync(temp, 0o600)
+          fs.rmSync(temp, { force: true })
         } catch {}
+        // Claude Code may hold settings.json open on Windows; try again shortly.
+        if (!error || !["EPERM", "EACCES", "EBUSY"].includes(error.code)) return
+        pause(40)
       }
-      fs.renameSync(temp, file)
-    } catch {
-      fs.rmSync(temp, { force: true })
     }
   }
   check()

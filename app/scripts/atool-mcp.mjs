@@ -18,9 +18,21 @@ function killTree(child) {
   try {
     if (process.platform === "win32" && child.pid) {
       spawn("taskkill", ["/pid", String(child.pid), "/t", "/f"], { windowsHide: true, stdio: "ignore" })
-    } else {
-      child.kill("SIGTERM")
+      return
     }
+    if (child.pid) {
+      try {
+        // Children are spawned detached so they lead their own process group.
+        process.kill(-child.pid, "SIGTERM")
+        setTimeout(() => {
+          try {
+            process.kill(-child.pid, "SIGKILL")
+          } catch {}
+        }, 1500).unref?.()
+        return
+      } catch {}
+    }
+    child.kill("SIGTERM")
   } catch {}
 }
 
@@ -286,6 +298,7 @@ async function runTool(tool, rawArguments, requestId) {
         },
         stdio: ["ignore", "pipe", "pipe"],
         windowsHide: true,
+        detached: process.platform !== "win32",
       })
       activeCount += 1
       active.set(requestId, child)
@@ -391,7 +404,7 @@ async function handle(message) {
 function shutdown() {
   for (const child of active.values()) {
     try {
-      child.kill()
+      killTree(child)
     } catch {}
   }
   active.clear()
@@ -443,4 +456,7 @@ process.on("SIGTERM", () => {
   shutdown()
   process.exit(0)
 })
-process.stdout.on("error", () => process.exit(0))
+process.stdout.on("error", () => {
+  shutdown()
+  process.exit(0)
+})

@@ -3,6 +3,7 @@
 // Usage: node install.mjs [install|uninstall|check|link] [options]
 
 import { spawn, spawnSync } from "node:child_process"
+import crypto from "node:crypto"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
@@ -284,7 +285,13 @@ function removeAgyBridgePlugin() {
     } catch {}
   }
   stopAtoolKeeper()
-  fs.rmSync(dest, { recursive: true, force: true, maxRetries: 12, retryDelay: 150 })
+  try {
+    fs.rmSync(dest, { recursive: true, force: true, maxRetries: 12, retryDelay: 150 })
+    return true
+  } catch {}
+  // Antigravity (or its sidecar watcher) keeps a folder handle open until the app closes.
+  // The plugin files are already gone; remove the empty folders once the handle is released.
+  scheduleDeferredRemoval(dest)
   return true
 }
 
@@ -499,6 +506,71 @@ function antigravityConfigPath() {
   return override ? path.resolve(override) : path.join(os.homedir(), ".gemini", "config", "config.json")
 }
 
+function removeUserEnvVar(name) {
+  if (!name) return
+  try {
+    if (IS_WIN) {
+      spawnSync("reg", ["delete", "HKCU\\Environment", "/v", name, "/f"], { windowsHide: true, timeout: 5000 })
+    } else if (process.platform === "darwin") {
+      spawnSync("launchctl", ["unsetenv", name], { windowsHide: true, timeout: 5000 })
+    } else if (process.platform === "linux") {
+      const file = path.join(os.homedir(), ".config", "environment.d", "90-atool-opencode-gateway.conf")
+      if (fs.existsSync(file)) {
+        const kept = fs
+          .readFileSync(file, "utf8")
+          .split(/\r?\n/)
+          .filter((line) => line.trim() && !line.startsWith(`${name}=`))
+        if (kept.filter((line) => !line.startsWith("#")).length === 0) fs.rmSync(file, { force: true })
+        else fs.writeFileSync(file, `${kept.join("\n")}\n`, { encoding: "utf8", mode: 0o600 })
+      }
+    }
+  } catch {}
+}
+
+function scheduleDeferredRemoval(dir) {
+  try {
+    const script =
+      "const fs=require('node:fs');const d=process.argv[1];let n=0;const t=setInterval(()=>{try{fs.rmSync(d,{recursive:true,force:true})}catch{}if(!fs.existsSync(d)||++n>1800){clearInterval(t)}},500);"
+    const child = spawn(process.execPath, ["-e", script, dir], { detached: true, stdio: "ignore", windowsHide: true })
+    child.unref()
+  } catch {}
+}
+
+function removeAtoolBackupFiles(dir) {
+  try {
+    if (!fs.existsSync(dir)) return
+    for (const entry of fs.readdirSync(dir)) {
+      if (!/\.atool-\d{8}-\d{6}(?:-\d+)?\.bak$/.test(entry)) continue
+      try {
+        fs.rmSync(path.join(dir, entry), { force: true })
+      } catch {}
+    }
+  } catch {}
+}
+
+function setAtoolHeaderEnv(value) {
+  const name = "AGY_LLM_GATEWAY_HEADERS"
+  try {
+    if (IS_WIN) {
+      spawnSync("reg", ["add", "HKCU\\Environment", "/v", name, "/t", "REG_SZ", "/d", String(value), "/f"], {
+        windowsHide: true,
+        timeout: 5000,
+      })
+    } else if (process.platform === "darwin") {
+      spawnSync("launchctl", ["setenv", name, String(value)], { windowsHide: true, timeout: 5000 })
+    } else if (process.platform === "linux") {
+      const file = path.join(os.homedir(), ".config", "environment.d", "90-atool-opencode-gateway.conf")
+      fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
+      const kept = fs.existsSync(file)
+        ? fs.readFileSync(file, "utf8").split(/\r?\n/).filter((line) => line.trim() && !line.startsWith(`${name}=`))
+        : []
+      if (!kept.includes("# Managed by ATool direct mode")) kept.unshift("# Managed by ATool direct mode")
+      kept.push(`${name}='${String(value).replace(/'/g, "'\\''")}'`)
+      fs.writeFileSync(file, `${kept.join("\n")}\n`, { encoding: "utf8", mode: 0o600 })
+    }
+  } catch {}
+}
+
 function removeAtoolHeaderEnv() {
   const name = "AGY_LLM_GATEWAY_HEADERS"
   try {
@@ -593,12 +665,13 @@ function removeAtoolAntigravityGatewayConfig() {
   } catch {}
   const stateToken = typeof state.token === "string" && state.token.trim() ? state.token : undefined
   const apiKey = typeof gateway.apiKey === "string" ? gateway.apiKey : ""
-  const isDirect =
-    state.mode === "direct" &&
-    state.directUrl === gateway.url &&
-    typeof state.directToken === "string" &&
-    state.directToken &&
-    apiKey === state.directToken
+  const matchesDirectToken =
+    apiKey.length > 0 &&
+    ((typeof state.directTokenHash === "string" &&
+      state.directTokenHash &&
+      crypto.createHash("sha256").update(apiKey).digest("hex").slice(0, 16) === state.directTokenHash) ||
+      (typeof state.directToken === "string" && state.directToken && apiKey === state.directToken))
+  const isDirect = state.mode === "direct" && state.directUrl === gateway.url && matchesDirectToken
   const isLocal =
     isLoopbackGatewayUrl(gateway.url) && (stateToken ? apiKey === stateToken : apiKey.startsWith("atool-oc-"))
   if (!isDirect && !isLocal) return false
@@ -607,7 +680,11 @@ function removeAtoolAntigravityGatewayConfig() {
   delete config.models
   writeJson(configPath, config)
   if (isDirect) {
-    if (state.directEnvManaged) removeAtoolHeaderEnv()
+    if (state.directEnvManaged) {
+      const previous = typeof state.directEnvPrevious === "string" && state.directEnvPrevious ? state.directEnvPrevious : ""
+      if (previous) setAtoolHeaderEnv(previous)
+      else removeAtoolHeaderEnv()
+    }
     const next = { ...state }
     delete next.mode
     delete next.directUrl
@@ -1799,12 +1876,32 @@ function uninstall(options) {
   const configDir = resolveConfigDir(options.configDir)
   const configPath = detectConfigPath(configDir)
   const target = path.join(configDir, "antigravity-local")
+  let savedGatewayState = {}
+  try {
+    const parsed = JSON.parse(fs.readFileSync(gatewayStatePath(), "utf8"))
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) savedGatewayState = parsed
+  } catch {}
 
   console.log("== ATool - Uninstall Antigravity from OpenCode ==")
   const removedCli = removeCliLink(configDir)
   if (removedCli.length > 0) console.log(`[OK] atool command removed: ${removedCli.join(", ")}`)
   removeChatGptPlan(target, configPath)
   removeConnectedHarnesses(target)
+  try {
+    // In case a connector removal did not clean its own key variable, use the state snapshot
+    // read before anything changed (variables owned by the user are kept).
+    for (const [name, info] of Object.entries(savedGatewayState.directApiKeyEnvs || {})) {
+      if (!info || info.owned !== false) removeUserEnvVar(name)
+    }
+    if (savedGatewayState.directEnvManaged) {
+      const previous =
+        typeof savedGatewayState.directEnvPrevious === "string" && savedGatewayState.directEnvPrevious
+          ? savedGatewayState.directEnvPrevious
+          : ""
+      if (previous) setAtoolHeaderEnv(previous)
+      else removeAtoolHeaderEnv()
+    }
+  } catch {}
   if (runCodexApp(target, "--disconnect").stdout.startsWith("The Codex app uses")) console.log("[OK] The Codex app uses only its own models again.")
 
   if (fs.existsSync(configPath)) {
@@ -1943,18 +2040,77 @@ function uninstall(options) {
   syncTuiCliPlugin(configDir, target, "uninstall")
 
   try {
+    const stateFiles = new Set([
+      "antigravity-provider-sessions.json",
+      "antigravity-update-check.json",
+      "antigravity-update-state.json",
+      "antigravity-transport.json",
+      "antigravity-task-transport.json",
+      "antigravity-ui.json",
+      "antigravity-model-catalog.json",
+      "antigravity-provider-stats.json",
+      "antigravity-quota-baselines.json",
+      "antigravity-update-stage.json",
+      "antigravity-update.log",
+      "atool-codex-cli.json",
+      "atool-opencode-gateway-catalog.json",
+      "atool-opencode-gateway.json",
+      "atool-opencode-gateway.log",
+    ])
     for (const entry of fs.readdirSync(configDir)) {
+      const full = path.join(configDir, entry)
+      // antigravity-intro.json records the one-time intro and is intentionally kept.
       if (
-        entry === "antigravity-provider-sessions.json" ||
-          entry === "antigravity-update-check.json" ||
-          entry === "antigravity-update-state.json" ||
-          entry === "antigravity-transport.json" ||
-          entry === "antigravity-task-transport.json" ||
-          entry === "antigravity-ui.json" ||
-          /^antigravity-permission-bridge-.*\.json$/.test(entry)
+        stateFiles.has(entry) ||
+        /^antigravity-permission-bridge-.*\.json$/.test(entry) ||
+        /^(?:opencode|cli)\.json(?:\..*)?\.atool.*\.bak$/i.test(entry)
       ) {
-        fs.rmSync(path.join(configDir, entry), { force: true })
+        fs.rmSync(full, { recursive: true, force: true })
       }
+    }
+    for (const dirName of [
+      "antigravity-local-backups",
+      "antigravity-update-cache",
+      "atool-gateway",
+      "atool-codex-app",
+      "atool-codex-turns",
+      "atool-conversations",
+    ]) {
+      fs.rmSync(path.join(configDir, dirName), { recursive: true, force: true })
+    }
+  } catch {}
+
+  // Backups that connector/delegation writers left next to each app's config, plus the
+  // CODEX_CLI_PATH snapshot entry that Codex itself copied from the environment.
+  try {
+    const home = os.homedir()
+    const localAppData = process.env.LOCALAPPDATA || path.join(home, "AppData", "Local")
+    const hermesDir = process.env.HERMES_HOME
+      ? path.resolve(process.env.HERMES_HOME)
+      : process.env.ATOOL_HERMES_CONFIG
+        ? path.dirname(path.resolve(process.env.ATOOL_HERMES_CONFIG))
+        : process.platform === "win32"
+          ? path.join(localAppData, "hermes")
+          : path.join(home, ".hermes")
+    const openclawDir = process.env.OPENCLAW_STATE_DIR
+      ? path.resolve(process.env.OPENCLAW_STATE_DIR)
+      : process.env.OPENCLAW_CONFIG_PATH
+        ? path.dirname(path.resolve(process.env.OPENCLAW_CONFIG_PATH))
+        : path.join(home, ".openclaw")
+    const piDir = process.env.PI_CODING_AGENT_DIR || process.env.ATOOL_PI_AGENT_DIR
+      ? path.resolve(process.env.PI_CODING_AGENT_DIR || process.env.ATOOL_PI_AGENT_DIR)
+      : path.join(home, ".pi", "agent")
+    for (const dir of [hermesDir, openclawDir, piDir, path.join(home, ".claude"), codexHomeDir()]) {
+      removeAtoolBackupFiles(dir)
+    }
+    const codexConfig = path.join(codexHomeDir(), "config.toml")
+    if (fs.existsSync(codexConfig)) {
+      const raw = fs.readFileSync(codexConfig, "utf8")
+      const cleaned = raw.replace(
+        /^[ \t]*CODEX_CLI_PATH[ \t]*=[ \t]*["'][^"'\r\n]*atool-codex-app[\\/]+codex\.exe["'][ \t]*\r?\n?/gm,
+        "",
+      )
+      if (cleaned !== raw) fs.writeFileSync(codexConfig, cleaned, "utf8")
     }
   } catch {}
 

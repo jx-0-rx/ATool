@@ -93,7 +93,23 @@ const senders = {
       if (!fs.existsSync(path.join(stateDir(), "claude", "listening", id))) {
         throw new Error("That Claude Code conversation was opened before ATool's messages were installed. Close it and resume it.")
       }
-      writeJson(path.join(stateDir(), "claude", "messages", `${id}.json`), { text })
+      const pending = path.join(stateDir(), "claude", "messages", `${id}.json`)
+      fs.mkdirSync(path.dirname(pending), { recursive: true, mode: 0o700 })
+      const temp = `${pending}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`
+      fs.writeFileSync(temp, JSON.stringify({ text }), { encoding: "utf8", mode: 0o600 })
+      try {
+        // Exclusive create: two senders must not silently overwrite each other's waiting message.
+        fs.copyFileSync(temp, pending, fs.constants.COPYFILE_EXCL)
+      } catch (error) {
+        if (error && error.code === "EEXIST") {
+          throw new Error(
+            "Another message from a different app is still waiting for this Claude Code conversation. Wait for it to be answered and try again.",
+          )
+        }
+        throw error
+      } finally {
+        fs.rmSync(temp, { force: true })
+      }
       return undefined
     }
     const env = { ...process.env }

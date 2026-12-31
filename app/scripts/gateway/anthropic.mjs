@@ -409,7 +409,14 @@ async function relayNativeAnthropic(req, res, body, entry) {
       signal: controller.signal,
     })
   } catch (error) {
-    if (controller.signal.aborted) return true
+    if (controller.signal.aborted) {
+      if (res.destroyed || res.writableEnded) return true
+      sendJson(res, 504, {
+        type: "error",
+        error: { type: "api_error", message: `Upstream ${entry.providerLabel || entry.providerId} did not respond in time.` },
+      })
+      return true
+    }
     sendJson(res, 502, {
       type: "error",
       error: { type: "api_error", message: `Could not reach ${entry.providerLabel || entry.providerId}: ${error instanceof Error ? error.message : String(error)}` },
