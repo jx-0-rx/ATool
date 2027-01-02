@@ -13,7 +13,7 @@ All notable changes to ATool are documented in this file.
   - Audio and video now reach Gemini models. OpenCode replaced them with an error for every plugin provider, whatever the model accepts.
   - JSON, YAML, code, logs, SVG and files without a known type are sent as text. ACP dropped several of them silently, and in Direct one of them made Antigravity reject the whole conversation.
   - Files with a missing type are recognized by their content, and UTF-16 and Windows-1252 texts are decoded.
-  - What a model cannot read, such as ZIP or Office files, or audio on Claude, becomes a note the model can explain instead of a failed or blind answer.
+  - What a model cannot read becomes a note the model can explain instead of a failed answer. ZIP and Office files attached in OpenCode are the exception: OpenCode 2.7.0 leaves them out for every model, so ATool never receives them.
 - **Context and images in other apps, in ACP mode:** Claude Code, Codex, Hermes, OpenClaw and Pi were told that every Antigravity model had 200,000 tokens and no images. They now get each family's real limits (1,048,576 for Gemini, 1,000,000 for Claude) and images.
 - **Changing mode or model in the middle of a conversation:** ACP now receives the turns it had not seen, so it no longer forgets what was said in Direct or with another model.
 - **Mixed conversations in the gateway:** two chats that started with the same message could share one Antigravity session, so one saw the other's content. Each now gets its own, and a compacted or edited chat starts again with its real history.

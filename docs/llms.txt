@@ -241,7 +241,7 @@ The official OpenCode Mobile apps (iOS SwiftUI, Android Compose) are native clie
 
 ## Limitations and safety
 
-- Gemini models receive images, PDF, audio and video; Claude models receive images and PDF. ZIP and Office files reach the model only as a note with the file name.
+- Gemini models receive images, PDF, audio and video; Claude models receive images and PDF. OpenCode 2.7.0 leaves ZIP and Office files out for every model, so they never reach ATool.
 - Linux desktop credential access depends on `secret-tool`/`libsecret-tools`; `ANTIGRAVITY_CREDENTIAL_JSON` is available as a fallback.
 - Model availability depends on the Antigravity plan; Claude/GPT codecs are implemented and tested against a fake Cloud Code server, not live-validated on a paid plan here.
 - Reuses the existing `agy` OAuth credential from the OS keychain; ATool does not write tokens to project files.
