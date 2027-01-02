@@ -1,9 +1,10 @@
 // Resolves direct-native connections (no ATool localhost) for any OpenCode
 // provider with a static HTTP endpoint and credentials, using descriptors to
 // validate the protocol each destination app accepts.
+import fs from "node:fs"
 import { DEFAULT_PROVIDER, PROVIDER_DEFAULTS } from "./constants.mjs"
 import { describeProvider } from "./descriptors.mjs"
-import { loadFallbackProviders } from "./local-providers.mjs"
+import { loadFallbackProviders, parseJsonc } from "./local-providers.mjs"
 import {
   buildActiveCredentialMap,
   collectConfigProviders,
@@ -119,6 +120,29 @@ function decorateConnection(connection) {
   return { ...connection, endpoints }
 }
 
+/**
+ * Headers the user wrote as `{env:NAME}` or `{file:PATH}`. OpenCode's API only gives their
+ * value, so they are looked up in the config files it lists.
+ */
+export function templatedHeaderNames(providerId, configDocs) {
+  const names = new Set()
+  for (const doc of Array.isArray(configDocs) ? configDocs : []) {
+    let config = isObject(doc?.info) ? doc.info : doc
+    try {
+      if (doc?.path) config = parseJsonc(fs.readFileSync(doc.path, "utf8").replace(/^\uFEFF/, ""))
+    } catch {}
+    const provider = (config?.providers ?? config?.provider)?.[providerId]
+    for (const source of [provider, ...Object.values(isObject(provider?.models) ? provider.models : {})]) {
+      for (const headers of [source?.headers, source?.options?.headers]) {
+        for (const [name, value] of Object.entries(isObject(headers) ? headers : {})) {
+          if (/\{(?:env|file):|\$\{/i.test(String(value))) names.add(name.toLowerCase())
+        }
+      }
+    }
+  }
+  return [...names]
+}
+
 export async function resolveDirectConnection(providerId, destination, options = {}) {
   const id = String(providerId ?? "").trim() || DEFAULT_PROVIDER
   if (!DESTINATION_APP[destination]) throw new Error(`Unknown direct destination '${destination}'`)
@@ -136,8 +160,12 @@ export async function resolveDirectConnection(providerId, destination, options =
     if (!descriptor.direct?.[destination]) {
       throw new Error(endpointError(id, destination, credentials.protocol || "openai-chat", descriptor))
     }
+    const configDocs = Object.keys(credentials.headers || {}).length === 0 ? [] : await readOpenCodeService()
+      .then((service) => openCodeServiceGet(service, "/api/config"))
+      .catch(() => [])
     const legacy = decorateConnection({
       ...credentials,
+      templatedHeaders: templatedHeaderNames(id, configDocs),
       protocol: "openai-chat",
       descriptor,
       generic: false,
@@ -262,6 +290,7 @@ export async function resolveDirectConnection(providerId, destination, options =
     baseURL,
     token: route.apiKey || "atool-local",
     headers: isObject(route.headers) ? route.headers : {},
+    templatedHeaders: templatedHeaderNames(id, configDocs),
     body: isObject(route.body) ? route.body : {},
     source: "opencode-catalog",
     models: compatibleModels.length > 0 ? compatibleModels : rawModels,

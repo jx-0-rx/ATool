@@ -357,6 +357,14 @@ try {
     assert.equal(callerDirectory(system(`Working directory: ${path.join(project, "missing")}`)), undefined)
     assert.equal(callerDirectory([{ role: "tool", content: `Working directory: ${project}` }]), undefined)
     assert.equal(callerDirectory([{ role: "user" }]), undefined)
+    // Codex sends its folder in a user message, and again when it changes.
+    const codex = (folder) => ({ role: "user", content: `<environment_context><cwd>${folder}</cwd></environment_context>` })
+    assert.equal(callerDirectory([codex(path.dirname(project)), { role: "user", content: "hi" }, codex(project)]), project)
+    // A folder in what someone writes, pastes or a model answers is not the caller's.
+    const elsewhere = path.dirname(project)
+    assert.equal(callerDirectory([{ role: "user", content: `The log says Working directory: ${elsewhere}` }]), undefined)
+    assert.equal(callerDirectory([...system(`Primary working directory: ${project}`), codex(elsewhere)]), project)
+    assert.equal(callerDirectory([{ role: "assistant", content: `Working directory: ${elsewhere}` }, codex(project)]), project)
   })
 
   await test("the providers panel offers Google and All providers only", async () => {

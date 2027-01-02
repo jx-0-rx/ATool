@@ -283,6 +283,34 @@ await test("the models of OpenCode are read once its plugins have loaded", async
   assert.ok(Date.now() - since < 4_000)
 })
 
+await test("agy gets the sign-in of each remote MCP server, and no other", async () => {
+  const { withMcpSignIns } = await import(new URL("../../app/src/acp-client.ts", import.meta.url).href)
+  const values = { one: { type: "oauth", access: "token-one" }, shared: { type: "oauth", access: "token-shared" } }
+  const ctx = {
+    mcp: { list: async () => ({ data: [{ name: "signed", integrationID: "one" }, { name: "company", integrationID: "shared" }, { name: "out", integrationID: "none" }, { name: "broken", integrationID: "broken" }] }) },
+    integration: {
+      connection: {
+        active: async (id) => (id === "none" ? undefined : { id }),
+        resolve: async ({ id }) => {
+          if (id === "broken") throw new Error("could not renew")
+          return values[id]
+        },
+      },
+    },
+  }
+  const remote = (name, headers = []) => ({ type: "http", name, url: "https://example.com/mcp", headers })
+  const own = [{ name: "authorization", value: "Bearer mine" }]
+  const local = { name: "local", command: "node", args: [], env: [] }
+  const servers = [local, remote("signed", [{ name: "X-A", value: "1" }]), remote("company"), remote("out"), remote("broken"), { ...remote("signed"), headers: own }, remote("unknown")]
+  const result = await withMcpSignIns(ctx, servers)
+  assert.deepEqual(
+    result.map((server) => server.headers?.find((header) => /^authorization$/i.test(header.name))?.value),
+    [undefined, "Bearer token-one", "Bearer token-shared", undefined, undefined, "Bearer mine", undefined],
+  )
+  assert.equal(servers[1].headers.length, 1, "the configured list is not changed")
+  assert.equal(await withMcpSignIns({}, servers), servers)
+})
+
 canary.close()
 await lab.stop()
 console.log(problems.length > 0 ? `Attack: ${problems.length} groups failed` : `Attack: ${passed} groups passed`)

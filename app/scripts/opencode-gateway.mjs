@@ -668,8 +668,7 @@ function keyFingerprint(token) {
   return crypto.createHash("sha256").update(String(token || "")).digest("hex").slice(0, 16)
 }
 
-function prepareDirectKeyEnv(providerId, token, saved) {
-  const baseName = directApiKeyEnvName(providerId)
+function prepareDirectKeyEnv(providerId, token, saved, baseName = directApiKeyEnvName(providerId)) {
   const tokenText = String(token)
   const existingEnvs = isObject(saved.directApiKeyEnvs) ? { ...saved.directApiKeyEnvs } : {}
   const belongsToBase = (name) =>
@@ -753,6 +752,33 @@ function prepareDirectKeyEnv(providerId, token, saved) {
   }
 }
 
+/**
+ * Stores the key and the headers that come from variables or files in OpenCode's config,
+ * so no secret is copied as text into the app's own config.
+ */
+function prepareDirectSecrets(providerId, credentials, headers, saved) {
+  const keyEnv = prepareDirectKeyEnv(providerId, credentials.token, saved)
+  const created = [keyEnv]
+  const headerEnvs = {}
+  let envState = keyEnv.useEnv ? keyEnv.envState : undefined
+  const fromTemplate = new Set(credentials.templatedHeaders || [])
+  for (const [name, value] of Object.entries(headers)) {
+    if (!fromTemplate.has(name.toLowerCase())) continue
+    const baseName = `${directApiKeyEnvName(providerId).replace(/_API_KEY$/, "")}_HEADER_${name.toUpperCase().replace(/[^A-Z0-9]+/g, "_")}`
+    const headerEnv = prepareDirectKeyEnv(providerId, value, envState ? { ...saved, directApiKeyEnvs: envState } : saved, baseName)
+    if (!headerEnv.useEnv) continue
+    headerEnvs[name] = headerEnv.envName
+    envState = headerEnv.envState
+    created.push(headerEnv)
+  }
+  return {
+    keyEnv,
+    headerEnvs,
+    envState,
+    rollback: () => created.forEach(rollbackDirectKeyEnv),
+  }
+}
+
 function rollbackDirectKeyEnv(keyEnv) {
   if (!keyEnv?.created || !keyEnv.envName) return
   try {
@@ -769,7 +795,9 @@ function cleanupDirectKeyEnvs(nextState) {
   const used = new Set()
   for (const app of AGENT_APP_IDS) {
     const info = nextState[AGENT_CONNECTORS[app].stateKey]
-    if (info && typeof info === "object" && info.direct && info.apiKeyEnv) used.add(info.apiKeyEnv)
+    if (!info || typeof info !== "object" || !info.direct) continue
+    if (info.apiKeyEnv) used.add(info.apiKeyEnv)
+    for (const name of Object.values(info.headerEnvs || {})) used.add(name)
   }
   for (const [name, info] of Object.entries(envs)) {
     if (used.has(name)) continue
@@ -968,7 +996,8 @@ async function configureDirectAgentConnector(app, options, { announce = true } =
   sessions[app] = sessionId
   const headers = directHeaderMap(credentials, sessionId)
   const baseURL = directOpenAiV1BaseUrl(credentials)
-  const keyEnv = prepareDirectKeyEnv(providerId, credentials.token, saved)
+  const secrets = prepareDirectSecrets(providerId, credentials, headers, saved)
+  const { keyEnv, headerEnvs } = secrets
   const previousInfo = saved[connector.stateKey]
   let result
   try {
@@ -979,18 +1008,19 @@ async function configureDirectAgentConnector(app, options, { announce = true } =
       token: credentials.token,
       tokenEnv: keyEnv.useEnv ? keyEnv.envName : undefined,
       headers,
+      headerEnvs,
       delegate: delegateOptionFor(options, app),
       previousInfo,
       env: process.env,
     })
   } catch (error) {
-    rollbackDirectKeyEnv(keyEnv)
+    secrets.rollback()
     throw error
   }
   const nextState = {
     ...readGatewayState(),
     directAgentSessions: sessions,
-    ...(keyEnv.useEnv ? { directApiKeyEnvs: keyEnv.envState } : {}),
+    ...(secrets.envState ? { directApiKeyEnvs: secrets.envState } : {}),
     [connector.stateKey]: {
       file: result.file,
       files: result.files,
@@ -1004,6 +1034,7 @@ async function configureDirectAgentConnector(app, options, { announce = true } =
       direct: true,
       provider: providerId,
       apiKeyEnv: keyEnv.useEnv ? keyEnv.envName : null,
+      ...(Object.keys(headerEnvs).length > 0 ? { headerEnvs } : {}),
       keyHash: keyEnv.keyHash,
       delegated: Boolean(result.snapshot?.mcp),
       appliedAt: new Date().toISOString(),
@@ -1068,7 +1099,11 @@ async function configureHybridAgentConnector(app, options, { announce = true } =
     modelsFilter: options.modelsFilter || [],
   }
   const discovery = await discoverOpenCodeCatalog(gatewayScoped)
-  const gatewayEntries = discovery.catalog.filter((entry) => entry.providerId !== providerId)
+  // The direct provider's other models (another protocol, or beyond the app's list) still go through the gateway.
+  const directIds = new Set(directPick.models.map((model) => model.id))
+  const gatewayEntries = discovery.catalog.filter(
+    (entry) => entry.providerId !== providerId || !directIds.has(entry.upstreamId),
+  )
   if (gatewayEntries.length === 0) {
     throw new Error(
       `No gateway-only models are available for ${connector.label} besides '${providerId}'; use --direct instead or connect more providers in OpenCode.`,
@@ -1085,7 +1120,8 @@ async function configureHybridAgentConnector(app, options, { announce = true } =
   const headers = directHeaderMap(credentials, sessionId)
   const baseURL = directOpenAiV1BaseUrl(credentials)
   const gatewayBaseURL = `${gatewayBaseUrl(host, port)}/v1`
-  const keyEnv = prepareDirectKeyEnv(providerId, credentials.token, saved)
+  const secrets = prepareDirectSecrets(providerId, credentials, headers, saved)
+  const { keyEnv, headerEnvs } = secrets
   const previousInfo = saved[connector.stateKey]
   let result
   try {
@@ -1096,13 +1132,14 @@ async function configureHybridAgentConnector(app, options, { announce = true } =
       token: credentials.token,
       tokenEnv: keyEnv.useEnv ? keyEnv.envName : undefined,
       headers,
+      headerEnvs,
       gateway: { models: gatewayPick.models, baseURL: gatewayBaseURL, token },
       delegate: delegateOptionFor(options, app),
       previousInfo,
       env: process.env,
     })
   } catch (error) {
-    rollbackDirectKeyEnv(keyEnv)
+    secrets.rollback()
     throw error
   }
   const nextState = {
@@ -1111,7 +1148,7 @@ async function configureHybridAgentConnector(app, options, { announce = true } =
     port,
     host,
     directAgentSessions: sessions,
-    ...(keyEnv.useEnv ? { directApiKeyEnvs: keyEnv.envState } : {}),
+    ...(secrets.envState ? { directApiKeyEnvs: secrets.envState } : {}),
     [connector.stateKey]: {
       file: result.file,
       files: result.files,
@@ -1135,6 +1172,7 @@ async function configureHybridAgentConnector(app, options, { announce = true } =
       hybrid: true,
       provider: providerId,
       apiKeyEnv: keyEnv.useEnv ? keyEnv.envName : null,
+      ...(Object.keys(headerEnvs).length > 0 ? { headerEnvs } : {}),
       keyHash: keyEnv.keyHash,
       delegated: Boolean(result.snapshot?.mcp),
       appliedAt: new Date().toISOString(),

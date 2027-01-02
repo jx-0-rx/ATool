@@ -221,28 +221,6 @@ function stripHarnessBoilerplate(text) {
     .trim()
 }
 
-function extractWorkingDirFromMessages(messages, fallbackCwd = process.cwd()) {
-  const patterns = [
-    /<cwd>\s*([^<\r\n]+?)\s*<\/cwd>/i,
-    /Primary working directory:\s*([^\r\n]+)/i,
-    /Working directory:\s*([^\r\n]+)/i,
-  ]
-  for (const msg of Array.isArray(messages) ? messages : []) {
-    const text = textOf(msg?.content)
-    if (!text) continue
-    for (const pattern of patterns) {
-      const match = pattern.exec(text)
-      if (!match?.[1]) continue
-      const candidate = match[1].trim().replace(/^["'`]|["'`]$/g, "")
-      if (!candidate) continue
-      try {
-        if (fs.statSync(candidate).isDirectory()) return path.resolve(candidate)
-      } catch {}
-    }
-  }
-  return path.resolve(fallbackCwd)
-}
-
 /** An attachment as the ACP block agy reads: it opens PDFs and texts by itself. */
 function attachmentBlock(part, capabilities) {
   const name = part.name || { pdf: "document.pdf", image: "image" }[part.kind] || "file"
@@ -960,7 +938,7 @@ export async function handleAcpChat({
       messages,
       cwd: cwdFor
         ? cwdFor(messages)
-        : callerDirectory(messages) || extractWorkingDirFromMessages(messages, process.cwd()),
+        : callerDirectory(messages) || process.cwd(),
       sessionKey: conversationKey(sessionId, messages),
       mode: modeFor(entry, env),
       effort: body?.reasoning_effort,

@@ -599,7 +599,7 @@ try {
             package: "@opencode/ai/providers/openai-compatible",
             env: ["ACME_API_KEY"],
             settings: { baseURL: directBase, apiKey: "{env:ACME_API_KEY}" },
-            headers: { "X-Acme": "local" },
+            headers: { "X-Acme": "local", "X-Team-Key": "{env:ACME_TEAM_KEY}", "X-Odd": "!echo $HOME" },
             models: {
               coder: {
                 modelID: "acme-coder",
@@ -612,6 +612,8 @@ try {
                   reasoning: { supported: true, effort: ["low", "high"] },
                 },
               },
+              // Answers on another protocol, which these apps cannot use directly.
+              writer: { name: "Acme Writer", package: "@opencode/ai/providers/anthropic" },
             },
           },
         },
@@ -632,6 +634,8 @@ try {
     ATOOL_OPENCODE_GATEWAY_STATE: fallbackState,
     ATOOL_ANTIGRAVITY_CONFIG: path.join(lab.work, "fallback-antigravity.json"),
     ATOOL_DIRECT_NO_USER_ENV: "1",
+    ACME_TEAM_KEY: "team-secret-value",
+    ACME_API_KEY: "acme-key",
   }
   result = await runGateway(["--configure-hermes", "--agent-model", "acme/coder"], fallbackEnv)
   assert.equal(result.status, 0, `local-config gateway connect failed:\n${result.stdout}\n${result.stderr}`)
@@ -645,6 +649,8 @@ try {
   const fallbackHermesText = fs.readFileSync(fallbackHermes, "utf8")
   assert.ok(fallbackHermesText.includes(`api: "${directBase}"`))
   assert.match(fallbackHermesText, /key_env: "ATOOL_ACME_API_KEY"/)
+  assert.match(fallbackHermesText, /"X-Team-Key": "\$\{ATOOL_ACME_HEADER_X_TEAM_KEY\}"/)
+  assert.ok(!fallbackHermesText.includes("team-secret-value"), "a header kept in a variable is not copied as text")
   assert.match(fallbackHermesText, /default_model: "acme-coder"/)
   assert.match(fallbackHermesText, /"acme-coder":/)
   assert.doesNotMatch(fallbackHermesText.slice(fallbackHermesText.indexOf("  atool:\n")), /"acme\/coder":/)
@@ -655,6 +661,8 @@ try {
   assert.equal(fallbackOpenclawConfig.models.providers.atool.baseUrl, directBase)
   assert.equal(fallbackOpenclawConfig.models.providers.atool.apiKey, "${ATOOL_ACME_API_KEY}")
   assert.equal(fallbackOpenclawConfig.models.providers.atool.headers["X-Acme"], "local")
+  assert.equal(fallbackOpenclawConfig.models.providers.atool.headers["X-Team-Key"], "${ATOOL_ACME_HEADER_X_TEAM_KEY}")
+  assert.equal(fallbackOpenclawConfig.models.providers.atool.headers["X-Odd"], "!echo $HOME")
   assert.deepEqual(fallbackOpenclawConfig.models.providers.atool.models.map((model) => model.id), ["acme-coder"])
   assert.equal(fallbackOpenclawConfig.agents.defaults.model.primary, "atool/acme-coder")
 
@@ -664,6 +672,21 @@ try {
   assert.equal(fallbackPiModels.providers.atool.baseUrl, directBase)
   assert.equal(fallbackPiModels.providers.atool.apiKey, "${ATOOL_ACME_API_KEY}")
   assert.deepEqual(fallbackPiModels.providers.atool.models.map((model) => model.id), ["acme-coder"])
+  assert.equal(fallbackPiModels.providers.atool.headers["X-Team-Key"], "${ATOOL_ACME_HEADER_X_TEAM_KEY}")
+  assert.equal(fallbackPiModels.providers.atool.headers["X-Odd"], "$!echo $$HOME", "Pi must not run a header as a command")
+  const headerState = JSON.parse(fs.readFileSync(fallbackState, "utf8"))
+  assert.ok(headerState.directApiKeyEnvs.ATOOL_ACME_HEADER_X_TEAM_KEY, "the variable is recorded, so disconnecting removes it")
+  assert.ok(!JSON.stringify(headerState).includes("team-secret-value"))
+
+  result = await runGateway(["--hybrid-pi", "--provider", "acme"], fallbackEnv)
+  assert.equal(result.status, 0, `hybrid-pi failed:\n${result.stdout}\n${result.stderr}`)
+  const hybridAcme = JSON.parse(fs.readFileSync(path.join(fallbackPiDir, "models.json"), "utf8")).providers
+  assert.deepEqual(hybridAcme.atool.models.map((model) => model.id), ["acme-coder"])
+  const throughGateway = hybridAcme["atool-gateway"].models.map((model) => model.id)
+  assert.ok(throughGateway.includes("acme/writer"), "the direct provider's other models go through the gateway")
+  assert.ok(!throughGateway.includes("acme/coder"), "the direct ones are not listed twice")
+  result = await runGateway(["--direct-pi", "--provider", "acme"], fallbackEnv)
+  assert.equal(result.status, 0, result.stderr)
   assert.equal(JSON.parse(fs.readFileSync(path.join(fallbackPiDir, "settings.json"), "utf8")).defaultModel, "acme-coder")
 
   const fallbackStatus = await runCli(["status", "--json"], fallbackEnv)

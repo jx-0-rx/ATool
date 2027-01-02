@@ -380,6 +380,26 @@ try {
   const full2 = await openCode.turn("x", { approvalPolicy: "never", sandboxPolicy: { type: "dangerFullAccess" } })
   assert.deepEqual([full2.items[1].changes[0].diff, openCode.asked.length], ["N", 1])
 
+  // A Codex server that stops answering does not block the session.
+  const lost = []
+  const quiet = new CodexAntigravityProxy({
+    models,
+    store: createTurnStore(path.join(work, "quiet")),
+    runTurn: async () => ({}),
+    sendClient: () => {},
+    sendServer: (raw) => lost.push(JSON.parse(raw)),
+    serverTimeoutMs: 40,
+  })
+  await assert.rejects(quiet.askServer("thread/read", {}), /Codex did not answer thread\/read/)
+  assert.equal(quiet.own.size, 0)
+  quiet.fromServer(JSON.stringify({ id: lost[0].id, result: {} }))
+  // A question to the user waits, and ends when its turn is stopped.
+  const stopped = new AbortController()
+  const question = quiet.ask(quiet.toClient, "item/commandExecution/requestApproval", {}, stopped.signal)
+  assert.equal(await Promise.race([question, new Promise((resolve) => setTimeout(resolve, 120, "waiting"))]), "waiting")
+  stopped.abort(new Error("stopped"))
+  await assert.rejects(question, /stopped/)
+
   // The provider key never appears in the command line.
   const overrides = profileOverrides({
     model: "deepseek",

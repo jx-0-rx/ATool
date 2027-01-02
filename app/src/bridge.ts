@@ -18,7 +18,7 @@ import {
   type AcpSessionUpdate,
   type AntigravityModel,
 } from "./acp.ts"
-import { createAcpClientSurface, type AcpClientSurface } from "./acp-client.ts"
+import { createAcpClientSurface, withMcpSignIns, type AcpClientSurface } from "./acp-client.ts"
 import { buildLanguageUsage, deriveTitleFromMessages } from "./usage.ts"
 import { resolveModelMeta, writeCatalogMetadata, type AntigravityModelMeta } from "./model-meta.ts"
 import { originalMediaType, readableAttachment } from "./attachments.ts"
@@ -79,6 +79,8 @@ interface BridgeSession {
   /** What `agy` has of the conversation; undefined in a new ACP session, "unknown" before v0.6.10. */
   sync?: AcpSync | "unknown"
   lastModelKey?: string
+  /** The MCP sign-ins this session was opened with. */
+  mcpTokens?: string
   activeTurn?: ActiveTurn
   agent: string
   lastUsedAt: number
@@ -706,7 +708,15 @@ export class AntigravityBridge {
   }
 
   private async ensureAcpSession(session: BridgeSession, proc: AcpProcess): Promise<string> {
-    if (session.attachedProc === proc && session.acpSessionId) return session.acpSessionId
+    const mcpServers = this.mcpUnsupported ? [] : await withMcpSignIns(this.ctx, this.mcpServers)
+    // Tokens last about an hour. The session gets the new one when OpenCode has renewed it.
+    const mcpTokens = JSON.stringify(
+      mcpServers.flatMap((server: any) => server?.headers?.find((header: any) => header.name === "Authorization")?.value ?? []),
+    )
+    if (session.attachedProc === proc && session.acpSessionId && session.mcpTokens === mcpTokens) return session.acpSessionId
+    // agy keeps the old sign-in of a session that stays open.
+    if (session.attachedProc === proc && session.acpSessionId) await proc.closeSession(session.acpSessionId).catch(() => {})
+    session.mcpTokens = mcpTokens
     const storageKey = `${STORAGE_SESSION_PREFIX}${session.sessionID}`
     let storedId = session.acpSessionId
     if (!storedId) {
@@ -718,7 +728,6 @@ export class AntigravityBridge {
 
     const isMcpRejected = (error: unknown) =>
       /-32602|mcpServers|mcp servers|invalid params/i.test(error instanceof Error ? error.message : String(error))
-    const mcpServers = this.mcpUnsupported ? [] : [...this.mcpServers]
     let result: any
     if (storedId) {
       try {
@@ -766,6 +775,7 @@ export class AntigravityBridge {
 
     session.acpSessionId = acpSessionId
     session.attachedProc = proc
+    if (this.mcpUnsupported) session.mcpTokens = "[]"
     session.lastModelKey = undefined
     this.acpToSession.set(acpSessionId, session.sessionID)
     await this.ctx.storage.set(storageKey, acpSessionId).catch(() => {})

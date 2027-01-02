@@ -151,7 +151,8 @@ export function createTurnStore(dir) {
 }
 
 export class CodexAntigravityProxy {
-  constructor({ sendClient, sendServer, models, nativeFirst = false, modelsReady, runTurn, store, preferred = {}, ownDefaults = false, inApp = false, onChosen = () => {}, configFile = "" }) {
+  constructor({ sendClient, sendServer, models, nativeFirst = false, modelsReady, runTurn, store, preferred = {}, ownDefaults = false, inApp = false, onChosen = () => {}, configFile = "", serverTimeoutMs = 60_000 }) {
+    this.serverTimeoutMs = serverTimeoutMs
     this.sendClientRaw = sendClient
     this.sendServerRaw = sendServer
     this.setModels(models)
@@ -190,10 +191,27 @@ export class CodexAntigravityProxy {
     this.toClient({ method, params, emittedAtMs: Date.now() })
   }
 
-  ask(send, method, params) {
+  /** Asks Codex's server, which answers at once. Without a limit, a lost answer would block the session. */
+  askServer(method, params, timeoutMs = this.serverTimeoutMs) {
+    const late = new AbortController()
+    const timer = setTimeout(() => late.abort(new Error(`Codex did not answer ${method} in ${Math.round(timeoutMs / 1000)} seconds.`)), timeoutMs)
+    return this.ask(this.toServer, method, params, late.signal).finally(() => clearTimeout(timer))
+  }
+
+  ask(send, method, params, signal) {
     const id = `${OWN_ID}${this.nextId++}`
     return new Promise((resolve, reject) => {
-      this.own.set(id, { resolve, reject })
+      const stop = () => {
+        this.own.delete(id)
+        reject(signal.reason)
+      }
+      if (signal?.aborted) return stop()
+      signal?.addEventListener("abort", stop, { once: true })
+      const settle = (done) => (value) => {
+        signal?.removeEventListener("abort", stop)
+        done(value)
+      }
+      this.own.set(id, { resolve: settle(resolve), reject: settle(reject) })
       send.call(this, { id, method, params })
     })
   }
@@ -340,7 +358,7 @@ export class CodexAntigravityProxy {
 
   /** Codex's own turns, oldest first. */
   async codexTurns(threadId, itemsView) {
-    const { data } = await this.ask(this.toServer, "thread/turns/list", { threadId, limit: 100, sortDirection: "desc", itemsView })
+    const { data } = await this.askServer("thread/turns/list", { threadId, limit: 100, sortDirection: "desc", itemsView })
     return data.reverse()
   }
 
@@ -361,8 +379,8 @@ export class CodexAntigravityProxy {
   async revert({ threadId, beforeTurnId }) {
     const { kept, next } = await this.cutAt(threadId, beforeTurnId, false)
     const result = next
-      ? await this.ask(this.toServer, "thread/revert", { threadId, beforeTurnId: next })
-      : { ...(await this.ask(this.toServer, "thread/read", { threadId, includeTurns: false })), turnsBackwardsCursor: null, itemsBackwardsCursor: null }
+      ? await this.askServer("thread/revert", { threadId, beforeTurnId: next })
+      : { ...(await this.askServer("thread/read", { threadId, includeTurns: false })), turnsBackwardsCursor: null, itemsBackwardsCursor: null }
     this.store.write(threadId, { ...this.store.read(threadId), turns: kept })
     const thread = this.threads.get(threadId)
     if (thread) {
@@ -441,8 +459,8 @@ export class CodexAntigravityProxy {
     const params = { threadId: thread.id, input, clientUserMessageId }
     if (thread.model) void this.startTurn(requestId, thread, params)
     // One of Codex's own models was chosen meanwhile.
-    else if (requestId === undefined) this.ask(this.toServer, "turn/start", params).catch(() => {})
-    else void this.reply(requestId, () => this.ask(this.toServer, "turn/start", params))
+    else if (requestId === undefined) this.askServer("turn/start", params).catch(() => {})
+    else void this.reply(requestId, () => this.askServer("turn/start", params))
   }
 
   applySettings(thread, params) {
@@ -803,11 +821,11 @@ export class CodexAntigravityProxy {
       return [{ type: "message", role: "assistant", content: [{ type: "output_text", text: item.text }] }]
     })
     try {
-      if (items.length > 0) await this.ask(this.toServer, "thread/inject_items", { threadId: thread.id, items })
+      if (items.length > 0) await this.askServer("thread/inject_items", { threadId: thread.id, items })
       if (!thread.named) {
         thread.named = true
         const title = items[0]?.content[0].text.replace(/\s+/g, " ").trim().slice(0, 60)
-        if (title) await this.ask(this.toServer, "thread/name/set", { threadId: thread.id, name: title })
+        if (title) await this.askServer("thread/name/set", { threadId: thread.id, name: title })
       }
     } catch {}
   }
@@ -997,7 +1015,12 @@ export class CodexAntigravityProxy {
             commandActions: [{ type: "unknown", command }],
             availableDecisions: ["accept", "decline", "cancel"],
           },
-    )
+      turn.abort.signal,
+    ).catch((error) => {
+      // The turn was stopped while the question was open.
+      if (turn.abort.signal.aborted) return undefined
+      throw error
+    })
     if (reply?.decision === "cancel") turn.abort.abort()
     return reply?.decision === "accept" || reply?.decision === "acceptForSession"
   }

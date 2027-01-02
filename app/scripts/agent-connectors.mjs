@@ -262,6 +262,21 @@ function apiKeyReference(tokenEnv, token, style) {
   return `\${${tokenEnv}}`
 }
 
+/** A fixed value as each app reads it: these treat `$`, and Pi a leading `!`, as something to run or replace. */
+function literalValue(value, style) {
+  if (style === "openclaw") return value.replace(/\$(?=\{)/g, "$$$$")
+  if (style === "pi") return value.replace(/\$/g, "$$$$").replace(/^!/, "$!")
+  return value
+}
+
+/** Provider headers, with a reference instead of the value for those kept in a variable. */
+function providerHeaders(headers, headerEnvs, style) {
+  return cleanHeaders(headers).map(([name, value]) => [
+    name,
+    headerEnvs?.[name] ? `\${${headerEnvs[name]}}` : literalValue(value, style),
+  ])
+}
+
 function modelHarnesses(models) {
   const out = {}
   for (const model of Array.isArray(models) ? models : []) {
@@ -611,7 +626,7 @@ function removeTopBlock(lines, key) {
   return true
 }
 
-function hermesProviderLines({ key = "atool", label = "ATool", models, baseURL, token, tokenEnv, defaultModel, headers }) {
+function hermesProviderLines({ key = "atool", label = "ATool", models, baseURL, token, tokenEnv, defaultModel, headers, headerEnvs }) {
   const lines = [
     `  ${key}:`,
     `    name: ${yamlQuote(label)}`,
@@ -623,7 +638,7 @@ function hermesProviderLines({ key = "atool", label = "ATool", models, baseURL, 
     lines.push(`    api_key: ${yamlQuote(token)}`)
   }
   lines.push('    transport: "chat_completions"', `    default_model: ${yamlQuote(defaultModel)}`)
-  const headerEntries = cleanHeaders(headers)
+  const headerEntries = providerHeaders(headers, headerEnvs, "hermes")
   if (headerEntries.length > 0) {
     lines.push("    extra_headers:")
     for (const [keyName, value] of headerEntries) lines.push(`      ${yamlQuote(keyName)}: ${yamlQuote(value)}`)
@@ -690,6 +705,7 @@ export function configureHermes({
   token,
   tokenEnv,
   headers,
+  headerEnvs,
   gateway = null,
   delegate = undefined,
   previousInfo,
@@ -746,6 +762,7 @@ export function configureHermes({
     tokenEnv,
     defaultModel,
     headers,
+    headerEnvs,
   })
   replaceChildBlock(doc.lines, "providers", "atool", replacement, { file, reindentGenerated: true })
   const gatewayReplacement = gateway
@@ -835,12 +852,12 @@ export function removeHermesDelegation({ previousInfo, env = process.env }) {
 // OpenClaw (openclaw.json): models.providers.atool + agents.defaults.model.primary
 // ---------------------------------------------------------------------------
 
-function openclawProvider({ models, baseURL, token, tokenEnv, headers, label }) {
-  const headerEntries = cleanHeaders(headers)
+function openclawProvider({ models, baseURL, token, tokenEnv, headers, headerEnvs, label }) {
+  const headerEntries = providerHeaders(headers, headerEnvs, "openclaw")
   return {
     ...(label ? { name: label } : {}),
     baseUrl: baseURL,
-    apiKey: tokenEnv ? apiKeyReference(tokenEnv, token, "openclaw") : token,
+    apiKey: tokenEnv ? apiKeyReference(tokenEnv, token, "openclaw") : literalValue(token, "openclaw"),
     api: "openai-completions",
     ...(headerEntries.length > 0 ? { headers: Object.fromEntries(headerEntries) } : {}),
     models: models.map((model) => {
@@ -908,6 +925,7 @@ export function configureOpenClaw({
   token,
   tokenEnv,
   headers,
+  headerEnvs,
   gateway = null,
   delegate = undefined,
   previousInfo,
@@ -946,7 +964,7 @@ export function configureOpenClaw({
   }
   const modelsRoot = ensureObject(config, "models", file)
   const providers = ensureObject(modelsRoot, "providers", file)
-  providers.atool = openclawProvider({ models, baseURL, token, tokenEnv, headers })
+  providers.atool = openclawProvider({ models, baseURL, token, tokenEnv, headers, headerEnvs })
   if (gateway) {
     providers["atool-gateway"] = openclawProvider({
       models: gateway.models,
@@ -1077,13 +1095,13 @@ function piThinkingLevelMap(efforts) {
   return map
 }
 
-function piProvider({ label = "ATool", models, baseURL, token, tokenEnv, headers }) {
-  const headerEntries = cleanHeaders(headers)
+function piProvider({ label = "ATool", models, baseURL, token, tokenEnv, headers, headerEnvs }) {
+  const headerEntries = providerHeaders(headers, headerEnvs, "pi")
   return {
     name: label,
     baseUrl: baseURL,
     api: "openai-completions",
-    apiKey: tokenEnv ? apiKeyReference(tokenEnv, token, "pi") : token,
+    apiKey: tokenEnv ? apiKeyReference(tokenEnv, token, "pi") : literalValue(token, "pi"),
     ...(headerEntries.length > 0 ? { headers: Object.fromEntries(headerEntries) } : {}),
     compat: {
       supportsDeveloperRole: false,
@@ -1202,6 +1220,7 @@ export function configurePi({
   token,
   tokenEnv,
   headers,
+  headerEnvs,
   gateway = null,
   delegate = undefined,
   previousInfo,
@@ -1261,7 +1280,7 @@ export function configurePi({
     modelsConfig.$schema = "https://pi.dev/schemas/models.schema.json"
   }
   const providers = ensureObject(modelsConfig, "providers", modelsFile)
-  providers.atool = piProvider({ models, baseURL, token, tokenEnv, headers })
+  providers.atool = piProvider({ models, baseURL, token, tokenEnv, headers, headerEnvs })
   if (gateway) {
     providers["atool-gateway"] = piProvider({
       label: "ATool Gateway",

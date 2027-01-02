@@ -149,6 +149,52 @@ export function translateMcpServers(
   return servers
 }
 
+const SIGN_IN_TIMEOUT_MS = 10_000
+
+/** The token OpenCode keeps, and renews, for a remote server the user signed in to. */
+async function signInToken(ctx: any, name: string, integrations: ReadonlyMap<string, string>): Promise<string | undefined> {
+  const integrationID = integrations.get(name)
+  if (!integrationID) return undefined
+  const connection = await ctx.integration.connection.active(integrationID)
+  if (!connection) return undefined
+  const value = await ctx.integration.connection.resolve(connection)
+  const token = value?.type === "oauth" ? value.access : value?.type === "key" ? value.key : undefined
+  return typeof token === "string" && token ? token : undefined
+}
+
+/**
+ * Adds the sign-in of each remote MCP server (its OAuth, or the shared `identity` it names).
+ * agy cannot sign in by itself, and OpenCode's config only says that a sign-in is needed.
+ */
+export async function withMcpSignIns(ctx: any, servers: readonly unknown[]): Promise<readonly unknown[]> {
+  const needsSignIn = (server: any) =>
+    (server?.type === "http" || server?.type === "sse") &&
+    !server.headers.some((header: any) => String(header.name).toLowerCase() === "authorization")
+  if (!servers.some(needsSignIn) || !ctx?.integration?.connection?.resolve || !ctx?.mcp?.list) return servers
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<undefined>((resolve) => {
+    timer = setTimeout(() => resolve(undefined), SIGN_IN_TIMEOUT_MS)
+    timer.unref?.()
+  })
+  const inTime = <T>(task: Promise<T>) => Promise.race([task.catch(() => undefined), late])
+  try {
+    const listed: any = await inTime(Promise.resolve(ctx.mcp.list()))
+    const infos: any[] = Array.isArray(listed) ? listed : Array.isArray(listed?.data) ? listed.data : []
+    const integrations = new Map<string, string>(
+      infos.filter((info) => info?.name && info?.integrationID).map((info) => [String(info.name), String(info.integrationID)]),
+    )
+    return await Promise.all(
+      servers.map(async (server: any) => {
+        if (!needsSignIn(server)) return server
+        const token = await inTime(signInToken(ctx, server.name, integrations))
+        return token ? { ...server, headers: [...server.headers, { name: "Authorization", value: `Bearer ${token}` }] } : server
+      }),
+    )
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 export interface AcpPermissionAssertInput {
   readonly sessionID: string
   readonly agent: string

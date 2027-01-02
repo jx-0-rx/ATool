@@ -4,6 +4,16 @@ All notable changes to ATool are documented in this file.
 
 ## [Unreleased]
 
+## [0.6.11] - 2027-01-01
+
+### Fixed
+
+- **Remote MCP servers with a sign-in, in ACP mode:** Antigravity now gets the sign-in OpenCode keeps for each one, its own OAuth or a shared company identity, and the renewed one when it changes in the middle of a conversation. Before, it was refused. An `identity` that runs a command is still not covered: OpenCode does not share its token with plugins.
+- **Hybrid mode** hid the models of the direct provider that Hermes, OpenClaw and Pi cannot use directly. They are now listed through the gateway.
+- **Provider headers with secrets:** a header written as `{env:NAME}` or `{file:PATH}` in OpenCode was copied as plain text into Hermes, OpenClaw and Pi. It is now kept in a user variable, like the API key, and removed on disconnect. Pi also no longer runs a header that starts with `!` as a command.
+- **Working folder in the gateway:** a folder mentioned in a pasted text, a tool result or an answer could be taken as the project. Only what the calling app states counts, and Codex's last change of folder is followed.
+- **Codex opened from ATool** could wait forever if Codex's server stopped answering, or if a turn was stopped while it asked for permission.
+
 ## [0.6.10] - 2027-01-01
 
 ### Fixed

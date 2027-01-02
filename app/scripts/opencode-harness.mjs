@@ -179,17 +179,31 @@ function extractErrorMessage(error) {
  */
 export function callerDirectory(messages) {
   const pattern =
-    /<cwd>\s*([^<\r\n]+?)\s*<\/cwd>|(?:command working directory|primary working directory|working directory|current directory):[ \t]*([^\r\n]+)/gi
-  for (const message of messages) {
-    if (message?.role === "assistant" || message?.role === "tool") continue
-    for (const match of textOf(message?.content).matchAll(pattern)) {
+    /<cwd>\s*([^<\r\n]+?)\s*<\/cwd>|(?:command working directory|primary working directory|working directory|current directory)(?: is)?:[ \t]*([^\r\n]+)/gi
+  const folders = (text) => {
+    const found = []
+    for (const match of text.matchAll(pattern)) {
       const folder = (match[1] || match[2]).trim().replace(/^[`"']|[`"']$/g, "")
       // Network folders are left out: see agyProcessCwd().
       if (!path.isAbsolute(folder) || /^[\\/]{2}/.test(folder)) continue
-      if (fs.statSync(folder, { throwIfNoEntry: false })?.isDirectory()) return folder
+      if (fs.statSync(folder, { throwIfNoEntry: false })?.isDirectory()) found.push(folder)
+    }
+    return found
+  }
+  let latest
+  for (const message of Array.isArray(messages) ? messages : []) {
+    const text = textOf(message?.content)
+    if (message?.role === "system" || message?.role === "developer") {
+      const [folder] = folders(text)
+      if (folder) return folder
+    } else if (message?.role === "user") {
+      // What a person writes or pastes can name any folder; only the block the app adds counts,
+      // and the last one is where it is now.
+      const blocks = text.match(/<(environment_context|system-reminder|env)>[\s\S]*?<\/\1>/gi) ?? []
+      latest = folders(blocks.join("\n")).at(-1) ?? latest
     }
   }
-  return undefined
+  return latest
 }
 
 /**
