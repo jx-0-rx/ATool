@@ -8,7 +8,7 @@ import http from "node:http"
 import os from "node:os"
 import path from "node:path"
 
-const { checkDirectCredential, readAntigravityCredential } = await import(new URL("../../app/src/agy-auth.ts", import.meta.url).href)
+const { AntigravityRenewalUnavailableError, AntigravitySignedOutError, checkDirectCredential, DirectTokenProvider, readAntigravityCredential } = await import(new URL("../../app/src/agy-auth.ts", import.meta.url).href)
 const work = fs.mkdtempSync(path.join(os.tmpdir(), "atool-direct-auth-"))
 let passed = 0
 let homes = 0
@@ -124,6 +124,79 @@ try {
     assert.doesNotMatch(broken.error, /secret-value/)
     const good = await checkDirectCredential({ platform: "win32", env: {}, homeDir: home(), run: keyring("win32", { antigravity: credential("x") }) })
     assert.doesNotMatch(JSON.stringify(good), /token-x|refresh-x/)
+  })
+
+  // A session that worked and has to be renewed two hours later.
+  const renewal = async ({ read = (_n, saved) => saved, google }) => {
+    let now = Date.now()
+    const calls = { reads: 0, google: [] }
+    const saved = { accessToken: "first", refreshToken: "refresh-1", expiresAt: now + HOUR }
+    const provider = new DirectTokenProvider({
+      now: () => now,
+      sleep: async () => {},
+      readCredential: async () => read(++calls.reads, saved),
+      fetch: async (_url, init) => {
+        calls.google.push(new URLSearchParams(init.body).get("refresh_token"))
+        return google(calls.google.length)
+      },
+    })
+    assert.equal(await provider.getAccessToken(), "first")
+    now += 2 * HOUR
+    return { provider, calls, wait: (hours) => (now += hours * HOUR) }
+  }
+  const renewed = () => Response.json({ access_token: "renewed", expires_in: 3600 })
+  const rejected = () => Response.json({ error: "invalid_grant", error_description: "Token has been expired or revoked." }, { status: 400 })
+
+  await test("a credential store that fails for a moment does not end the session", async () => {
+    const once = await renewal({ google: renewed, read: (n, saved) => { if (n === 2) throw new AntigravitySignedOutError("empty"); return saved } })
+    assert.equal(await once.provider.getAccessToken(), "renewed")
+    // Unreadable for good (blocked PowerShell, full disk): the session in memory keeps working.
+    const blocked = await renewal({ google: renewed, read: (n, saved) => { if (n > 1) throw new Error("timed out"); return saved } })
+    assert.equal(await blocked.provider.getAccessToken(), "renewed")
+    blocked.wait(2)
+    assert.equal(await blocked.provider.getAccessToken(), "renewed")
+    assert.deepEqual(blocked.calls.google, ["refresh-1", "refresh-1"])
+  })
+
+  await test("signing out stops using the session kept in memory", async () => {
+    const out = await renewal({ google: renewed, read: (n, saved) => { if (n > 1) throw new AntigravitySignedOutError("empty"); return saved } })
+    await assert.rejects(() => out.provider.getAccessToken(), AntigravitySignedOutError)
+    await assert.rejects(() => out.provider.getAccessToken(), AntigravitySignedOutError)
+    assert.equal(out.calls.google.length, 0)
+  })
+
+  await test("network failures while renewing are repeated and never ask to sign in", async () => {
+    const failures = [
+      () => { throw new TypeError("fetch failed") },
+      () => new Response("busy", { status: 503 }),
+      () => Response.json({ error: "rate_limited" }, { status: 429 }),
+      () => new Response("<html>Wi-Fi sign-in</html>", { status: 200 }),
+    ]
+    for (const fail of failures) {
+      const back = await renewal({ google: (n) => (n <= 3 ? fail() : renewed()) })
+      assert.equal(await back.provider.getAccessToken(), "renewed")
+      const down = await renewal({ google: fail })
+      await assert.rejects(() => down.provider.getAccessToken(), (error) => error instanceof AntigravityRenewalUnavailableError && !/agy login/.test(error.message))
+    }
+  })
+
+  await test("a rejected session is not repeated, and a new sign-in is picked up", async () => {
+    const revoked = await renewal({ google: rejected })
+    await assert.rejects(() => revoked.provider.getAccessToken(), /no longer accepts.*agy login/)
+    assert.equal(revoked.calls.google.length, 1)
+    const again = await renewal({
+      google: (n) => (n === 1 ? rejected() : renewed()),
+      read: (n, saved) => (n > 2 ? { ...saved, accessToken: "second", refreshToken: "refresh-2" } : saved),
+    })
+    assert.equal(await again.provider.getAccessToken(), "renewed")
+    assert.deepEqual(again.calls.google, ["refresh-1", "refresh-2"])
+  })
+
+  await test("simultaneous requests renew the session once", async () => {
+    const many = await renewal({ google: renewed })
+    const tokens = await Promise.all(Array.from({ length: 8 }, () => many.provider.getAccessToken()))
+    assert.deepEqual(new Set(tokens), new Set(["renewed"]))
+    assert.equal(many.calls.google.length, 1)
   })
 
   await test("the published bundle uses the file session in a real Direct request", async () => {

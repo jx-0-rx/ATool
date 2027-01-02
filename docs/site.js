@@ -10,7 +10,7 @@
     String(value == null ? "" : value).replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
   const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
   const STORAGE_KEY = "atool-site-demo-v1";
-  const VERSION = "0.6.11";
+  const VERSION = "0.6.12";
 
   // Public demo: no account quota or plan data is included.
   const QUOTA_GROUPS = [];
@@ -55,6 +55,7 @@
   const CONVERSATIONS = [];
 
   const RELEASES = [
+    { tag: "v0.6.12", version: "0.6.12", date: "2027-01-02", name: "ATool v0.6.12 - Direct mode keeps the session after hours of use", notes: "Direct renews the Antigravity token about every hour. A system keyring that did not answer, or a network not ready after sleep, no longer ends the turn asking to sign in again: ATool retries, falls back to the session in memory and reports connection problems as such. It only asks for agy login when Google rejects the session or none is saved." },
     { tag: "v0.6.11", version: "0.6.11", date: "2027-01-01", name: "ATool v0.6.11 - Signed-in MCP servers, hybrid models and safer headers", notes: "In ACP mode, Antigravity can use remote MCP servers that need a sign-in, and follows its renewal. Hybrid mode lists every model of the direct provider, secret headers stay in user variables, the gateway no longer mistakes a pasted folder for the project, and Codex opened from ATool no longer waits forever for a lost answer." },
     { tag: "v0.6.10", version: "0.6.10", date: "2027-01-01", name: "ATool v0.6.10 - Direct mode on other computers, attachments and context", notes: "Direct finds the Antigravity session wherever agy keeps it on Windows, macOS, Linux and WSL, and atool doctor says why when it cannot. Audio, video, JSON, code and files without a type reach the model in Direct and ACP. Other apps get the real context limits and images in ACP mode, changing mode keeps the history, chats that start alike no longer share a session, and ATool waits for OpenCode to load its models." },
     { tag: "v0.6.9", version: "0.6.9", date: "2026-12-31", name: "ATool v0.6.9 - Connection audit fixes, installer CDN fixes and multi-harness Visual Lab", notes: "Direct-native connections send upstream model IDs, reject expiring OAuth tokens, keep versioned base URLs and refuse non-Bearer auth. Antigravity /use no longer falls back on a lagging transcript; Claude attachments use valid ACP document blocks; agy modes/fullAccess fixed; MCP shutdown kills the whole tree; env-key persistence rolls back on failures; Pi validates mcp.json first; snapshots keep mixed template headers; in-process providers respect user providers; gateway-bridge fails closed; uninstaller removes state, backups, CODEX_CLI_PATH and env leftovers. Online installers derive the release checksum through GitHub redirects (and decode byte streams in PS 5.1). Website: Visual Lab now simulates all seven harnesses with faithful terminal/IDE UIs and a shared model state." },
@@ -115,7 +116,7 @@
   const HERO_MODES = {
     apps: {
       name: "All four apps",
-      badge: ["v0.6.11", "success"],
+      badge: ["v0.6.12", "success"],
       text: "ATool is the local hub for OpenCode, Antigravity 2.0/CLI/IDE, Claude Code/Claude app, Codex/Codex app, Hermes Agent, OpenClaw and Pi. Shared models and conversations, every ATool model in the three agent apps (direct HTTPS without localhost or hybrid gateway, MCP delegation), /use in Claude and Antigravity, the Codex app menu, the ATool Providers panel, quota/cost/updates and installers from GitHub Releases. Node.js 18+ is the only hard requirement; agy is optional.",
       link: "#architecture",
     },
@@ -339,7 +340,7 @@ After the tool returns, verify the game files exist and reply with the tool's an
         state.updates.checked = true;
         state.updates.message = `ATool v${state.updates.available} is available (you have v${state.updates.installed}).`;
         state.updates.showReleases = true;
-        state.updates.selectedRelease = "v0.6.11";
+        state.updates.selectedRelease = "v0.6.12";
         toast("success", "ATool orchestrator", "Saved Planner Demo Model A (High) · Executor Demo Model B (High).");
       },
     },
@@ -360,10 +361,10 @@ After the tool returns, verify the game files exist and reply with the tool's an
         installed: VERSION,
         previous: "",
         staged: "",
-        available: "0.6.11",
+        available: "0.6.12",
         checked: false,
         rollbackAvailable: false,
-        selectedRelease: "v0.6.11",
+        selectedRelease: "v0.6.12",
         showReleases: false,
         showLog: false,
         message: "",
@@ -1436,7 +1437,7 @@ After the tool returns, verify the game files exist and reply with the tool's an
         updatesBody += `<div class="release-notes"><strong>${esc(picked.name)}</strong><br>${esc(picked.notes)}</div>`;
       }
       if (updates.showLog) {
-        updatesBody += `<div class="log-box">2026-01-01T00:00:00Z [update] OK version=0.6.11 source=demo\n2026-01-01T00:00:00Z [mode] OK transport=direct\n2026-01-01T00:00:00Z (simulated log tail)</div>`;
+        updatesBody += `<div class="log-box">2026-01-01T00:00:00Z [update] OK version=0.6.12 source=demo\n2026-01-01T00:00:00Z [mode] OK transport=direct\n2026-01-01T00:00:00Z (simulated log tail)</div>`;
       }
       updatesBody +=
         `<div style="border-top:1px solid #1e2d43;padding-top:8px"><p class="panel-hint" style="margin-bottom:6px">Uninstall removes the Antigravity provider, companion plugin, Desktop GUI link, Antigravity bridge plugin and ATool data files from this machine.</p><button type="button" class="p-btn" style="color:#fca5a5;border-color:rgba(248,113,113,.45)" data-action="uninstall-atool">Uninstall ATool</button></div>`;
@@ -2180,7 +2181,7 @@ After the tool returns, verify the game files exist and reply with the tool's an
         } else if (op === "uninstall") {
           pushTerm("Simulation: uninstall is disabled in the browser demo.", "warn");
         } else if (op === "log" || op === "openlog") {
-          pushTerm("ATool log tail: [update] OK version=0.6.11 · [mode] OK transport=direct (simulated)", "dim");
+          pushTerm("ATool log tail: [update] OK version=0.6.12 · [mode] OK transport=direct (simulated)", "dim");
         } else {
           pushTerm("Update actions: check · install [tag] · download [tag] · notes · status · rollback · uninstall · log · help", "dim");
         }

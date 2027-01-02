@@ -17,8 +17,8 @@ using System.Text.RegularExpressions;
 [assembly: System.Reflection.AssemblyDescription("Install ATool from the latest GitHub release")]
 [assembly: System.Reflection.AssemblyProduct("ATool")]
 [assembly: System.Reflection.AssemblyCompany("ATool")]
-[assembly: System.Reflection.AssemblyVersion("0.6.11.0")]
-[assembly: System.Reflection.AssemblyFileVersion("0.6.11.0")]
+[assembly: System.Reflection.AssemblyVersion("0.6.12.0")]
+[assembly: System.Reflection.AssemblyFileVersion("0.6.12.0")]
 
 static class Program
 {
@@ -251,7 +251,7 @@ static class Program
         }
         try { ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12; } catch { }
         HttpWebRequest request = (HttpWebRequest)WebRequest.Create(url);
-        request.UserAgent = "ATool-Setup/0.6.11";
+        request.UserAgent = "ATool-Setup/0.6.12";
         request.Timeout = 60000;
         request.ReadWriteTimeout = 60000;
         using (WebResponse response = request.GetResponse())

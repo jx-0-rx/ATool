@@ -25,6 +25,19 @@ const OAUTH_CLIENT_ID =
 const OAUTH_CLIENT_SECRET = process.env.ATOOL_ANTIGRAVITY_OAUTH_CLIENT_SECRET?.trim() || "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"
 const OAUTH_TOKEN_URL = "https://oauth2.googleapis.com/token"
 const TOKEN_REFRESH_MARGIN_MS = 2 * 60 * 1000
+const TOKEN_REQUEST_TIMEOUT_MS = 15_000
+/** Waits before repeating a step that failed for a reason that usually passes, such as waking from sleep. */
+const RETRY_DELAYS_MS = [500, 1_500, 4_000]
+
+/** No session is saved: the user never signed in, or signed out. */
+export class AntigravitySignedOutError extends Error {
+  override readonly name = "AntigravitySignedOutError"
+}
+
+/** The session is still valid, but it could not be renewed right now. Worth retrying. */
+export class AntigravityRenewalUnavailableError extends Error {
+  override readonly name = "AntigravityRenewalUnavailableError"
+}
 
 function isRecord(value: unknown): value is Record<string, any> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value)
@@ -68,7 +81,11 @@ public static class OpenCodeAgyCredential {
   public static extern void CredFree(IntPtr buffer);
   public static string Read(string target) {
     IntPtr pointer;
-    if (!CredRead(target, 1, 0, out pointer)) return "";
+    if (!CredRead(target, 1, 0, out pointer)) {
+      int error = Marshal.GetLastWin32Error();
+      if (error == 1168) return ""; // ERROR_NOT_FOUND
+      throw new System.ComponentModel.Win32Exception(error);
+    }
     try {
       CREDENTIAL credential = (CREDENTIAL)Marshal.PtrToStructure(pointer, typeof(CREDENTIAL));
       byte[] bytes = new byte[credential.CredentialBlobSize];
@@ -301,7 +318,8 @@ export async function readAntigravityCredential(options: ReadCredentialOptions =
     platform === "linux" && failures.some((item) => item.includes("command not found"))
       ? " Install secret-tool (libsecret-tools on Debian/Ubuntu)."
       : ""
-  throw new Error(
+  // Only an empty store means signed out; anything else may work on the next try.
+  throw new (failures.length > 0 ? Error : AntigravitySignedOutError)(
     `Direct mode could not read the Antigravity session.${failures.length > 0 ? ` ${failures.join("; ")}.` : " No saved session was found."}${secretToolHint} Run \`agy login\` as the same user that runs OpenCode, or use ACP mode.`,
   )
 }
@@ -326,40 +344,67 @@ export interface DirectTokenProviderOptions {
   readonly readCredential?: () => Promise<StoredAntigravityCredential>
   readonly fetch?: typeof globalThis.fetch
   readonly now?: () => number
+  /** Waits between retries (replaced in tests). */
+  readonly sleep?: (ms: number) => Promise<unknown>
+}
+
+interface RenewedToken {
+  readonly accessToken: string
+  readonly expiresAt: number
+  readonly refreshToken?: string
 }
 
 export class DirectTokenProvider {
   private readonly readCredential: () => Promise<StoredAntigravityCredential>
   private readonly fetchFn: typeof globalThis.fetch
   private readonly now: () => number
-  private cached?: { accessToken: string; expiresAt: number; refreshToken?: string }
+  private readonly sleep: (ms: number) => Promise<unknown>
+  private cached?: RenewedToken
   private reading?: Promise<StoredAntigravityCredential>
-  private refreshing?: Promise<{ accessToken: string; expiresAt: number; refreshToken?: string }>
+  private refreshing?: Promise<RenewedToken>
 
   constructor(options: DirectTokenProviderOptions = {}) {
     this.readCredential = options.readCredential ?? (() => readAntigravityCredential())
     this.fetchFn = options.fetch ?? globalThis.fetch.bind(globalThis)
     this.now = options.now ?? (() => Date.now())
+    this.sleep = options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)))
   }
 
+  /**
+   * Reads the saved session. When it worked before in this process, a failed read is
+   * repeated, and a store that stays unreadable falls back to the session in memory.
+   * A store that stays empty means the user signed out, so the old session is dropped.
+   */
   private async loadCredential(): Promise<StoredAntigravityCredential> {
-    if (!this.reading) {
-      this.reading = this.readCredential().finally(() => {
-        this.reading = undefined
-      })
-    }
+    this.reading ??= (async () => {
+      for (let attempt = 0; ; attempt++) {
+        try {
+          return await this.readCredential()
+        } catch (error) {
+          const known = this.cached
+          if (!known?.refreshToken) throw error
+          if (attempt < 2) {
+            await this.sleep(RETRY_DELAYS_MS[attempt]!)
+            continue
+          }
+          if (error instanceof AntigravitySignedOutError) {
+            this.cached = undefined
+            throw error
+          }
+          return known
+        }
+      }
+    })().finally(() => {
+      this.reading = undefined
+    })
     return this.reading
   }
 
-  private async refreshToken(credential: StoredAntigravityCredential): Promise<{
-    accessToken: string
-    expiresAt: number
-    refreshToken?: string
-  }> {
-    const refreshToken = credential.refreshToken ?? this.cached?.refreshToken
-    if (!refreshToken) throw new Error("The Antigravity credential does not have a refresh_token.")
-    if (!this.refreshing) {
-      this.refreshing = (async () => {
+  /** Asks Google for a new access token, repeating the request while the failure looks temporary. */
+  private async requestToken(refreshToken: string): Promise<RenewedToken> {
+    for (let attempt = 0; ; attempt++) {
+      let detail: string
+      try {
         const response = await this.fetchFn(OAUTH_TOKEN_URL, {
           method: "POST",
           headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -369,6 +414,7 @@ export class DirectTokenProvider {
             refresh_token: refreshToken,
             grant_type: "refresh_token",
           }).toString(),
+          signal: AbortSignal.timeout(TOKEN_REQUEST_TIMEOUT_MS),
         })
         const text = await response.text()
         let parsed: any
@@ -377,77 +423,83 @@ export class DirectTokenProvider {
         } catch {
           parsed = undefined
         }
-        if (!response.ok || typeof parsed?.access_token !== "string") {
-          const detail = parsed?.error_description ?? parsed?.error ?? text.slice(0, 300)
-          throw new Error(`Could not refresh the Antigravity OAuth token (${response.status}): ${detail}`)
+        if (response.ok && typeof parsed?.access_token === "string") {
+          const expiresIn = typeof parsed.expires_in === "number" ? parsed.expires_in : 3600
+          return {
+            accessToken: parsed.access_token,
+            expiresAt: this.now() + expiresIn * 1000,
+            refreshToken: typeof parsed.refresh_token === "string" ? parsed.refresh_token : refreshToken,
+          }
         }
-        const expiresIn = typeof parsed.expires_in === "number" ? parsed.expires_in : 3600
-        return {
-          accessToken: parsed.access_token,
-          expiresAt: this.now() + expiresIn * 1000,
-          ...(typeof parsed.refresh_token === "string" ? { refreshToken: parsed.refresh_token } : {}),
+        detail = `${response.status}: ${parsed?.error_description ?? parsed?.error ?? text.slice(0, 300)}`
+        // Google rejected this session, so repeating the request cannot help. A page that is
+        // not Google's JSON comes from a proxy or a Wi-Fi sign-in page, and does pass.
+        if (parsed?.error && response.status >= 400 && response.status < 500 && ![408, 429].includes(response.status)) {
+          throw new SessionRejectedError(detail)
         }
-      })().finally(() => {
-        this.refreshing = undefined
-      })
+      } catch (error) {
+        if (error instanceof SessionRejectedError) throw error
+        detail = error instanceof Error ? error.message : String(error)
+      }
+      const delay = RETRY_DELAYS_MS[attempt]
+      if (delay === undefined) {
+        throw new AntigravityRenewalUnavailableError(
+          `Could not reach Google to renew the Antigravity session (${detail}). You are still signed in; check the connection and try again.`,
+        )
+      }
+      await this.sleep(delay)
     }
-    const refreshed = await this.refreshing
-    this.cached = { ...refreshed, refreshToken: refreshed.refreshToken ?? refreshToken }
-    return refreshed
+  }
+
+  private async renew(credential: StoredAntigravityCredential): Promise<string> {
+    const refreshToken = credential.refreshToken
+    if (!refreshToken) throw new SessionRejectedError("the saved session has no refresh_token")
+    this.refreshing ??= this.requestToken(refreshToken).finally(() => {
+      this.refreshing = undefined
+    })
+    this.cached = await this.refreshing
+    return this.cached.accessToken
+  }
+
+  /** Keeps and returns the saved token when it is valid for at least `marginMs`. */
+  private useSaved(credential: StoredAntigravityCredential, marginMs: number): string | undefined {
+    const { accessToken, expiresAt, refreshToken } = credential
+    if (!accessToken || expiresAt <= this.now() + marginMs) return undefined
+    this.cached = { accessToken, expiresAt, ...(refreshToken ? { refreshToken } : {}) }
+    return accessToken
   }
 
   async getAccessToken(forceRefresh = false): Promise<string> {
-    const now = this.now()
-    if (
-      !forceRefresh &&
-      this.cached?.accessToken &&
-      this.cached.expiresAt > now + TOKEN_REFRESH_MARGIN_MS
-    ) {
+    if (!forceRefresh && this.cached && this.cached.expiresAt > this.now() + TOKEN_REFRESH_MARGIN_MS) {
       return this.cached.accessToken
     }
-    let credential = await this.loadCredential()
-    if (
-      !forceRefresh &&
-      credential.accessToken &&
-      credential.expiresAt > now + TOKEN_REFRESH_MARGIN_MS
-    ) {
-      this.cached = {
-        accessToken: credential.accessToken,
-        expiresAt: credential.expiresAt,
-        ...(credential.refreshToken ? { refreshToken: credential.refreshToken } : {}),
-      }
-      return credential.accessToken
-    }
+    const credential = await this.loadCredential()
+    const saved = forceRefresh ? undefined : this.useSaved(credential, TOKEN_REFRESH_MARGIN_MS)
+    if (saved) return saved
     try {
-      const refreshed = await this.refreshToken(credential)
-      return refreshed.accessToken
+      return await this.renew(credential)
     } catch (error) {
-      if (!forceRefresh && credential.accessToken && credential.expiresAt > now + 5_000) {
-        this.cached = {
-          accessToken: credential.accessToken,
-          expiresAt: credential.expiresAt,
-          ...(credential.refreshToken ? { refreshToken: credential.refreshToken } : {}),
-        }
-        return credential.accessToken
+      const stillValid = forceRefresh ? undefined : this.useSaved(credential, 5_000)
+      if (stillValid) return stillValid
+      // `agy` may have renewed the session, or the user signed in again, in the meantime.
+      const latest = await this.loadCredential()
+      if (latest.accessToken !== credential.accessToken) {
+        const renewed = this.useSaved(latest, 5_000)
+        if (renewed) return renewed
       }
-      // The credential may have been refreshed by `agy`; a second attempt reads the keychain again.
-      try {
-        credential = await this.loadCredential()
-        if (!forceRefresh && credential.accessToken && credential.expiresAt > this.now() + 5_000) {
-          this.cached = {
-            accessToken: credential.accessToken,
-            expiresAt: credential.expiresAt,
-            ...(credential.refreshToken ? { refreshToken: credential.refreshToken } : {}),
-          }
-          return credential.accessToken
+      if (!(error instanceof SessionRejectedError)) throw error
+      if (latest.refreshToken && latest.refreshToken !== credential.refreshToken) {
+        try {
+          return await this.renew(latest)
+        } catch (second) {
+          if (!(second instanceof SessionRejectedError)) throw second
         }
-        const refreshed = await this.refreshToken(credential)
-        return refreshed.accessToken
-      } catch {
-        throw new Error(
-          `Could not refresh the Antigravity OAuth token: ${error instanceof Error ? error.message : String(error)}. Sign in again with \`agy login\`.`,
-        )
       }
+      this.cached = undefined
+      throw new Error(`Google no longer accepts the saved Antigravity session (${error.message}). Sign in again with \`agy login\`.`)
     }
   }
 }
+
+/** Google refused the refresh token itself. */
+class SessionRejectedError extends Error {}

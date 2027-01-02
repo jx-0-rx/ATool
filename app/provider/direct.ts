@@ -8,7 +8,7 @@ import {
   resolveVariantModelMeta,
   type CatalogModelInfo,
 } from "../src/model-meta.ts"
-import { DirectTokenProvider } from "../src/agy-auth.ts"
+import { AntigravityRenewalUnavailableError, DirectTokenProvider } from "../src/agy-auth.ts"
 import { buildAgyCliUserAgent, detectAgyBuildInfo } from "../src/agy-version.ts"
 
 const SE = StreamEvent as any
@@ -2215,6 +2215,9 @@ export class DirectManager {
       try {
         token = await this.getAccessToken(attempt > 0)
       } catch (error) {
+        if (signal?.aborted) return { cancelled: true }
+        // A connection problem, not a sign-in one: typed, so OpenCode retries the turn.
+        if (error instanceof AntigravityRenewalUnavailableError) throw createDirectTransportAIError(error, this.endpoint)
         return { friendly: error instanceof Error ? error.message : String(error) }
       }
       try {

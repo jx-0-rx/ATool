@@ -4,6 +4,13 @@ All notable changes to ATool are documented in this file.
 
 ## [Unreleased]
 
+## [0.6.12] - 2027-01-02
+
+### Fixed
+
+- **Direct mode lost the session after a few hours:** the Antigravity token is renewed about every hour, and one failure at that moment (the system keyring not answering, or the network not ready after sleep) ended the turn asking to sign in again, although the session was still valid. Those failures are now retried, an unreadable keyring falls back to the session in memory, and a connection problem is reported as such so OpenCode retries the turn. ATool only asks for `agy login` when Google rejects the session or none is saved.
+- **Windows Credential Manager** errors were reported as "No saved session was found". The real reason is now shown.
+
 ## [0.6.11] - 2027-01-01
 
 ### Fixed
