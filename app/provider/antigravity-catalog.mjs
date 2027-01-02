@@ -767,15 +767,56 @@ async function discoverModels(options) {
 }
 
 // app/src/model-catalog-api.ts
-import fs7 from "node:fs";
+import fs8 from "node:fs";
 
 // app/src/agy-auth.ts
 import { execFile } from "node:child_process";
+import fs5 from "node:fs";
+import os3 from "node:os";
+import path5 from "node:path";
+import { promisify } from "node:util";
+
+// app/src/runtime.ts
 import fs4 from "node:fs";
 import path4 from "node:path";
-import { promisify } from "node:util";
+function findInPath(names) {
+  const pathValue = process.env.PATH ?? process.env.Path ?? "";
+  for (const dir of pathValue.split(path4.delimiter).filter(Boolean)) {
+    for (const name of names) {
+      const candidate = path4.join(dir, name);
+      try {
+        if (fs4.statSync(candidate).isFile()) return candidate;
+      } catch {
+      }
+    }
+  }
+  return void 0;
+}
+function resolvePowerShell() {
+  if (process.platform !== "win32") return void 0;
+  const systemRoot = process.env.SystemRoot ?? "C:\\Windows";
+  const candidates = [
+    path4.join(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
+    path4.join(process.env.ProgramFiles ?? "C:\\Program Files", "PowerShell", "7", "pwsh.exe"),
+    findInPath(["pwsh.exe", "powershell.exe"])
+  ];
+  for (const candidate of candidates) {
+    if (!candidate) continue;
+    try {
+      if (fs4.statSync(candidate).isFile()) return candidate;
+    } catch {
+    }
+  }
+  return void 0;
+}
+
+// app/src/agy-auth.ts
 var execFileAsync = promisify(execFile);
-var CREDENTIAL_TARGET = "gemini:antigravity-unified";
+var KEYRING_SERVICE = "gemini";
+var SLOTS = {
+  unified: { account: "antigravity-unified", file: "antigravity-oauth-token-unified" },
+  legacy: { account: "antigravity", file: "antigravity-oauth-token" }
+};
 var OAUTH_CLIENT_ID = process.env.ATOOL_ANTIGRAVITY_OAUTH_CLIENT_ID?.trim() || "884354919052-36trc1jjb3tguiac32ov6cod268c5blh.apps.googleusercontent.com";
 var OAUTH_CLIENT_SECRET = process.env.ATOOL_ANTIGRAVITY_OAUTH_CLIENT_SECRET?.trim() || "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";
 var OAUTH_TOKEN_URL = "https://oauth2.googleapis.com/token";
@@ -822,25 +863,8 @@ public static class OpenCodeAgyCredential {
   }
 }
 "@
-[Console]::Out.Write([OpenCodeAgyCredential]::Read("gemini:antigravity-unified"))
+[Console]::Out.Write([OpenCodeAgyCredential]::Read("__TARGET__"))
 `;
-function resolveWindowsPowerShell() {
-  const systemRoot = process.env.SystemRoot ?? "C:\\Windows";
-  const candidates = [
-    path4.join(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
-    path4.join(process.env.ProgramFiles ?? "C:\\Program Files", "PowerShell", "7", "pwsh.exe"),
-    "powershell.exe",
-    "pwsh"
-  ];
-  for (const candidate of candidates) {
-    if (candidate === "powershell.exe" || candidate === "pwsh") return candidate;
-    try {
-      if (fs4.statSync(candidate).isFile()) return candidate;
-    } catch {
-    }
-  }
-  return "powershell.exe";
-}
 function decodeJwtExpiry(token) {
   if (!token) return void 0;
   const parts = token.split(".");
@@ -872,93 +896,145 @@ function parseAntigravityCredential(raw) {
   const expiresAt = parseExpiry(token?.expiry ?? token?.expires_at ?? token?.expiresAt, accessToken);
   const email = typeof parsed?.id_token_email === "string" ? parsed.id_token_email : typeof parsed?.email === "string" ? parsed.email : void 0;
   if (!accessToken && !refreshToken) throw new Error("The Antigravity credential does not contain OAuth tokens.");
-  return { accessToken, refreshToken, expiresAt, ...email ? { email } : {} };
+  const authMethod = typeof parsed?.auth_method === "string" ? parsed.auth_method : void 0;
+  return {
+    accessToken,
+    refreshToken,
+    expiresAt,
+    ...email ? { email } : {},
+    ...authMethod ? { authMethod } : {}
+  };
 }
-async function readMacCredential() {
-  const result = await execFileAsync(
-    "security",
-    ["find-generic-password", "-s", CREDENTIAL_TARGET, "-w"],
-    { timeout: 1e4, maxBuffer: 1024 * 1024, encoding: "utf8" }
-  );
+function decodeKeyringSecret(raw) {
+  const text = raw.trim();
+  if (text.startsWith("go-keyring-base64:")) {
+    return Buffer.from(text.slice("go-keyring-base64:".length), "base64").toString("utf8");
+  }
+  if (text.startsWith("go-keyring-encoded:")) {
+    return Buffer.from(text.slice("go-keyring-encoded:".length), "hex").toString("utf8");
+  }
+  if (!text.startsWith("{") && /^[A-Za-z0-9+/=\r\n]+$/.test(text)) {
+    const decoded = Buffer.from(text, "base64").toString("utf8").trim();
+    if (decoded.startsWith("{")) return decoded;
+  }
+  return raw;
+}
+var runCommand = async (command, args, options) => {
+  const result = await execFileAsync(command, [...args], {
+    windowsHide: true,
+    timeout: 2e4,
+    maxBuffer: 2 * 1024 * 1024,
+    encoding: "utf8",
+    ...options?.env ? { env: options.env } : {}
+  });
   return String(result.stdout ?? "").trim();
-}
-async function readLinuxCredential() {
-  const attempts = [
-    ["lookup", "service", CREDENTIAL_TARGET],
-    ["lookup", "target", CREDENTIAL_TARGET]
-  ];
-  let lastError;
-  for (const args of attempts) {
-    try {
-      const result = await execFileAsync("secret-tool", args, {
-        timeout: 1e4,
-        maxBuffer: 1024 * 1024,
-        encoding: "utf8"
-      });
-      const value = String(result.stdout ?? "").trim();
-      if (value) return value;
-    } catch (error) {
-      lastError = error;
-    }
+};
+function isIsolatedLinux() {
+  if (fs5.existsSync("/.dockerenv") || fs5.existsSync("/run/.containerenv")) return true;
+  try {
+    return /microsoft|wsl/i.test(fs5.readFileSync("/proc/sys/kernel/osrelease", "utf8"));
+  } catch {
+    return false;
   }
-  throw lastError ?? new Error("secret-tool did not return a credential");
 }
-async function readAntigravityCredential() {
-  const envJson = process.env.ANTIGRAVITY_CREDENTIAL_JSON?.trim();
-  if (envJson) return parseAntigravityCredential(envJson);
-  let raw = "";
-  if (process.platform === "win32") {
-    const powershell = resolveWindowsPowerShell();
-    let stdout = "";
-    try {
-      const result = await execFileAsync(
-        powershell,
-        ["-NoProfile", "-NonInteractive", "-Command", POWERSHELL_READ_CREDENTIAL],
-        { windowsHide: true, timeout: 2e4, maxBuffer: 2 * 1024 * 1024, encoding: "utf8" }
-      );
-      stdout = String(result.stdout ?? "").trim();
-    } catch (error) {
-      throw new Error(
-        `Could not read the Antigravity credential (${error instanceof Error ? error.message : String(error)}).`
-      );
-    }
-    if (!stdout) {
-      throw new Error(
-        "The `gemini:antigravity-unified` credential was not found. Sign in with `agy login` and try again."
-      );
-    }
-    raw = Buffer.from(stdout, "base64").toString("utf8");
-  } else if (process.platform === "darwin") {
-    try {
-      raw = await readMacCredential();
-    } catch (error) {
-      throw new Error(
-        `Could not read the Antigravity credential from Keychain (${error instanceof Error ? error.message : String(error)}). Sign in with \`agy login\` or set ANTIGRAVITY_CREDENTIAL_JSON.`
-      );
-    }
-  } else {
-    try {
-      raw = await readLinuxCredential();
-    } catch (error) {
-      throw new Error(
-        `Could not read the Antigravity credential from secret-tool (${error instanceof Error ? error.message : String(error)}). Install libsecret-tools (secret-tool) and sign in with \`agy login\`, or set ANTIGRAVITY_CREDENTIAL_JSON.`
-      );
-    }
-  }
-  if (!raw.trim()) {
-    throw new Error(
-      "The Antigravity credential was not found. Sign in with `agy login` or set ANTIGRAVITY_CREDENTIAL_JSON."
+function usesFileStorage(options) {
+  const { env, platform } = options;
+  if (/^(1|true)$/i.test(env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE?.trim() ?? "")) return true;
+  if (platform !== "darwin" && (env.SSH_CONNECTION || env.SSH_CLIENT || env.SSH_TTY)) return true;
+  if (platform !== "linux") return false;
+  if (env.WSL_DISTRO_NAME || env.WSL_INTEROP || env.KUBERNETES_SERVICE_HOST) return true;
+  if (options.isolatedLinux ?? isIsolatedLinux()) return true;
+  if (env.DBUS_SESSION_BUS_ADDRESS) return false;
+  const runtimeDir = env.XDG_RUNTIME_DIR || `/run/user/${process.getuid?.() ?? 0}`;
+  return !fs5.existsSync(path5.join(runtimeDir, "bus"));
+}
+function commandFailure(error) {
+  const failure = error;
+  if (failure?.code === "ENOENT") return "command not found";
+  if (failure?.killed) return "timed out";
+  const stderr = String(failure?.stderr ?? "").split(/\r?\n/).map((line) => line.trim()).find(Boolean);
+  return stderr ?? (typeof failure?.code === "number" ? `exit code ${failure.code}` : "could not be read");
+}
+async function readKeyring(slot, platform, env, run) {
+  const account = SLOTS[slot].account;
+  if (platform === "win32") {
+    const childEnv = Object.fromEntries(Object.entries(env).filter(([name]) => name.toLowerCase() !== "psmodulepath"));
+    const script = POWERSHELL_READ_CREDENTIAL.replace("__TARGET__", `${KEYRING_SERVICE}:${account}`);
+    const encoded = await run(
+      resolvePowerShell() ?? "powershell.exe",
+      ["-NoProfile", "-NonInteractive", "-Command", script],
+      { env: childEnv }
     );
+    return Buffer.from(encoded, "base64").toString("utf8");
   }
-  const trimmed = raw.trim();
-  if (!trimmed.startsWith("{") && /^[A-Za-z0-9+/=\r\n]+$/.test(trimmed)) {
+  if (platform === "darwin") {
+    return run("/usr/bin/security", ["find-generic-password", "-s", KEYRING_SERVICE, "-a", account, "-w"]);
+  }
+  return run("secret-tool", ["lookup", "service", KEYRING_SERVICE, "username", account]);
+}
+var KEYRING_NAMES = {
+  win32: "Windows Credential Manager",
+  darwin: "macOS Keychain"
+};
+async function readAntigravityCredential(options = {}) {
+  const env = options.env ?? process.env;
+  const platform = options.platform ?? process.platform;
+  const run = options.run ?? runCommand;
+  const envJson = env.ANTIGRAVITY_CREDENTIAL_JSON?.trim();
+  if (envJson) return { ...parseAntigravityCredential(envJson), source: "ANTIGRAVITY_CREDENTIAL_JSON" };
+  const geminiDir = path5.join(options.homeDir ?? os3.homedir(), ".gemini");
+  const cliDir = path5.join(geminiDir, "antigravity-cli");
+  const stores = usesFileStorage({ ...options, env, platform }) ? ["file", "keyring"] : ["keyring", "file"];
+  const markers = {
+    keyring: path5.join(geminiDir, "antigravity-unified-session"),
+    file: path5.join(cliDir, "antigravity-oauth-token-unified-session")
+  };
+  const failures = [];
+  const readSlot = async (store, slot) => {
+    const name = store === "file" ? SLOTS[slot].file : SLOTS[slot].account;
+    const source = `${store === "file" ? "agy session file" : KEYRING_NAMES[platform] ?? "Secret Service"} (${name})`;
     try {
-      const decoded = Buffer.from(trimmed, "base64").toString("utf8").trim();
-      if (decoded.startsWith("{")) raw = decoded;
-    } catch {
+      const file = path5.join(cliDir, SLOTS[slot].file);
+      if (store === "file" && !fs5.existsSync(file)) return void 0;
+      const raw = store === "file" ? fs5.readFileSync(file, "utf8") : await readKeyring(slot, platform, env, run);
+      if (!raw.trim()) return void 0;
+      return { ...parseAntigravityCredential(decodeKeyringSecret(raw)), source };
+    } catch (error) {
+      const code = error?.code;
+      const missing = platform === "linux" && code === 1 && !error.stderr || platform === "darwin" && code === 44;
+      const irrelevant = store === "keyring" && stores[0] === "file" && code === "ENOENT";
+      if (!missing && !irrelevant) {
+        const detail = error instanceof SyntaxError ? "invalid JSON" : code === void 0 ? "unreadable credential" : commandFailure(error);
+        failures.push(`${source}: ${detail}`);
+      }
+      return void 0;
     }
+  };
+  for (const store of stores) {
+    if (fs5.existsSync(markers[store])) {
+      const active = await readSlot(store, "unified");
+      if (active) return active;
+      continue;
+    }
+    const found = [await readSlot(store, "legacy"), await readSlot(store, "unified")].filter((item) => item !== void 0);
+    if (found.length > 0) return found.reduce((best, item) => item.expiresAt > best.expiresAt ? item : best);
   }
-  return parseAntigravityCredential(raw);
+  const secretToolHint = platform === "linux" && failures.some((item) => item.includes("command not found")) ? " Install secret-tool (libsecret-tools on Debian/Ubuntu)." : "";
+  throw new Error(
+    `Direct mode could not read the Antigravity session.${failures.length > 0 ? ` ${failures.join("; ")}.` : " No saved session was found."}${secretToolHint} Run \`agy login\` as the same user that runs OpenCode, or use ACP mode.`
+  );
+}
+async function checkDirectCredential(options = {}) {
+  try {
+    const credential = await readAntigravityCredential(options);
+    return {
+      ok: true,
+      source: credential.source ?? "unknown",
+      ...credential.authMethod ? { authMethod: credential.authMethod } : {}
+    };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+  }
 }
 var DirectTokenProvider = class {
   readCredential;
@@ -968,7 +1044,7 @@ var DirectTokenProvider = class {
   reading;
   refreshing;
   constructor(options = {}) {
-    this.readCredential = options.readCredential ?? readAntigravityCredential;
+    this.readCredential = options.readCredential ?? (() => readAntigravityCredential());
     this.fetchFn = options.fetch ?? globalThis.fetch.bind(globalThis);
     this.now = options.now ?? (() => Date.now());
   }
@@ -1069,7 +1145,7 @@ var DirectTokenProvider = class {
 
 // app/src/agy-version.ts
 import { spawn as spawn2 } from "node:child_process";
-import fs5 from "node:fs";
+import fs6 from "node:fs";
 var AGY_USER_AGENT_FALLBACK_VERSION = "1.6.1";
 var AGY_USER_AGENT_CLIENT_BUILD = "1048171266";
 var DEFAULT_TIMEOUT_MS = 5e3;
@@ -1092,7 +1168,7 @@ function buildAgyCliUserAgent(version, options = {}) {
 }
 function cacheKeyFor(binary) {
   try {
-    const stat = fs5.statSync(binary);
+    const stat = fs6.statSync(binary);
     return `${binary}|${stat.mtimeMs}|${stat.size}`;
   } catch {
     return binary;
@@ -1142,7 +1218,7 @@ function runAgyVersion(binary, env, timeoutMs) {
 async function readAgyClientBuild(binary) {
   let handle;
   try {
-    handle = await fs5.promises.open(binary, "r");
+    handle = await fs6.promises.open(binary, "r");
     const stat = await handle.stat();
     const fileSize = stat.size;
     const marker = Buffer.from("Built on ");
@@ -1213,11 +1289,39 @@ async function detectAgyBuildInfo(options = {}) {
 }
 
 // app/src/model-meta.ts
-import fs6 from "node:fs";
-import os3 from "node:os";
-import path5 from "node:path";
+import os4 from "node:os";
+import path7 from "node:path";
+
+// app/src/atomic-write.ts
+import crypto from "node:crypto";
+import fs7 from "node:fs";
+import path6 from "node:path";
+function writeFileAtomic(file, content, options = {}) {
+  fs7.mkdirSync(path6.dirname(file), { recursive: true, mode: 448 });
+  const tempPath = `${file}.tmp-${process.pid}-${Date.now()}-${crypto.randomBytes(6).toString("hex")}`;
+  try {
+    fs7.writeFileSync(tempPath, content, { encoding: "utf8", mode: options.mode ?? 384 });
+    try {
+      fs7.renameSync(tempPath, file);
+    } catch {
+      fs7.copyFileSync(tempPath, file);
+      try {
+        fs7.unlinkSync(tempPath);
+      } catch {
+      }
+    }
+  } catch (error) {
+    try {
+      fs7.unlinkSync(tempPath);
+    } catch {
+    }
+    throw error;
+  }
+}
+
+// app/src/model-meta.ts
 function modelCatalogFile() {
-  return process.env.ANTIGRAVITY_MODEL_CATALOG_FILE?.trim() || path5.join(os3.homedir(), ".config", "opencode", "antigravity-model-catalog.json");
+  return process.env.ANTIGRAVITY_MODEL_CATALOG_FILE?.trim() || path7.join(os4.homedir(), ".config", "opencode", "antigravity-model-catalog.json");
 }
 function normalizeId(value) {
   return String(value ?? "").trim().toLowerCase();
@@ -1246,24 +1350,13 @@ function writeCatalogMetadata(models) {
   try {
     if (antigravityModelSource() !== "google") return;
     const file = modelCatalogFile();
-    fs6.mkdirSync(path5.dirname(file), { recursive: true });
     const map = {};
     for (const model of models) {
       if (!model || typeof model.id !== "string" || !model.id) continue;
       map[model.id] = model;
     }
     const payload = JSON.stringify({ version: 2, updatedAt: Date.now(), models: map }, null, 2);
-    const tmp = `${file}.${process.pid}.tmp`;
-    try {
-      fs6.writeFileSync(tmp, payload, "utf8");
-      fs6.renameSync(tmp, file);
-    } catch {
-      try {
-        fs6.rmSync(tmp, { force: true });
-      } catch {
-      }
-      fs6.writeFileSync(file, payload, "utf8");
-    }
+    writeFileAtomic(file, payload);
   } catch {
   }
 }
@@ -1328,7 +1421,7 @@ async function loadAgentModelDetails() {
   const file = process.env.ANTIGRAVITY_MODEL_DETAILS_FILE?.trim();
   if (file) {
     try {
-      const parsed = JSON.parse(fs7.readFileSync(file, "utf8"));
+      const parsed = JSON.parse(fs8.readFileSync(file, "utf8"));
       const models = parsed?.models ?? parsed;
       if (models && typeof models === "object" && !Array.isArray(models)) {
         return models;
@@ -1509,5 +1602,6 @@ async function syncAntigravityCatalog(options = {}) {
   };
 }
 export {
+  checkDirectCredential,
   syncAntigravityCatalog
 };

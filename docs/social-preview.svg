@@ -1,11 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640" fill="none" role="img" aria-label="ATool v0.6.9 - OpenCode, Antigravity, Claude Code, Codex, Hermes Agent, OpenClaw and Pi">
-  <title>ATool v0.6.9</title>
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640" fill="none" role="img" aria-label="ATool v0.6.10 - OpenCode, Antigravity, Claude Code, Codex, Hermes Agent, OpenClaw and Pi">
+  <title>ATool v0.6.10</title>
   <defs>
     <linearGradient id="social-bg" x1="0" y1="0" x2="1280" y2="640" gradientUnits="userSpaceOnUse"><stop stop-color="#0b1220"/><stop offset="1" stop-color="#111827"/></linearGradient>
     <radialGradient id="social-glow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(1050 80) rotate(125) scale(520 360)"><stop stop-color="#3b82f6" stop-opacity="0.28"/><stop offset="1" stop-color="#3b82f6" stop-opacity="0"/></radialGradient>
   </defs>
   <rect width="1280" height="640" rx="28" fill="url(#social-bg)"/><rect width="1280" height="640" rx="28" fill="url(#social-glow)"/>
-  <text x="64" y="70" font-family="Segoe UI, system-ui, -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="14" fill="#7dd3fc" font-weight="600" letter-spacing="1.2">v0.6.9  ·  OPENCODE · ANTIGRAVITY · CLAUDE CODE · CODEX · HERMES · OPENCLAW · PI</text>
+  <text x="64" y="70" font-family="Segoe UI, system-ui, -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="14" fill="#7dd3fc" font-weight="600" letter-spacing="1.2">v0.6.10  ·  OPENCODE · ANTIGRAVITY · CLAUDE CODE · CODEX · HERMES · OPENCLAW · PI</text>
   <text x="64" y="164" font-family="Segoe UI, system-ui, -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="92" fill="#f8fafc" font-weight="800">ATool</text>
   <text x="64" y="214" font-family="Segoe UI, system-ui, -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="28" fill="#cbd5e1">One hub for four apps and three agent harnesses</text>
   <text x="64" y="254" font-family="Segoe UI, system-ui, -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="20" fill="#94a3b8">OpenCode, Antigravity, Claude Code, Codex, Hermes Agent, OpenClaw and Pi.</text>

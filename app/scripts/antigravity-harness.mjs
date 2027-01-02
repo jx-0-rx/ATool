@@ -58,6 +58,12 @@ function canonicalProvider(model) {
   return "google"
 }
 
+function familyDefaults(id) {
+  if (/claude/i.test(id)) return { context: 1000000, output: 128000, input: ["text", "image", "pdf"] }
+  if (/gemini/i.test(id)) return { context: 1048576, output: 65536, input: ["text", "image", "audio", "video", "pdf"] }
+  return { context: 200000, output: 32768, input: ["text"] }
+}
+
 /**
  * Dynamically discover Antigravity models from ATool's synced catalog file
  * (`antigravity-model-catalog.json`). Never hardcodes model lists or limits.
@@ -84,7 +90,9 @@ export function discoverAntigravityModels({ env = process.env, catalogFile } = {
     const id = String(model.id || "").trim()
     if (!id || isOrchestratorModelId(id)) continue
     const name = typeof model.name === "string" && model.name.trim() ? model.name.trim() : id
-    const inputModalities = Array.isArray(model.inputModalities) ? model.inputModalities : ["text"]
+    // ACP mode never reads the limits, so use what Antigravity gives each family.
+    const defaults = familyDefaults(id)
+    const inputModalities = Array.isArray(model.inputModalities) ? model.inputModalities : defaults.input
     const variants = Array.isArray(model.variants) ? model.variants.map((v) => String(v)) : []
     const defaultVariant =
       typeof model.defaultVariant === "string" && model.defaultVariant ? model.defaultVariant : variants[0] || ""
@@ -93,8 +101,8 @@ export function discoverAntigravityModels({ env = process.env, catalogFile } = {
       name,
       family: typeof model.family === "string" ? model.family : id,
       provider: canonicalProvider(model),
-      context: Number(model.context) || 200000,
-      output: Number(model.output) || 32768,
+      context: Number(model.context) || defaults.context,
+      output: Number(model.output) || defaults.output,
       supportsImages: inputModalities.includes("image"),
       supportsPdf: inputModalities.includes("pdf"),
       supportsVideo: inputModalities.includes("video"),
@@ -241,10 +249,10 @@ function attachmentBlock(part, capabilities) {
   if (part.data) {
     if (part.kind === "image") return { type: "image", data: part.data, mimeType: part.mime }
     if (part.kind === "audio" && capabilities.audio) return { type: "audio", data: part.data, mimeType: part.mime }
-    if (part.kind !== "audio" && part.kind !== "video" && capabilities.embeddedContext) {
+    if (part.kind !== "audio" && capabilities.embeddedContext) {
       const uri = `attachment:///${encodeURIComponent(name)}`
       const text = attachmentText(part)
-      return { type: "resource", resource: { uri, mimeType: part.mime, ...(text === undefined ? { blob: part.data } : { text }) } }
+      return { type: "resource", resource: { uri, ...(text === undefined ? { mimeType: part.mime, blob: part.data } : { mimeType: "text/plain", text }) } }
     }
   }
   // Every ACP agent accepts links; the model sees the address, not the content.
@@ -675,6 +683,23 @@ export class AcpGatewayRuntime {
     return { session, isContinuation: false }
   }
 
+  /** Starts the session over, in place so the turns already waiting for it keep their order. */
+  async renewSession(session) {
+    const previous = session.acpSessionId
+    const created = await this.request("session/new", { cwd: session.cwd, mcpServers: [] }, { timeoutMs: 30_000 })
+    const acpSessionId = String(created?.sessionId ?? "")
+    if (!acpSessionId) throw new Error(`${this.agent.name} did not return a sessionId`)
+    Object.assign(session, {
+      acpSessionId,
+      configOptions: Array.isArray(created?.configOptions) ? created.configOptions : [],
+      lastModelKey: "",
+      lastMode: "",
+      turns: 0,
+      seen: undefined,
+    })
+    void this.request("session/close", { sessionId: previous }, { timeoutMs: 5_000 }).catch(() => {})
+  }
+
   closeSession(session) {
     if (this.sessions.get(session.sessionKey) === session) this.sessions.delete(session.sessionKey)
     void this.request("session/close", { sessionId: session.acpSessionId }, { timeoutMs: 5_000 }).catch(() => {})
@@ -724,6 +749,40 @@ export function runAntigravityTurn({ env = process.env, ...turn }) {
   return runAcpTurn(getAcpRuntime(env), turn)
 }
 
+const plain = (text) => String(text || "").replace(/\s+/g, " ").trim()
+const isRole = (message, role) => String(message?.role || "").toLowerCase() === role
+
+/** The user messages of a conversation, without what each app adds around them. */
+function userTexts(messages) {
+  return messages.filter((message) => isRole(message, "user")).map((message) => plain(stripHarnessBoilerplate(textOf(message.content))))
+}
+
+/**
+ * Whether these messages continue what the agent's session already holds. Chats that
+ * start the same way, turns answered by another model and compacted conversations do
+ * not, and get a new session with the whole history.
+ */
+function continuesSession(seen, messages) {
+  if (!seen) return true
+  const users = userTexts(messages)
+  if (users.length <= seen.users.length || seen.users.some((text, index) => text !== users[index])) return false
+  let count = 0
+  let reply = ""
+  let replies = 0
+  for (const message of messages) {
+    if (isRole(message, "user")) count += 1
+    else if (isRole(message, "assistant") && count >= seen.users.length) {
+      // Another reply after a later user message was not written in this session.
+      if (count > seen.users.length) return false
+      reply += ` ${textOf(message.content)}`
+      replies += 1
+    }
+  }
+  const sent = plain(reply).slice(0, 200)
+  const own = plain(seen.reply).slice(0, 200)
+  return replies === 0 ? !own : sent === own || (sent.length > 0 && own.startsWith(sent))
+}
+
 export async function runAcpTurn(runtime, {
   entry,
   messages,
@@ -755,6 +814,7 @@ export async function runAcpTurn(runtime, {
     // Per-turn callbacks and mode must not be overwritten while the previous turn is running.
     session.acpMode = mode
     session.onPermission = onPermission
+    if (Array.isArray(messages) && session.turns > 0 && !continuesSession(session.seen, messages)) await runtime.renewSession(session)
     const isContinuation = session.turns > 0
     if (isCancelled()) return
 
@@ -787,10 +847,12 @@ export async function runAcpTurn(runtime, {
         ? buildAcpPromptBlocks(messages(isContinuation), false, runtime.promptCapabilities)
         : buildAcpPromptBlocks(messages, isContinuation, runtime.promptCapabilities)
     let lastContextUsed
+    let reply = ""
     runtime.activeTurns.set(session.acpSessionId, (update) => {
       if (isCancelled()) return
       const used = update?.sessionUpdate === "usage_update" ? asFiniteNumber(update.used) : undefined
       if (used > 0) lastContextUsed = used
+      if (update?.sessionUpdate === "agent_message_chunk") reply += acpChunkText(update) || ""
       onUpdate(update)
     })
 
@@ -818,6 +880,7 @@ export async function runAcpTurn(runtime, {
     turn.catch(() => {})
     const result = await Promise.race([turn, cancelled])
     session.turns += 1
+    if (Array.isArray(messages)) session.seen = { users: userTexts(messages), reply }
     if (isCancelled()) return
     return { usage: acpUsageToOpenAI(result?.usage, lastContextUsed), contextUsed: lastContextUsed, finishReason: mapAcpStopReason(result?.stopReason) }
   } finally {

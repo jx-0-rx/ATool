@@ -20,8 +20,8 @@ import {
   upstreamFailure,
 } from "./anthropic.mjs"
 import { buildNativeResponsesRequest, relayNativeResponses } from "./responses-upstream.mjs"
-import { armFetchTimeout, sendJson, sessionIdFor } from "./http-util.mjs"
-import { debug, isObject } from "./util.mjs"
+import { armFetchTimeout, fetchUpstream, sendJson, sessionIdFor } from "./http-util.mjs"
+import { errorText, debug, isObject } from "./util.mjs"
 
 function responsesInputToOpenAIMessages(body, inputs, toolMap) {
   const messages = []
@@ -481,7 +481,7 @@ async function relayNativeResponsesRequest(req, res, body, entry) {
   let upstream
   const clearFetchTimeout = armFetchTimeout(controller)
   try {
-    upstream = await fetch(request.url, {
+    upstream = await fetchUpstream(request.url, {
       method: "POST",
       headers: request.headers,
       body: JSON.stringify(request.body),
@@ -501,7 +501,7 @@ async function relayNativeResponsesRequest(req, res, body, entry) {
     sendJson(res, 502, {
       error: {
         type: "api_error",
-        message: `Could not reach ${entry.providerLabel || entry.providerId}: ${error instanceof Error ? error.message : String(error)}`,
+        message: `Could not reach ${entry.providerLabel || entry.providerId}: ${errorText(error)}`,
       },
     })
     return true
@@ -553,7 +553,7 @@ async function handleResponses(req, res, body, { token, entry, inputs }) {
     sendJson(res, 502, {
       error: {
         type: "api_error",
-        message: `Could not reach local gateway route: ${error instanceof Error ? error.message : String(error)}`,
+        message: `Could not reach local gateway route: ${errorText(error)}`,
       },
     })
     return

@@ -13,6 +13,7 @@ import {
   resolveModelMeta,
   type CatalogModelInfo,
 } from "./model-meta.ts"
+import { readableDirectRequest } from "./attachments.ts"
 import { fetchRemoteMedia, type RemoteLookup } from "./remote-media.ts"
 import { TASK_TRANSPORT_HEADER } from "./task-transport.ts"
 
@@ -528,6 +529,7 @@ function makeDirectLanguageModel(options: DirectLanguageModelOptions): LanguageM
       ...(options.remoteMediaTimeoutMs !== undefined ? { timeoutMs: options.remoteMediaTimeoutMs } : {}),
       ...(upstreamSignal ? { signal: upstreamSignal } : {}),
     })
+    readableDirectRequest(request, resolveModelMeta(modelID, { modelInfo, variant: options.variant }))
     const abortController = new AbortController()
     const abort = () => {
       if (!abortController.signal.aborted) abortController.abort()

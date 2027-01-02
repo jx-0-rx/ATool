@@ -34,14 +34,10 @@ function isRecord(value: unknown): value is Record<string, any> {
 
 /** OpenCode media keeps any file type and lowers it to what each provider takes. */
 function toMedia(part: any): Record<string, any> {
-  const source = part.data
-    ? { type: "base64", data: part.data, mediaType: part.mime }
-    : /^https?:/i.test(part.url || "")
-      ? { type: "url", url: part.url, mediaType: part.mime }
-      : undefined
+  const address = part.data ? `data:${part.mime};base64,${part.data}` : /^https?:/i.test(part.url || "") ? part.url : undefined
   const media = ["image", "pdf", "audio", "video"].includes(part.kind)
-  if (!source || !media) return { type: "text", text: attachmentAsText(part) }
-  return { type: "media", media: { source }, ...(part.name ? { filename: part.name } : {}) }
+  if (!address || !media) return { type: "text", text: attachmentAsText(part) }
+  return { type: "media", media: address, mediaType: part.mime, ...(part.name ? { filename: part.name } : {}) }
 }
 
 function partsFromOpenAI(content: unknown): Array<Record<string, any>> {
@@ -57,9 +53,7 @@ function toolResultFromOpenAI(raw: Record<string, any>): { type: string; value: 
     type: "content",
     value: parts.map((part) => {
       if (part.type === "text") return part
-      const { source } = part.media
-      const uri = source.type === "url" ? source.url : `data:${source.mediaType};base64,${source.data}`
-      return { type: "file", uri, mime: source.mediaType, ...(part.filename ? { name: part.filename } : {}) }
+      return { type: "file", uri: part.media, mime: part.mediaType, ...(part.filename ? { name: part.filename } : {}) }
     }),
   }
 }
@@ -280,7 +274,9 @@ export class GatewayContextBridge {
       event.system.splice(0, event.system.length, ...entry.system)
     }
     if (Array.isArray(event.messages) && entry.messages.length > 0) {
-      event.messages.splice(0, event.messages.length, ...entry.messages)
+      // With `metadata`, OpenCode builds each message itself and turns data URLs into its own
+      // media objects; without it, a message with a file fails.
+      event.messages.splice(0, event.messages.length, ...entry.messages.map((message) => ({ ...message, metadata: {} })))
     }
     if (entry.replaceTools && isRecord(event.tools)) {
       for (const existing of Object.keys(event.tools)) {

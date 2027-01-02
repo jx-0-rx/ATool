@@ -54,6 +54,7 @@ import { conversationsTool } from "./conversations-tool.ts"
 import { AntigravityRpc } from "./rpc.ts"
 import { GatewayContextBridge } from "./gateway-bridge.ts"
 import { setupInProcessProviders, type InProcessProvidersHandle } from "./inprocess-providers.ts"
+import { carryMedia, modelInputs } from "./attachments.ts"
 import { normalizeTransport, readTransport, resolveTransport, writeTransport } from "./mode.ts"
 import {
   chosenVariant,
@@ -996,6 +997,10 @@ export default Plugin.define({
     }
     await ctx.session.hook("context", (input) => {
       gatewayBridge.applyContext(input)
+      const ref = input.model as any
+      if (String(ref?.providerID ?? "") === PROVIDER_ID) {
+        carryMedia(input, modelInputs(String(ref.modelID ?? ref.id ?? "")).inputModalities)
+      }
     })
     if (ctx.tool && typeof (ctx.tool as any).hook === "function") {
       try {

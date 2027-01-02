@@ -5,6 +5,8 @@ import { discoverModels } from "../src/acp.ts"
 import { enrichCatalogWithAgentMetadata, loadAgentModelDetails } from "../src/model-catalog-api.ts"
 import { writeCatalogMetadata } from "../src/model-meta.ts"
 
+export { checkDirectCredential } from "../src/agy-auth.ts"
+
 export interface AntigravityCatalogSyncResult {
   readonly models: number
   readonly tier?: string

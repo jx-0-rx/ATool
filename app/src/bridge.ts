@@ -20,7 +20,9 @@ import {
 } from "./acp.ts"
 import { createAcpClientSurface, type AcpClientSurface } from "./acp-client.ts"
 import { buildLanguageUsage, deriveTitleFromMessages } from "./usage.ts"
-import { writeCatalogMetadata } from "./model-meta.ts"
+import { resolveModelMeta, writeCatalogMetadata, type AntigravityModelMeta } from "./model-meta.ts"
+import { originalMediaType, readableAttachment } from "./attachments.ts"
+import { historyText, missedMessages, syncAfter, type AcpSync } from "./acp-history.ts"
 import { antigravityModelSource, googleAgyArgs } from "../scripts/agy-google-dir.mjs"
 import {
   enrichCatalogWithAgentMetadata,
@@ -35,6 +37,7 @@ export const MODEL_PACKAGE = "aisdk:antigravity-local"
 const STORAGE_CATALOG_KEY =
   process.env.ANTIGRAVITY_CATALOG_STORAGE_KEY?.trim() || "antigravity-local:catalog:v3"
 const STORAGE_SESSION_PREFIX = "antigravity-local:session:"
+const STORAGE_SYNC_PREFIX = "antigravity-local:session-sync:"
 const CATALOG_TTL_MS = 6 * 60 * 60 * 1000
 const DEFAULT_IDLE_TIMEOUT_MS = 15 * 60 * 1000
 const TURN_CANCEL_TIMEOUT_MS = 8_000
@@ -73,6 +76,8 @@ interface BridgeSession {
   readonly sessionID: string
   acpSessionId?: string
   attachedProc?: AcpProcess
+  /** What `agy` has of the conversation; undefined in a new ACP session, "unknown" before v0.6.10. */
+  sync?: AcpSync | "unknown"
   lastModelKey?: string
   activeTurn?: ActiveTurn
   agent: string
@@ -125,34 +130,53 @@ function dataToBase64(data: unknown): string | undefined {
 }
 
 /** agy opens embedded PDFs and texts by itself, so files are sent whole. */
-function fileBlock(part: { readonly data: unknown; readonly mediaType: string; readonly filename?: string }): AcpContentBlock {
-  const mimeType = part.mediaType
+function fileBlock(
+  part: { readonly data: unknown; readonly mediaType: string; readonly filename?: string },
+  model: Pick<AntigravityModelMeta, "family" | "inputModalities">,
+): AcpContentBlock {
+  let mimeType = originalMediaType(part.mediaType)
   const name = part.filename || "file"
   const address = part.data instanceof URL ? part.data.href : typeof part.data === "string" ? part.data : ""
   if (/^https?:\/\//i.test(address)) return { type: "resource_link", uri: address, name, mimeType }
   const data = dataToBase64(part.data)
   if (!data) return { type: "text", text: `[Attached file: ${name} (${mimeType})]` }
+  const uri = `attachment:///${encodeURIComponent(name)}`
+  const file = readableAttachment({ mime: mimeType, data, name }, model)
+  if ("text" in file) {
+    // agy ignores texts of any type other than text/*, such as JSON, without saying so.
+    if (file.content === undefined) return { type: "text", text: file.text }
+    return { type: "resource", resource: { uri, mimeType: "text/plain", text: file.content } }
+  }
+  mimeType = file.mime
   if (mimeType.startsWith("image/")) return { type: "image", data, mimeType }
   if (mimeType.startsWith("audio/")) return { type: "audio", data, mimeType }
-  const uri = `attachment:///${encodeURIComponent(name)}`
-  if (mimeType.startsWith("text/")) {
-    return { type: "resource", resource: { uri, mimeType, text: Buffer.from(data, "base64").toString("utf8") } }
-  }
   return { type: "resource", resource: { uri, mimeType, blob: data } }
 }
 
-export function buildPromptBlocks(prompt: LanguageModelV3CallOptions["prompt"]): AcpContentBlock[] {
+export function buildPromptBlocks(
+  prompt: LanguageModelV3CallOptions["prompt"],
+  model: Pick<AntigravityModelMeta, "family" | "inputModalities"> = resolveModelMeta("", { modelInfo: undefined }),
+  missed: readonly any[] = [],
+): AcpContentBlock[] {
   const messages = prompt.filter((message) => message.role !== "system")
   let lastUserIndex = messages.length - 1
   while (lastUserIndex >= 0 && messages[lastUserIndex].role !== "user") lastUserIndex--
   const blocks: AcpContentBlock[] = []
+  const history = historyText(missed)
+  if (history) {
+    blocks.push({ type: "text", text: history })
+    for (const message of missed) {
+      if (message.role !== "user" || !Array.isArray(message.content)) continue
+      for (const part of message.content) if (part.type === "file") blocks.push(fileBlock(part, model))
+    }
+  }
   const current = lastUserIndex >= 0 ? messages[lastUserIndex] : undefined
   if (current && current.role === "user") {
     for (const part of current.content) {
       if (part.type === "text") {
         if (part.text.length > 0) blocks.push({ type: "text", text: part.text })
       } else if (part.type === "file") {
-        blocks.push(fileBlock(part))
+        blocks.push(fileBlock(part, model))
       }
     }
   }
@@ -465,11 +489,9 @@ export class AntigravityBridge {
       await this.waitForTurnToSettle(session, 3_000)
     }
 
-    const blocks = buildPromptBlocks(options.prompt)
-
     const stream = new ReadableStream<LanguageModelV3StreamPart>({
       start: (controller) => {
-        void this.runTurn({ session, controller, modelID, variant, blocks, options })
+        void this.runTurn({ session, controller, modelID, variant, options })
       },
       cancel: () => {
         this.cancelTurn(session, "stream cancelled by client")
@@ -483,10 +505,9 @@ export class AntigravityBridge {
     readonly controller: ReadableStreamDefaultController<LanguageModelV3StreamPart>
     readonly modelID: string
     readonly variant?: string
-    readonly blocks: readonly AcpContentBlock[]
     readonly options: LanguageModelV3CallOptions
   }): Promise<void> {
-    const { session, controller, modelID, variant, blocks, options } = args
+    const { session, controller, modelID, variant, options } = args
     const turn: ActiveTurn = {
       session,
       acpSessionId: "",
@@ -544,9 +565,16 @@ export class AntigravityBridge {
       // An already-aborted signal cancelled this turn above; never send its prompt.
       if (turn.closed) return
 
+      const missed = session.sync === "unknown" ? [] : missedMessages(options.prompt, session.sync)
+      const blocks = buildPromptBlocks(options.prompt, resolveModelMeta(modelID), missed)
       const promptPromise = proc.prompt(acpSessionId, blocks)
       promptPromise
         .then((result) => {
+          const sync = syncAfter(options.prompt)
+          if (sync && session.acpSessionId === acpSessionId) {
+            session.sync = sync
+            void this.ctx.storage.set(`${STORAGE_SYNC_PREFIX}${session.sessionID}`, sync).catch(() => {})
+          }
           if (turn.closed) return
           turn.promptSettled = true
           turn.promptResult = result
@@ -712,7 +740,11 @@ export class AntigravityBridge {
         }
       }
     }
-    if (!result?.sessionId) {
+    if (result?.sessionId) {
+      const stored: any = await this.ctx.storage.get(`${STORAGE_SYNC_PREFIX}${session.sessionID}`).catch(() => undefined)
+      session.sync ??= typeof stored?.last === "string" && typeof stored.users === "number" ? stored : "unknown"
+    } else {
+      session.sync = undefined
       const activeMcp = this.mcpUnsupported ? [] : mcpServers
       try {
         result = await proc.newSession(this.cwd, activeMcp)

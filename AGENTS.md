@@ -68,6 +68,16 @@ Do not claim ATool is official, does not bypass plan limits, and do not write OA
 npx --yes esbuild app/provider/provider.ts --bundle --format=esm --platform=node --target=node24 --outfile=app/provider/provider.mjs
 ```
 
+- `provider.mjs` and `antigravity-catalog.mjs` also bundle `app/src/` modules (`agy-auth.ts`, `agy-version.ts`, `usage.ts`, `model-meta.ts`, `acp.ts`, ...): rebuild both when one of those changes, or Direct keeps running the old code. `provider.mjs` needs `@opencode/ai` (2.6.6 is the bundled version) installed in a temporary copy, never in this repository:
+
+```powershell
+npx --yes esbuild app/provider/antigravity-catalog.ts --bundle --format=esm --platform=node --target=node24 --outfile=app/provider/antigravity-catalog.mjs
+```
+
+- `app/src/agy-auth.ts` must look for the session where `agy` keeps it on each system: go-keyring service `gemini` with account `antigravity-unified` or `antigravity`, or the files in `~/.gemini/antigravity-cli/` (WSL, SSH, containers, no desktop session). It only reads. Test with `.github/scripts/smoke-direct-auth.mjs`.
+- Files attached in OpenCode go through `app/src/attachments.ts` in both Direct and ACP. OpenCode rejects audio and video for every `aisdk:` provider, so the `context` hook carries them under an `application/vnd.atool.*` type that is restored before sending; remove that once OpenCode accepts them. Test with `.github/scripts/smoke-attachments.mjs` and with real files from a clean installation.
+- Read OpenCode's providers and models only through `openCodeServiceGet` or `openCodeRequest`: they wait (`app/scripts/opencode-ready.mjs`) until its plugins have loaded, because before that the lists are empty or partial. Hostile cases for every connection are in `.github/scripts/smoke-attack.mjs`.
+- Build release archives with `git archive`; `.gitattributes` keeps LF line endings so the shell scripts run on Linux and macOS.
 - If you change `app/scripts/atool-bootstrap.mjs`, `atool-update.mjs` or `atool-archive.mjs`, rebuild the published single-file bootstrap (do not add a shebang banner; esbuild keeps the source one):
 
 ```powershell

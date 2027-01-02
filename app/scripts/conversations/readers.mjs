@@ -25,6 +25,7 @@ import {
   toMillis,
 } from "./common.mjs"
 import { codexHomeDir } from "../codex-runtime.mjs"
+import { openCodeReady } from "../opencode-ready.mjs"
 
 // ---------------------------------------------------------------- helpers
 
@@ -124,6 +125,7 @@ export function openCodeService(env = process.env) {
 
 export async function openCodeRequest(method, pathname, body, { timeoutMs = 60_000 } = {}) {
   const service = openCodeService()
+  if (method === "GET") await openCodeReady(service, pathname)
   let response
   try {
     response = await fetch(`${service.url}${pathname}`, {

@@ -1,0 +1,6 @@
+# Release archives are built on Windows too: without this, shell scripts get CRLF
+# line endings there and do not run on Linux or macOS.
+* text=auto eol=lf
+*.wasm binary
+*.png binary
+*.woff2 binary

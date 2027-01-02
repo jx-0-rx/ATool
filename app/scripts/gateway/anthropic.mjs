@@ -21,9 +21,9 @@ import {
   toolCallKey,
   TOOL_ATTACHMENTS_TEXT,
 } from "../content-parts.mjs"
-import { armFetchTimeout, sendJson, sessionIdFor } from "./http-util.mjs"
+import { armFetchTimeout, fetchUpstream, sendJson, sessionIdFor } from "./http-util.mjs"
 import { getPrivateSocket } from "./state.mjs"
-import { debug } from "./util.mjs"
+import { errorText, debug } from "./util.mjs"
 
 function anthropicSystemText(system) {
   if (typeof system === "string") return system
@@ -402,7 +402,7 @@ async function relayNativeAnthropic(req, res, body, entry) {
   let upstream
   const clearFetchTimeout = armFetchTimeout(controller)
   try {
-    upstream = await fetch(request.url, {
+    upstream = await fetchUpstream(request.url, {
       method: "POST",
       headers: request.headers,
       body: JSON.stringify(request.body),
@@ -419,7 +419,7 @@ async function relayNativeAnthropic(req, res, body, entry) {
     }
     sendJson(res, 502, {
       type: "error",
-      error: { type: "api_error", message: `Could not reach ${entry.providerLabel || entry.providerId}: ${error instanceof Error ? error.message : String(error)}` },
+      error: { type: "api_error", message: `Could not reach ${entry.providerLabel || entry.providerId}: ${errorText(error)}` },
     })
     return true
   } finally {
@@ -526,7 +526,7 @@ async function handleAnthropicMessages(req, res, body, { token, entry, inputs })
       type: "error",
       error: {
         type: "api_error",
-        message: `Could not reach local gateway route: ${error instanceof Error ? error.message : String(error)}`,
+        message: `Could not reach local gateway route: ${errorText(error)}`,
       },
     })
     return

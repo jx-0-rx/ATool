@@ -7,6 +7,7 @@ import {
   KNOWN_PROVIDER_ENV,
   PROVIDER_DEFAULTS,
 } from "./constants.mjs"
+import { openCodeReady } from "../opencode-ready.mjs"
 import { openCodeStateFile } from "./state.mjs"
 import { ATOOL_VERSION } from "./version.mjs"
 import {
@@ -59,6 +60,7 @@ async function readOpenCodeService() {
 }
 
 async function openCodeServiceGet(service, pathname) {
+  await openCodeReady(service, pathname)
   const response = await fetch(`${service.url}${pathname}`, {
     headers: {
       Authorization: `Basic ${Buffer.from(`opencode:${service.password}`, "utf8").toString("base64")}`,

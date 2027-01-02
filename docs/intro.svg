@@ -8,7 +8,7 @@
   </defs>
   <rect width="1200" height="820" rx="28" fill="url(#intro-bg)"/><rect width="1200" height="820" rx="28" fill="url(#intro-glow)"/>
   <text x="60" y="58" font-family="Segoe UI, system-ui, -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="34" fill="url(#intro-title)" font-weight="700">Welcome to ATool</text>
-  <text x="1140" y="56" font-family="Segoe UI, system-ui, -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="13" fill="#7dd3fc" text-anchor="end" font-weight="600" letter-spacing="1">v0.6.9  ·  FOUR-APP LOCAL HUB</text>
+  <text x="1140" y="56" font-family="Segoe UI, system-ui, -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="13" fill="#7dd3fc" text-anchor="end" font-weight="600" letter-spacing="1">v0.6.10  ·  FOUR-APP LOCAL HUB</text>
   <text x="60" y="96" font-family="Segoe UI, system-ui, -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="19" fill="#cbd5e1">OpenCode, Antigravity, Claude Code and Codex - one local hub</text>
   <rect x="60" y="126" width="256" height="66" rx="14" fill="#162a47" stroke="#27405f"/>
   <text x="78" y="154" font-family="Segoe UI, system-ui, -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="16" fill="#7dd3fc" font-weight="600">OpenCode</text>

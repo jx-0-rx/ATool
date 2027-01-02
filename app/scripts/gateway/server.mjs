@@ -29,9 +29,9 @@ import {
   sendGeminiError,
 } from "./gemini-inbound.mjs"
 import { ALL_PROVIDERS, CODEX_PROVIDER_ID, SERVICE_NAME } from "./constants.mjs"
-import { armFetchTimeout, authorized, readJsonBody, sendJson, sessionIdFor } from "./http-util.mjs"
+import { armFetchTimeout, fetchUpstream, authorized, readJsonBody, sendJson, sessionIdFor } from "./http-util.mjs"
 import { readDisabledProviders } from "./state.mjs"
-import { debug, uniqueStrings } from "./util.mjs"
+import { errorText, debug, uniqueStrings } from "./util.mjs"
 import { isTextOnlyBridge } from "./catalog.mjs"
 
 const CATALOG_MAX_AGE_MS = 5 * 60_000
@@ -118,7 +118,7 @@ function createGatewayServer({ token, options, catalog, loadCatalog }) {
       inputs: new Set(isTextOnlyBridge(entry) ? [] : (entry?.inputs ?? ATTACHMENT_KINDS)),
     }
   }
-  return http.createServer(async (req, res) => {
+  const server = http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url ?? "/", "http://127.0.0.1")
       if (req.method === "GET" && (url.pathname === "/health" || url.pathname === "/")) {
@@ -397,7 +397,7 @@ function createGatewayServer({ token, options, catalog, loadCatalog }) {
         let upstream
         const clearFetchTimeout = armFetchTimeout(controller)
         try {
-          upstream = await fetch(requestSpec.url, {
+          upstream = await fetchUpstream(requestSpec.url, {
             method: "POST",
             headers: requestSpec.headers,
             body: JSON.stringify(requestSpec.body),
@@ -416,9 +416,7 @@ function createGatewayServer({ token, options, catalog, loadCatalog }) {
           }
           sendJson(res, 502, {
             error: {
-              message: `Could not reach ${entry.providerLabel || entry.providerId} upstream: ${
-                error instanceof Error ? error.message : String(error)
-              }`,
+              message: `Could not reach ${entry.providerLabel || entry.providerId} upstream: ${errorText(error)}`,
               type: "upstream_error",
             },
           })
@@ -456,6 +454,9 @@ function createGatewayServer({ token, options, catalog, loadCatalog }) {
       else if (!res.writableEnded) res.end()
     }
   })
+  // Node closes idle connections after 5 seconds, just when an app may be reusing one.
+  server.keepAliveTimeout = 120_000
+  return server
 }
 
 function listen(server, port, host) {

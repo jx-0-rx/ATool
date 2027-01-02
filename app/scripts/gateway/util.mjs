@@ -16,6 +16,13 @@ function debug(...parts) {
   )
 }
 
+/** A readable reason: Node only says "fetch failed" and keeps why in `cause`. */
+function errorText(error) {
+  const message = error instanceof Error ? error.message : String(error)
+  const cause = error?.cause?.code || error?.cause?.message
+  return cause && !message.includes(cause) ? `${message} (${cause})` : message
+}
+
 function isObject(value) {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value)
 }
@@ -141,6 +148,7 @@ function tomlString(value) {
 }
 
 export {
+  errorText,
   splitList,
   debug,
   isObject,

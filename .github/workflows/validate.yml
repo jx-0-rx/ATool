@@ -27,6 +27,7 @@ jobs:
           node --check app/scripts/atool-archive.mjs
           node --check app/scripts/atool-apps.mjs
           node --check app/scripts/atool-bootstrap.mjs
+          node --check app/scripts/opencode-ready.mjs
           node --check docs/atool-bootstrap.mjs
           node --check .github/scripts/smoke-cli.mjs
           node --check .github/scripts/smoke-installer.mjs
@@ -88,6 +89,9 @@ jobs:
           node --check app/antigravity-plugin/sidecars/atool_providers/main.mjs
           node --check .github/scripts/smoke-conversations.mjs
           node --check .github/scripts/smoke-hardening.mjs
+          node --check .github/scripts/smoke-direct-auth.mjs
+          node --check .github/scripts/smoke-attachments.mjs
+          node --check .github/scripts/smoke-attack.mjs
           node --check .github/scripts/harness-lab.mjs
           node --check .github/scripts/smoke-formats.mjs
           node --check .github/scripts/smoke-stress.mjs
@@ -427,6 +431,15 @@ jobs:
 
       - name: Security and protocol hardening
         run: node .github/scripts/smoke-hardening.mjs
+
+      - name: Antigravity session on every system
+        run: node .github/scripts/smoke-direct-auth.mjs
+
+      - name: Attachments in Direct and ACP
+        run: node .github/scripts/smoke-attachments.mjs
+
+      - name: Attacks on every harness connection
+        run: node .github/scripts/smoke-attack.mjs
 
       - name: Input and output formats of every harness
         run: node .github/scripts/smoke-formats.mjs

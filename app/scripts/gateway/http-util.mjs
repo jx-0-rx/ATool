@@ -68,6 +68,19 @@ function armFetchTimeout(controller, timeoutMs = UPSTREAM_FETCH_TIMEOUT_MS) {
   return () => clearTimeout(timer)
 }
 
+/**
+ * `fetch` that tries once more when a kept-open connection turns out to be closed:
+ * providers drop idle ones, and the request that reuses it fails without being read.
+ */
+async function fetchUpstream(url, init) {
+  try {
+    return await fetch(url, init)
+  } catch (error) {
+    if (init?.signal?.aborted || !["ECONNRESET", "EPIPE", "UND_ERR_SOCKET"].includes(error?.cause?.code)) throw error
+    return fetch(url, init)
+  }
+}
+
 function tokenMatches(value, token) {
   const actual = Buffer.from(String(value ?? ""))
   const expected = Buffer.from(String(token ?? ""))
@@ -130,6 +143,7 @@ function sessionIdFor(req, body) {
 export {
   sendJson,
   armFetchTimeout,
+  fetchUpstream,
   readJsonBody,
   tokenMatches,
   authorized,

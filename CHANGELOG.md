@@ -2,6 +2,34 @@
 
 All notable changes to ATool are documented in this file.
 
+## [Unreleased]
+
+## [0.6.10] - 2027-01-01
+
+### Fixed
+
+- **Direct mode on other computers:** Direct only found the Antigravity session when it was saved exactly as `gemini:antigravity-unified` in Windows Credential Manager, so elsewhere only ACP worked. It now looks where `agy` keeps it: the right macOS Keychain and Linux Secret Service entries (both were looked up under wrong names and could never match), the older `antigravity` account, and `agy`'s session file on WSL, over SSH, in containers and on Linux without a desktop session. It follows `agy`'s own marker so a session from an older sign-in is not used by mistake.
+- **Attachments in OpenCode, in Direct and ACP:**
+  - Audio and video now reach Gemini models. OpenCode replaced them with an error for every plugin provider, whatever the model accepts.
+  - JSON, YAML, code, logs, SVG and files without a known type are sent as text. ACP dropped several of them silently, and in Direct one of them made Antigravity reject the whole conversation.
+  - Files with a missing type are recognized by their content, and UTF-16 and Windows-1252 texts are decoded.
+  - What a model cannot read, such as ZIP or Office files, or audio on Claude, becomes a note the model can explain instead of a failed or blind answer.
+- **Context and images in other apps, in ACP mode:** Claude Code, Codex, Hermes, OpenClaw and Pi were told that every Antigravity model had 200,000 tokens and no images. They now get each family's real limits (1,048,576 for Gemini, 1,000,000 for Claude) and images.
+- **Changing mode or model in the middle of a conversation:** ACP now receives the turns it had not seen, so it no longer forgets what was said in Direct or with another model.
+- **Mixed conversations in the gateway:** two chats that started with the same message could share one Antigravity session, so one saw the other's content. Each now gets its own, and a compacted or edited chat starts again with its real history.
+- **Missing models right after OpenCode starts:** OpenCode answers with empty or partial lists until its plugins load, and ATool used and saved them. It now waits for them.
+- **Images from other apps to models that run inside OpenCode** failed on OpenCode 2.7.0, also inside tool results.
+- **Dropped connections:** the gateway repeats a request when the provider had closed an idle connection, keeps its own open for longer, and "fetch failed" errors include the cause.
+- **Claude models before the catalog is synced** no longer claim to accept audio and video.
+- **Outdated Direct bundle:** `provider.mjs` and `antigravity-catalog.mjs` are rebuilt from the current sources. The published ones were missing earlier fixes, such as not reusing a token that Antigravity had just rejected.
+- **Windows:** reading the session no longer depends on the module path inherited from PowerShell 7, and errors show the reason instead of the whole script.
+- **Shell scripts in release archives:** `.gitattributes` keeps LF line endings. Archives built on Windows had CRLF, so `install.sh`, `check.sh` and `uninstall.sh` failed on Linux and macOS (the online installer was not affected).
+
+### Added
+
+- **Attack tests for every connection:** access without the key, web pages, hostile attachments and tools, crashed agents, and slow or dropped connections.
+- **`atool doctor` checks Direct mode:** it says where the Antigravity session was found, or why Direct cannot read it, without showing tokens.
+
 ## [0.6.9] - 2026-12-31
 
 ### Added

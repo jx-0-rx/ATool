@@ -346,7 +346,7 @@ for (const [name, run] of tests) {
   }
 }
 server.close()
-fs.rmSync(home, { recursive: true, force: true })
+fs.rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
 if (failed) process.exit(1)
 console.log(`Conversations: ${tests.length} checks passed`)
 process.exit(0)

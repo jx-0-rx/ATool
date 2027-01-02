@@ -15,8 +15,8 @@ import {
 } from "../opencode-gateway-adapters.mjs"
 import { attachmentAsText, drained, readPart, textOf, toolCallKey } from "../content-parts.mjs"
 import { clientAbortSignal, fetchOwnChatRoute, upstreamFailure } from "./anthropic.mjs"
-import { armFetchTimeout, sendJson, sessionIdFor } from "./http-util.mjs"
-import { debug, isObject } from "./util.mjs"
+import { armFetchTimeout, fetchUpstream, sendJson, sessionIdFor } from "./http-util.mjs"
+import { errorText, debug, isObject } from "./util.mjs"
 
 const GEMINI_STATUS = {
   400: "INVALID_ARGUMENT",
@@ -406,7 +406,7 @@ async function relayNativeGeminiRequest(req, res, body, { entry, stream, altSse 
   let upstream
   const clearFetchTimeout = armFetchTimeout(controller)
   try {
-    upstream = await fetch(request.url, {
+    upstream = await fetchUpstream(request.url, {
       method: "POST",
       headers: request.headers,
       body: JSON.stringify(request.body),
@@ -418,7 +418,7 @@ async function relayNativeGeminiRequest(req, res, body, { entry, stream, altSse 
       sendGeminiError(res, 504, `Upstream ${entry.providerLabel || entry.providerId} did not respond in time.`)
       return true
     }
-    sendGeminiError(res, 502, `Could not reach ${entry.providerLabel || entry.providerId}: ${error instanceof Error ? error.message : String(error)}`)
+    sendGeminiError(res, 502, `Could not reach ${entry.providerLabel || entry.providerId}: ${errorText(error)}`)
     return true
   } finally {
     clearFetchTimeout()
@@ -626,7 +626,7 @@ export async function handleGeminiGenerate(req, res, body, { token, entry, model
       signal: clientAbortSignal(res),
     })
   } catch (error) {
-    sendGeminiError(res, 502, `Could not reach local gateway route: ${error instanceof Error ? error.message : String(error)}`)
+    sendGeminiError(res, 502, `Could not reach local gateway route: ${errorText(error)}`)
     return
   }
   if (stream) {

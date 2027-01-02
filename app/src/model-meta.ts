@@ -89,6 +89,9 @@ const FALLBACK_META: AntigravityModelMeta = {
   fromAgent: false,
 }
 
+/** Claude models on Antigravity never take audio or video, so say so even before the catalog is synced. */
+const CLAUDE_FALLBACK_INPUT = ["text", "image", "pdf"]
+
 function positiveNumber(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.floor(value) : undefined
 }
@@ -294,7 +297,7 @@ export function resolveModelMeta(
   const inputModalities =
     nonEmptyStrings(variantMeta?.inputModalities) ??
     nonEmptyStrings(info?.inputModalities) ??
-    FALLBACK_META.inputModalities
+    (family === "claude" ? CLAUDE_FALLBACK_INPUT : FALLBACK_META.inputModalities)
   const outputModalities =
     nonEmptyStrings(variantMeta?.outputModalities) ??
     nonEmptyStrings(info?.outputModalities) ??

@@ -554,8 +554,21 @@ function commandLink(args) {
   return runNode(installer, ["link", ...args]).code
 }
 
-function commandDoctor(args) {
+/** Direct mode reads agy's saved session itself, so it can fail on a computer where ACP works. */
+async function printDirectCheck() {
+  const { checkDirectCredential } = await import("../provider/antigravity-catalog.mjs")
+  const result = await checkDirectCredential()
+  console.log("")
+  console.log("Antigravity Direct mode:")
+  if (!result.ok) console.log(`  [X] ${result.error}`)
+  else if (result.authMethod && result.authMethod !== "consumer") {
+    console.log(`  [!] Session found in ${result.source}, but it uses '${result.authMethod}' sign-in. Direct mode is made for personal accounts; use ACP mode.`)
+  } else console.log(`  [OK] Session found in ${result.source}`)
+}
+
+async function commandDoctor(args) {
   const statusCode = status({}, [...args])
+  if (!args.includes("--json") && discoverApps(process.env).antigravity.cli) await printDirectCheck()
   const installer = findInstaller()
   if (!installer) return statusCode
   console.log("")
